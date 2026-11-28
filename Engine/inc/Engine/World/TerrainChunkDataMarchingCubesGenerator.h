@@ -15,6 +15,14 @@
 #include <Utils/Common/Vertices.h>
 #include <Utils/Math/Vector4.h>
 
+namespace SR_GTYPES_NS {
+    class ProceduralMesh;
+}
+
+namespace SR_PTYPES_NS {
+    class Rigidbody;
+}
+
 namespace SR_CORE_NS {
     struct TerrainMarchingCubesVertex {
         SR_MATH_NS::FVector3 pos;
@@ -61,8 +69,15 @@ namespace SR_CORE_NS {
 
     private:
         bool BuildCollision();
+        /// IsRenderReady/IsPhysicsReady зовутся для каждого чанка каждый кадр, поиск компонента по мете - заметная доля.
+        /// Кеш сбрасывается в Deactivate: объект уходит в пул или уничтожается только после него
+        void UpdateComponentsCache() const;
 
     private:
+        mutable const SR_UTILS_NS::SceneObject* m_pCachedObject = nullptr;
+        mutable SR_GTYPES_NS::ProceduralMesh* m_pCachedMesh = nullptr;
+        mutable SR_PTYPES_NS::Rigidbody* m_pCachedRigidbody = nullptr;
+
         SR_MATH_NS::FVector3 m_collisionScale = SR_MATH_NS::FVector3(1.f);
         float_t m_simplifyRatio = 0.25f;
         float_t m_simplifyError = 1e-2f;
@@ -127,6 +142,8 @@ namespace SR_CORE_NS {
         void FinishSlot(Terrain& terrain, GenerationSlot& slot);
         void ReleaseSlot(GenerationSlot& slot);
         void BuildChunk(Terrain& terrain, TerrainChunkCube& chunk, GenerationSlot& slot);
+        /// Свободный меш поверхности из пула (его больше никто не держит) или новый
+        SR_NODISCARD SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> AcquireSurfaceMesh();
 
     private:
         /// @property
@@ -181,6 +198,10 @@ namespace SR_CORE_NS {
         SR_HTYPES_NS::FastMemoryArray<float_t> m_densityOffsets;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::RawPointerHolder<GenerationSlot>> m_slots;
+
+        /// Меши поверхности держат трава и объекты на поверхности, пока чанк жив. Освобождение больших векторов
+        /// при деактивации сотен чанков стоило десятки мс в кадре, поэтому буферы переиспользуются
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>> m_surfaceMeshPool;
 
     };
 }

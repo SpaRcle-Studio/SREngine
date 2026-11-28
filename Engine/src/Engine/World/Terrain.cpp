@@ -88,19 +88,26 @@ namespace SR_CORE_NS {
         /// успел ли чанк получить траву (SetGrass вызывается только после генерации травы).
         if (auto&& pGrassRenderer = pObject->GetComponent<TerrainGrassRenderer>()) {
             pGrassRenderer->ClearInstances();
+            pGrassRenderer->SetSuppressed(false);
         }
 
         chunk.SetObject(nullptr);
         chunk.SetGrass(nullptr);
         chunk.SetScatter(nullptr);
 
-        if (m_freeObjects.size() < m_maxFreeObjects) {
-            pObject->SetEnabled(false);
-            m_freeObjects.emplace_back(pObject);
+        pObject->SetEnabled(false);
+        m_freeObjects.emplace_back(pObject);
+    }
+
+    void ITerrainChunkGenerator::TrimFreeObjects() {
+        if (m_freeObjects.size() <= m_maxFreeObjects) {
+            return;
         }
-        else {
-            pObject->Destroy();
-        }
+
+        SR_TRACY_ZONE;
+
+        m_freeObjects.back()->Destroy();
+        m_freeObjects.pop_back();
     }
 
     ITerrainChunkGenerator::ITerrainChunkGenerator()

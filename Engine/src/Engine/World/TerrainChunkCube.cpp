@@ -150,12 +150,69 @@ namespace SR_CORE_NS {
 
         /// Место ещё закрыто заменяемым чанком: новый показывается только вместе со всей заменой (RevealHiddenChunks).
         /// Выключение в кадр получения объекта из пула - no-op для выключенного объекта, лишней перерегистрации нет
-        if (auto&& pObject = pChunk->GetObject(); pObject && IntersectsReplaced(pChunk->GetNode())) {
-            pObject->SetEnabled(false);
-            pChunk->SetHidden(true);
+        if (auto&& pObject = pChunk->GetObject()) {
+            const bool isCovered = IntersectsReplaced(pChunk->GetNode());
+            if (isCovered) {
+                pObject->SetEnabled(false);
+                pChunk->SetHidden(true);
+            }
+            SetSurfaceSuppressed(*pChunk, isCovered);
         }
 
         m_physicsDirty = true;
+    }
+
+    void TerrainChunkCubeGenerator::SetSurfaceSuppressed(TerrainChunkCube& chunk, bool suppressed) {
+        auto&& pObject = chunk.GetObject();
+        if (!pObject) {
+            return;
+        }
+
+        if (auto&& pGrassRenderer = pObject->GetComponent<TerrainGrassRenderer>()) {
+            pGrassRenderer->SetSuppressed(suppressed);
+        }
+
+        if (auto&& pScatter = m_terrain ? m_terrain->GetScatter() : nullptr) {
+            pScatter->SetChunkSuppressed(chunk, suppressed);
+        }
+    }
+
+    void TerrainChunkCubeGenerator::UpdateSurfaceSuppression() {
+        auto&& replacedSet = GetReplacedSet();
+
+        if (m_surfaceSuppressionVersion == m_replacedSetVersion) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        m_surfaceSuppressionVersion = m_replacedSetVersion;
+
+        /// Трава и объекты замены готовы раньше, чем освобождается заменяемый чанк (он ждёт готовности всей области) -
+        /// до этого видны оба LOD. Освобождение сразу убирает траву и объекты заменяемого, а запрет снимается в этом же кадре
+        const uint8_t maxLevel = GetMaxLevel();
+        for (auto&& [node, pChunk] : m_chunks) {
+            SetSurfaceSuppressed(*pChunk, replacedSet.Intersects(node, maxLevel));
+        }
+
+        /// Цепочка замен: чанк ушёл в заменяемые, пока его собственный заменяемый ещё не освобождён (при движении часто -
+        /// у соседей меняются границы LOD). Показывает только самый старый: иначе траву показывал бы средний, и после его
+        /// освобождения место оставалось бы пустым, пока новый ждёт старейшего
+        m_replacedByOrder.clear();
+        for (auto&& pReplaced : m_replacedChunks) {
+            if (pReplaced->GetObject()) {
+                m_replacedByOrder.emplace_back(pReplaced.Get());
+            }
+        }
+        std::sort(m_replacedByOrder.begin(), m_replacedByOrder.end(), [](const TerrainChunkCube* pLeft, const TerrainChunkCube* pRight) {
+            return pLeft->GetReplaceOrder() < pRight->GetReplaceOrder();
+        });
+
+        m_olderReplacedSet.Clear();
+        for (auto&& pReplaced : m_replacedByOrder) {
+            SetSurfaceSuppressed(*pReplaced, m_olderReplacedSet.Intersects(pReplaced->GetNode(), maxLevel));
+            m_olderReplacedSet.Add(pReplaced->GetNode(), maxLevel);
+        }
     }
 
     void TerrainChunkCubeGenerator::Update(Terrain& terrain, const TerrainObserverData& observer, float_t dt) {
@@ -167,6 +224,8 @@ namespace SR_CORE_NS {
         }
 
         m_terrain = &terrain;
+
+        TrimFreeObjects();
 
         const SR_MATH_NS::FVector3 observerNodePosition = observer.position / m_chunkSize;
 
@@ -239,6 +298,9 @@ namespace SR_CORE_NS {
         SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::OctreeNodeId, TerrainChunkCube::Ptr> chunks;
         chunks.reserve(leaves.size());
 
+        /// Новые листья создаются после освобождения ушедших чанков, иначе пул пуст и каждый новый создаётся фабрикой
+        m_newLeaves.clear();
+
         {
             SR_TRACY_ZONE_N("Match leaves");
 
@@ -275,7 +337,7 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                chunks[node] = CreateChunk(node);
+                m_newLeaves.emplace_back(node);
             }
 
             if (isReplacedChanged) {
@@ -289,6 +351,14 @@ namespace SR_CORE_NS {
             /// Узлы, которые больше не являются листьями. Видимые остаются до загрузки замены.
             for (auto&& [node, pChunk] : m_chunks) {
                 RetireChunk(pChunk);
+            }
+        }
+
+        {
+            SR_TRACY_ZONE_N("Create chunks");
+
+            for (auto&& node : m_newLeaves) {
+                chunks[node] = CreateChunk(node);
             }
         }
 
@@ -383,6 +453,7 @@ namespace SR_CORE_NS {
     void TerrainChunkCubeGenerator::RetireChunk(const TerrainChunkCube::Ptr& pChunk) {
         if (pChunk->GetStatus() == ITerrainChunk::Status::Loaded && pChunk->GetObject() && !pChunk->IsHidden()) {
             pChunk->SetReplaceFrames(m_replaceDelayFrames);
+            pChunk->SetReplaceOrder(++m_replaceOrderCounter);
             m_replacedChunks.emplace_back(pChunk);
             m_isReplacedSetDirty = true;
         }
@@ -405,6 +476,7 @@ namespace SR_CORE_NS {
                 }
             }
             m_isReplacedSetDirty = false;
+            ++m_replacedSetVersion;
         }
         return m_replacedSet;
     }
@@ -626,6 +698,8 @@ namespace SR_CORE_NS {
             withObject += pChunk->GetObject() ? 1 : 0;
         }
         m_chunksWithObjectCount = withObject;
+
+        UpdateSurfaceSuppression();
     }
 
     void TerrainChunkCubeGenerator::ReleaseChunk(const TerrainChunkCube::Ptr& pChunk) {
@@ -644,7 +718,9 @@ namespace SR_CORE_NS {
         ReleaseChunkObject(*pChunk);
         pChunk->SetStatus(ITerrainChunk::Status::Pool);
 
-        if (m_freeChunks.size() < m_maxFreeChunks) {
+        /// Чанк без объекта сцены лёгкий, а создание через фабрику с клонированием прототипа - нет. При перестройке дерева
+        /// уходят и приходят сотни чанков, поэтому пул не меньше числа активных
+        if (m_freeChunks.size() < std::max<uint32_t>(m_maxFreeChunks, m_activeChunksCount)) {
             m_freeChunks.emplace_back(pChunk);
         }
     }

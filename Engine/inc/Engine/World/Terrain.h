@@ -144,13 +144,16 @@ namespace SR_CORE_NS {
 
     protected:
         virtual void SetupChunkObject(ITerrainChunk& chunk, SR_UTILS_NS::SceneObject& object) { }
+        /// Раз в кадр уничтожает один свободный объект сверх maxFreeObjects. При перестройке дерева объекты освобождаются
+        /// пачкой и через несколько кадров снова нужны - сразу уничтоженные пришлось бы клонировать заново
+        void TrimFreeObjects();
 
     protected:
         /// @property
         SR_UTILS_NS::EntityRef<SR_UTILS_NS::SceneObject> m_chunkObjectProto;
         /// @property
         SR_UTILS_NS::EntityRef<SR_UTILS_NS::SceneObject> m_poolObject;
-        /// @property @range(0, 4096) @tooltip(Сколько свободных объектов чанков держать в пуле, остальные уничтожаются)
+        /// @property @range(0, 4096) @tooltip(Сколько свободных объектов чанков держать в пуле, остальные уничтожаются по одному за кадр)
         uint32_t m_maxFreeObjects = 32;
 
     private:

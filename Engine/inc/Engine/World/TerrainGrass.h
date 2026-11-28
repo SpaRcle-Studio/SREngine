@@ -39,11 +39,23 @@ namespace SR_CORE_NS {
         uint8_t terrainLod = 0;
     };
 
+    /// Меш поверхности чанка, общий для травы и объектов на поверхности. Его читают их фоновые потоки,
+    /// поэтому после передачи не меняется. Копии указателя делает только поток сцены
+    class TerrainGrassSourceMeshData : public SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> {
+        using Super = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
+    public:
+        TerrainGrassSourceMeshData()
+            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
+        { }
+
+        TerrainGrassSourceMesh data;
+    };
+
     /// Опциональная система травы террейна.
     /// Генерация: травинки рассыпаются прямо по треугольникам marching cubes меша (работает на склонах,
     /// нависаниях и в пещерах), число травинок на треугольник = площадь * плотность * маска.
     /// Маска = плавный фильтр по наклону * многослойный шум (поляны/проплешины) * фильтр по материалу.
-    /// Выборка стратифицированная через хеш мировой позиции, поэтому результат детерминирован и не зависит от чанка.
+    /// Кандидаты стоят по мировой сетке и проецируются на треугольники, поэтому положение травинки не зависит от чанка и его LOD.
     /// Генерация идёт в фоновом потоке, рендер - см. TerrainGrassRenderer.
 
     /// @noCopyable @noMovable
@@ -63,8 +75,8 @@ namespace SR_CORE_NS {
         /// Трава растёт на чанках с LOD не выше этого
         SR_NODISCARD uint32_t GetMaxTerrainLod() const noexcept { return m_maxTerrainLod; }
 
-        /// Поток сцены. Забирает копию меша, генерация пойдёт в фоне.
-        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, TerrainGrassSourceMesh&& mesh);
+        /// Поток сцены. Генерация пойдёт в фоне. Пустой меш (или nullptr) - травы у чанка нет
+        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>& pMesh);
         void OnChunkDeactivated(ITerrainChunk& chunk);
         /// Первичная генерация травы чанка завершена (результат применён) или травы у чанка нет
         SR_NODISCARD bool IsChunkReady(const ITerrainChunk& chunk) const;
@@ -79,17 +91,7 @@ namespace SR_CORE_NS {
 
     private:
         /// Исходный меш чанка, общий для задачи генерации и для последующих перегенераций
-        class SourceMesh : public SR_HTYPES_NS::SharedPtr<SourceMesh> {
-            using Super = SR_HTYPES_NS::SharedPtr<SourceMesh>;
-        public:
-            explicit SourceMesh(TerrainGrassSourceMesh&& mesh)
-                : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-                , data(std::move(mesh))
-            { }
-
-            TerrainGrassSourceMesh data;
-        };
-        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<SourceMesh>;
+        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
 
         struct Task {
             uint64_t generation = 0;

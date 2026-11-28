@@ -283,7 +283,7 @@ namespace SR_CORE_NS {
     void TerrainGrassRenderer::Draw() {
         SR_TRACY_ZONE;
 
-        if (m_hasErrors) SR_UNLIKELY_ATTRIBUTE {
+        if (m_hasErrors || m_isSuppressed) SR_UNLIKELY_ATTRIBUTE {
             return;
         }
 
@@ -409,6 +409,17 @@ namespace SR_CORE_NS {
             m_pBenders = pBenders;
         }
         MarkMaterialDirty();
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::SetSuppressed(bool suppressed) {
+        if (m_isSuppressed == suppressed) {
+            return;
+        }
+
+        m_isSuppressed = suppressed;
+
+        /// Закешированные командные буферы записаны с прежним набором отрисовки
         MarkRenderDirty();
     }
 

@@ -294,7 +294,7 @@ namespace SR_CORE_NS {
         return pRenderer;
     }
 
-    void TerrainGrass::OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, TerrainGrassSourceMesh&& mesh) {
+    void TerrainGrass::OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SourceMeshPtr& pMesh) {
         SR_TRACY_ZONE;
 
         if (!m_enabled) {
@@ -303,7 +303,7 @@ namespace SR_CORE_NS {
 
         chunk.SetGrass(this);
 
-        if (mesh.indices.empty()) {
+        if (!pMesh || pMesh->data.indices.empty()) {
             /// Травы у чанка нет. Рендерер не создаём, а оставшийся от прошлого владельца объекта - сбрасываем
             OnChunkDeactivated(chunk);
             return;
@@ -327,11 +327,11 @@ namespace SR_CORE_NS {
             m_pBenders = new TerrainGrassBenders();
         }
         pRenderer->SetBenders(m_pBenders);
-        pRenderer->SetUpDirection(mesh.up);
+        pRenderer->SetUpDirection(pMesh->data.up);
 
         Source& source = m_sources[pRenderer.Get()];
         source.isApplied = false;
-        source.pMesh = SourceMeshPtr::MakeShared(std::move(mesh));
+        source.pMesh = pMesh;
         source.observer = terrain.GetObserver().position;
 
         QueueGeneration(pRenderer, source);
@@ -734,6 +734,8 @@ namespace SR_CORE_NS {
             axisU = 0;
             axisV = 1;
         }
+        /// Ось проекции кандидатов на поверхность
+        const uint32_t axisW = 3 - axisU - axisV;
 
         /// ---- границы чанка, чтобы разложить травинки по ячейкам
         SR_MATH_NS::FVector3 boundsMin(SR_FLOAT_MAX);
@@ -826,6 +828,10 @@ namespace SR_CORE_NS {
             const SR_MATH_NS::FVector3 localObserver = task.observer - mesh.origin;
             const bool applyDistanceLod = mesh.terrainLod > 0;
 
+            /// Один кандидат на ячейку сетки кандидатов - плотность density на квадратный метр плоскости ячеек
+            const float_t invCandidateStep = SR_SQRT(settings.density);
+            const float_t candidateStep = 1.f / invCandidateStep;
+
             for (size_t t = 0; t + 2 < indices.size(); t += 3) {
                 const uint32_t ia = indices[t + 0];
                 const uint32_t ib = indices[t + 1];
@@ -864,7 +870,6 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                const float_t area = crossLength * 0.5f;
                 SR_MATH_NS::FVector3 faceNormal = cross / crossLength;
 
                 /// Нормаль берётся строго по обходу треугольника - так же её считает ComputeSmoothNormals для рендера.
@@ -890,9 +895,6 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                const float_t expected = area * settings.density;
-
-                /// детерминированный сид треугольника по его мировому центру (не зависит от порядка индексов и от чанка)
                 const SR_MATH_NS::FVector3 center = (a + b + c) / 3.f + mesh.origin;
 
                 /// Треугольник целиком дальше дальности травы - пропускаем. Треугольники marching cubes не больше вокселя (maxEdgeLength).
@@ -915,22 +917,62 @@ namespace SR_CORE_NS {
                         continue;
                     }
                 }
-                const uint32_t triangleSeed = GrassHash(
-                    static_cast<int32_t>(std::floor(center.x * 64.f)),
-                    static_cast<int32_t>(std::floor(center.y * 64.f)),
-                    static_cast<int32_t>(std::floor(center.z * 64.f)),
-                    seed
-                );
+                /// Кандидаты - по сетке мировой плоскости ячеек, а не по треугольнику: положение и ранг травинки зависят
+                /// только от ячейки, поэтому на чанках любого LOD она стоит на том же месте, меняется лишь высота посадки.
+                /// Проекция уменьшает площадь склона в cos раз - на столько же больше кандидатов в ячейке склона
+                const float_t projectedCos = std::abs(faceNormal[axisW]);
+                if (projectedCos < 0.1f) {
+                    continue;
+                }
+                const float_t slopeCandidates = std::min(1.f / projectedCos, 4.f);
+                const auto candidatesPerCell = static_cast<uint32_t>(std::ceil(slopeCandidates));
 
-                auto count = static_cast<uint32_t>(expected);
-                if (GrassToFloat(GrassHash(triangleSeed ^ 0xA511E9B3U)) < expected - static_cast<float_t>(count)) {
-                    ++count;
+                const float_t aU = a[axisU] + mesh.origin[axisU];
+                const float_t aV = a[axisV] + mesh.origin[axisV];
+                const float_t bU = b[axisU] + mesh.origin[axisU];
+                const float_t bV = b[axisV] + mesh.origin[axisV];
+                const float_t cU = c[axisU] + mesh.origin[axisU];
+                const float_t cV = c[axisV] + mesh.origin[axisV];
+
+                /// Барицентрика точки в плоскости ячеек
+                const float_t e1U = bU - aU;
+                const float_t e1V = bV - aV;
+                const float_t e2U = cU - aU;
+                const float_t e2V = cV - aV;
+                const float_t projectedDenominator = e1U * e2V - e1V * e2U;
+                if (std::abs(projectedDenominator) < 1e-12f) {
+                    continue;
+                }
+                const float_t invProjectedDenominator = 1.f / projectedDenominator;
+
+                const auto minCellU = static_cast<int32_t>(std::floor(std::min({ aU, bU, cU }) * invCandidateStep));
+                const auto minCellV = static_cast<int32_t>(std::floor(std::min({ aV, bV, cV }) * invCandidateStep));
+                const auto maxCellU = static_cast<int32_t>(std::floor(std::max({ aU, bU, cU }) * invCandidateStep));
+                const auto maxCellV = static_cast<int32_t>(std::floor(std::max({ aV, bV, cV }) * invCandidateStep));
+                const auto cellsU = static_cast<uint64_t>(maxCellU - minCellU + 1);
+                const auto cellsV = static_cast<uint64_t>(maxCellV - minCellV + 1);
+                const uint64_t slots = cellsU * cellsV * candidatesPerCell;
+                /// Испорченный треугольник огромного размера
+                if (slots > (1ull << 20)) {
+                    continue;
                 }
 
-                for (uint32_t i = 0; i < count; ++i) {
-                    const uint32_t h0 = GrassHash(triangleSeed + i * 0x9E3779B9U);
+                for (uint64_t slot = 0; slot < slots; ++slot) {
+                    const auto candidate = static_cast<uint32_t>(slot % candidatesPerCell);
+                    const uint64_t cellIndex = slot / candidatesPerCell;
+                    const int32_t cellU = minCellU + static_cast<int32_t>(cellIndex % cellsU);
+                    const int32_t cellV = minCellV + static_cast<int32_t>(cellIndex / cellsU);
+
+                    const uint32_t h0 = GrassHash(cellU, cellV, static_cast<int32_t>(candidate), seed);
                     const uint32_t h1 = GrassHash(h0 ^ 0x68E31DA4U);
                     const uint32_t h2 = GrassHash(h1 ^ 0xB5297A4DU);
+
+                    /// Последний кандидат склона - с долей вероятности
+                    if (static_cast<float_t>(candidate) + 1.f > slopeCandidates
+                        && GrassToFloat(GrassHash(h0 ^ 0xA511E9B3U)) >= slopeCandidates - static_cast<float_t>(candidate))
+                    {
+                        continue;
+                    }
 
                     const float_t threshold = GrassToFloat(h2);
                     if (threshold >= maxAccept) {
@@ -944,14 +986,15 @@ namespace SR_CORE_NS {
                         continue;
                     }
 
-                    /// равномерная точка в треугольнике
-                    float_t u = GrassToFloat(h0);
-                    float_t v = GrassToFloat(h1);
-                    if (u + v > 1.f) {
-                        u = 1.f - u;
-                        v = 1.f - v;
-                    }
+                    /// Случайная точка ячейки, спроецированная на треугольник вдоль третьей оси мира
+                    const float_t pointU = (static_cast<float_t>(cellU) + GrassToFloat(h0)) * candidateStep - aU;
+                    const float_t pointV = (static_cast<float_t>(cellV) + GrassToFloat(h1)) * candidateStep - aV;
+                    const float_t u = (pointU * e2V - pointV * e2U) * invProjectedDenominator;
+                    const float_t v = (e1U * pointV - e1V * pointU) * invProjectedDenominator;
                     const float_t w = 1.f - u - v;
+                    if (u < 0.f || v < 0.f || w < 0.f) {
+                        continue;
+                    }
 
                     const SR_MATH_NS::FVector3 position = a * w + b * u + c * v;
 

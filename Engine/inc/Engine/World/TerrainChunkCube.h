@@ -40,6 +40,9 @@ namespace SR_CORE_NS {
         /// Запись в очереди может быть устаревшей - статус уже не Created
         SR_NODISCARD bool IsInLoadQueue() const noexcept { return m_isInLoadQueue; }
         void SetInLoadQueue(bool value) noexcept { m_isInLoadQueue = value; }
+        /// Порядковый номер ухода в заменяемые: из пересекающихся заменяемых траву и объекты показывает самый старый
+        SR_NODISCARD uint64_t GetReplaceOrder() const noexcept { return m_replaceOrder; }
+        void SetReplaceOrder(uint64_t order) noexcept { m_replaceOrder = order; }
 
         SR_NODISCARD float_t GetDistanceTo(const ITerrainChunk& other) const override;
 
@@ -50,6 +53,7 @@ namespace SR_CORE_NS {
         bool m_isDirty = false;
         bool m_isHidden = false;
         bool m_isInLoadQueue = false;
+        uint64_t m_replaceOrder = 0;
 
     };
 
@@ -96,6 +100,9 @@ namespace SR_CORE_NS {
         void ReleaseChunk(const TerrainChunkCube::Ptr& pChunk);
         SR_NODISCARD TerrainChunkCube::Ptr CreateChunk(const SR_MATH_NS::OctreeNodeId& node);
         void QueueChunkLoad(const TerrainChunkCube::Ptr& pChunk);
+        /// Трава и объекты на поверхности чанка не показываются, пока он пересекает заменяемый. Пересчёт - при изменении множества заменяемых
+        void UpdateSurfaceSuppression();
+        void SetSurfaceSuppressed(TerrainChunkCube& chunk, bool suppressed);
 
         SR_NODISCARD bool IsNodeAllowed(const SR_MATH_NS::OctreeNodeId& node) const;
         SR_NODISCARD bool IsReady(const SR_MATH_NS::OctreeNodeId& node) const;
@@ -165,12 +172,19 @@ namespace SR_CORE_NS {
         /// Заменяемые чанки. Пересобирается лениво, когда m_replacedChunks изменился
         mutable SR_MATH_NS::OctreeNodeSet m_replacedSet;
         mutable bool m_isReplacedSetDirty = true;
+        mutable uint64_t m_replacedSetVersion = 0;
+        uint64_t m_surfaceSuppressionVersion = 0;
+        uint64_t m_replaceOrderCounter = 0;
+        /// Рабочие буферы UpdateSurfaceSuppression
+        SR_UTILS_NS::Vector<TerrainChunkCube*> m_replacedByOrder;
+        SR_MATH_NS::OctreeNodeSet m_olderReplacedSet;
         /// Заменяемые чанки, чья замена ещё не загружена целиком (RevealHiddenChunks)
         SR_MATH_NS::OctreeNodeSet m_unrevealableSet;
         /// Чанки, которые остаются видимыми, пока не загрузятся заменяющие их узлы (без дыр при смене LOD)
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_replacedChunks;
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_freeChunks;
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_chunksToLoad;
+        SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_newLeaves;
 
     };
 }

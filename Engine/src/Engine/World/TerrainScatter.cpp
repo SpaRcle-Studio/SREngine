@@ -78,6 +78,14 @@ namespace SR_CORE_NS {
         }
     };
 
+    /// Кандидат слоя, прошедший правила. Зазор и лимит применяются к кандидатам в порядке hash, а не обхода треугольников
+    struct TerrainScatterCandidate {
+        SR_MATH_NS::FVector3 hit;
+        SR_MATH_NS::FVector3 up;
+        SR_MATH_NS::FVector3 normal;
+        uint32_t hash = 0;
+    };
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     TerrainScatterPrototype::TerrainScatterPrototype()
@@ -257,7 +265,7 @@ namespace SR_CORE_NS {
         return pSettings;
     }
 
-    void TerrainScatter::OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const TerrainGrassSourceMesh& mesh, uint8_t lod) {
+    void TerrainScatter::OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SourceMeshPtr& pMesh, uint8_t lod) {
         SR_TRACY_ZONE;
 
         if (!m_enabled) {
@@ -274,7 +282,7 @@ namespace SR_CORE_NS {
             m_tasks.erase_if([&](const Task& task) { return task.pChunk == &chunk; });
         }
 
-        if (mesh.indices.empty() || !IsLodUsed(lod)) {
+        if (!pMesh || pMesh->data.indices.empty() || !IsLodUsed(lod)) {
             /// Объектов у чанка нет - он сразу готов
             entry.groups.clear();
             entry.hasResult = true;
@@ -285,12 +293,16 @@ namespace SR_CORE_NS {
         /// Старые объекты (перегенерация того же чанка после деформации) остаются видимыми до результата
         StartWorker();
 
+        if (!m_pFrameSettings) {
+            m_pFrameSettings = MakeSettings(terrain);
+        }
+
         Task task;
         task.generation = entry.generation;
         task.pChunk = &chunk;
-        task.pMesh = SourceMeshPtr::MakeShared(mesh);
+        task.pMesh = pMesh;
         task.lod = lod;
-        task.pSettings = MakeSettings(terrain);
+        task.pSettings = m_pFrameSettings;
 
         std::lock_guard lock(m_queueMutex);
         m_tasks.emplace_back(std::move(task));
@@ -305,6 +317,13 @@ namespace SR_CORE_NS {
         /// Результаты в полёте отбросятся: записи чанка больше нет
         if (m_entries.erase(&chunk)) {
             m_isVisibleDirty = true;
+        }
+    }
+
+    void TerrainScatter::SetChunkSuppressed(const ITerrainChunk& chunk, bool suppressed) {
+        /// Записи нет - объектов у чанка нет. Запись удаляется в OnChunkDeactivated вместе с флагом
+        if (auto&& pIt = m_entries.find(&chunk); pIt != m_entries.end()) {
+            pIt->second.isSuppressed = suppressed;
         }
     }
 
@@ -358,7 +377,19 @@ namespace SR_CORE_NS {
         clearanceGrid.cellSize = std::max(1.f, settings.maxClearance * 2.f);
 
         SR_HTYPES_NS::FlatHashSet<uint64_t> resolvedCells;
+        SR_UTILS_NS::Vector<TerrainScatterCandidate> candidates;
         uint32_t totalInstances = 0;
+
+        /// Хеш кандидата не зависит от индекса ячейки вдоль "вверх": у ячеек столбца одна точка по горизонтали.
+        /// Иначе поверхность у границы ячеек по высоте на разных LOD садилась в соседние ячейки, и объект прыгал вбок
+        const SR_MATH_NS::FVector3 absUp = mesh.up.Abs();
+        uint32_t verticalAxis = 1;
+        if (absUp.x > absUp.y && absUp.x > absUp.z) {
+            verticalAxis = 0;
+        }
+        else if (absUp.z > absUp.y) {
+            verticalAxis = 2;
+        }
 
         for (uint32_t layerIndex = 0; layerIndex < settings.layers.size(); ++layerIndex) {
             auto&& layer = settings.layers[layerIndex];
@@ -374,6 +405,7 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<int32_t> groupIndices(layer.prototypes.size(), -1);
 
             resolvedCells.clear();
+            candidates.clear();
 
             for (uint64_t i = 0; i < indicesCount; i += 3) {
                 const uint32_t i0 = mesh.indices[i];
@@ -436,7 +468,12 @@ namespace SR_CORE_NS {
                             }
 
                             /// Кандидат ячейки - случайная точка внутри неё, проецируется на треугольник вдоль "вверх"
-                            const uint32_t h0 = TerrainScatterNoise::Hash(cx, cy, cz, seed);
+                            const uint32_t h0 = TerrainScatterNoise::Hash(
+                                verticalAxis == 0 ? 0 : cx,
+                                verticalAxis == 1 ? 0 : cy,
+                                verticalAxis == 2 ? 0 : cz,
+                                seed
+                            );
                             const uint32_t h1 = TerrainScatterNoise::Hash(h0 ^ 0x68E31DA4U);
                             const uint32_t h2 = TerrainScatterNoise::Hash(h1 ^ 0xB5297A4DU);
 
@@ -484,10 +521,6 @@ namespace SR_CORE_NS {
 
                             resolvedCells.emplace(cellKey);
 
-                            if (settings.maxInstancesPerChunk > 0 && totalInstances >= settings.maxInstancesPerChunk) {
-                                continue;
-                            }
-
                             /// ---- правила
                             TerrainScatterPoint point;
                             point.position = hit;
@@ -521,68 +554,87 @@ namespace SR_CORE_NS {
                                 continue;
                             }
 
-                            if (layer.clearance > 0.f && !clearanceGrid.IsFree(hit, layer.clearance)) {
-                                continue;
-                            }
-
-                            /// ---- прототип по весам
-                            const uint32_t h4 = TerrainScatterNoise::Hash(h3 ^ 0xCC9E2D51U);
-                            float_t pick = TerrainScatterNoise::ToFloat(h4) * layer.totalWeight;
-                            uint32_t prototypeIndex = 0;
-                            for (; prototypeIndex + 1 < layer.prototypes.size(); ++prototypeIndex) {
-                                pick -= layer.prototypes[prototypeIndex].weight;
-                                if (pick < 0.f) {
-                                    break;
-                                }
-                            }
-                            auto&& prototype = layer.prototypes[prototypeIndex];
-                            if (prototype.weight <= 0.f) {
-                                continue;
-                            }
-
-                            /// ---- трансформ: ось Y объекта между "вверх" мира и нормалью, поворот вокруг неё
-                            SR_MATH_NS::FVector3 axisY = point.up * (1.f - layer.alignToNormal) + point.normal * layer.alignToNormal;
-                            axisY = axisY.Dot(axisY) > 1e-8f ? axisY.Normalized() : point.up;
-
-                            const SR_MATH_NS::FVector3 reference = std::abs(axisY.x) < 0.9f ? SR_MATH_NS::FVector3(1.f, 0.f, 0.f) : SR_MATH_NS::FVector3(0.f, 0.f, 1.f);
-                            const SR_MATH_NS::FVector3 tangent = axisY.Cross(reference).Normalized();
-                            const SR_MATH_NS::FVector3 bitangent = tangent.Cross(axisY);
-
-                            const uint32_t h5 = TerrainScatterNoise::Hash(h4 ^ 0xE6546B64U);
-                            const float_t yaw = layer.randomYaw ? TerrainScatterNoise::ToFloat(h5) * 6.28318530718f : 0.f;
-                            const SR_MATH_NS::FVector3 axisX = tangent * std::cos(yaw) + bitangent * std::sin(yaw);
-                            /// Z = X x Y: правая тройка, модель не зеркалится
-                            const SR_MATH_NS::FVector3 axisZ = axisX.Cross(axisY);
-
-                            const uint32_t h6 = TerrainScatterNoise::Hash(h5 ^ 0x85EBCA6BU);
-                            const float_t scale = (layer.scaleMin + (layer.scaleMax - layer.scaleMin) * TerrainScatterNoise::ToFloat(h6)) * prototype.scale;
-
-                            const SR_MATH_NS::FVector3 position = hit + axisY * (prototype.verticalOffset * scale - layer.embed);
-
-                            TerrainScatterInstanceGPU instance;
-                            instance.row0 = SR_MATH_NS::FVector4(axisX.x * scale, axisY.x * scale, axisZ.x * scale, position.x);
-                            instance.row1 = SR_MATH_NS::FVector4(axisX.y * scale, axisY.y * scale, axisZ.y * scale, position.y);
-                            instance.row2 = SR_MATH_NS::FVector4(axisX.z * scale, axisY.z * scale, axisZ.z * scale, position.z);
-
-                            int32_t& groupIndex = groupIndices[prototypeIndex];
-                            if (groupIndex < 0) {
-                                groupIndex = static_cast<int32_t>(result.groups.size());
-                                Group& group = result.groups.emplace_back();
-                                group.layer = static_cast<uint16_t>(layerIndex);
-                                group.prototype = static_cast<uint16_t>(prototypeIndex);
-                            }
-                            result.groups[groupIndex].instances.emplace_back(instance);
-                            ++totalInstances;
-
-                            if (layer.clearance > 0.f) {
-                                clearanceGrid.Add(hit, layer.clearance);
-                            }
-
-                            result.bounds.min = SR_MATH_NS::FVector3(std::min(result.bounds.min.x, position.x), std::min(result.bounds.min.y, position.y), std::min(result.bounds.min.z, position.z));
-                            result.bounds.max = SR_MATH_NS::FVector3(std::max(result.bounds.max.x, position.x), std::max(result.bounds.max.y, position.y), std::max(result.bounds.max.z, position.z));
+                            candidates.emplace_back(TerrainScatterCandidate {
+                                .hit = hit,
+                                .up = point.up,
+                                .normal = point.normal,
+                                .hash = h3
+                            });
                         }
                     }
                 }
+            }
+
+            /// Зазор и лимит жадные: побеждает обработанный раньше. Порядок треугольников у чанков разного LOD разный,
+            /// поэтому кандидаты идут по хешу - из двух близких объектов на всех LOD остаётся один и тот же
+            std::sort(candidates.begin(), candidates.end(), [](const TerrainScatterCandidate& left, const TerrainScatterCandidate& right) {
+                return left.hash < right.hash;
+            });
+
+            for (auto&& candidate : candidates) {
+                if (settings.maxInstancesPerChunk > 0 && totalInstances >= settings.maxInstancesPerChunk) {
+                    break;
+                }
+
+                if (layer.clearance > 0.f && !clearanceGrid.IsFree(candidate.hit, layer.clearance)) {
+                    continue;
+                }
+
+                /// ---- прототип по весам
+                const uint32_t h4 = TerrainScatterNoise::Hash(candidate.hash ^ 0xCC9E2D51U);
+                float_t pick = TerrainScatterNoise::ToFloat(h4) * layer.totalWeight;
+                uint32_t prototypeIndex = 0;
+                for (; prototypeIndex + 1 < layer.prototypes.size(); ++prototypeIndex) {
+                    pick -= layer.prototypes[prototypeIndex].weight;
+                    if (pick < 0.f) {
+                        break;
+                    }
+                }
+                auto&& prototype = layer.prototypes[prototypeIndex];
+                if (prototype.weight <= 0.f) {
+                    continue;
+                }
+
+                /// ---- трансформ: ось Y объекта между "вверх" мира и нормалью, поворот вокруг неё
+                SR_MATH_NS::FVector3 axisY = candidate.up * (1.f - layer.alignToNormal) + candidate.normal * layer.alignToNormal;
+                axisY = axisY.Dot(axisY) > 1e-8f ? axisY.Normalized() : candidate.up;
+
+                const SR_MATH_NS::FVector3 reference = std::abs(axisY.x) < 0.9f ? SR_MATH_NS::FVector3(1.f, 0.f, 0.f) : SR_MATH_NS::FVector3(0.f, 0.f, 1.f);
+                const SR_MATH_NS::FVector3 tangent = axisY.Cross(reference).Normalized();
+                const SR_MATH_NS::FVector3 bitangent = tangent.Cross(axisY);
+
+                const uint32_t h5 = TerrainScatterNoise::Hash(h4 ^ 0xE6546B64U);
+                const float_t yaw = layer.randomYaw ? TerrainScatterNoise::ToFloat(h5) * 6.28318530718f : 0.f;
+                const SR_MATH_NS::FVector3 axisX = tangent * std::cos(yaw) + bitangent * std::sin(yaw);
+                /// Z = X x Y: правая тройка, модель не зеркалится
+                const SR_MATH_NS::FVector3 axisZ = axisX.Cross(axisY);
+
+                const uint32_t h6 = TerrainScatterNoise::Hash(h5 ^ 0x85EBCA6BU);
+                const float_t scale = (layer.scaleMin + (layer.scaleMax - layer.scaleMin) * TerrainScatterNoise::ToFloat(h6)) * prototype.scale;
+
+                const SR_MATH_NS::FVector3 position = candidate.hit + axisY * (prototype.verticalOffset * scale - layer.embed);
+
+                TerrainScatterInstanceGPU instance;
+                instance.row0 = SR_MATH_NS::FVector4(axisX.x * scale, axisY.x * scale, axisZ.x * scale, position.x);
+                instance.row1 = SR_MATH_NS::FVector4(axisX.y * scale, axisY.y * scale, axisZ.y * scale, position.y);
+                instance.row2 = SR_MATH_NS::FVector4(axisX.z * scale, axisY.z * scale, axisZ.z * scale, position.z);
+
+                int32_t& groupIndex = groupIndices[prototypeIndex];
+                if (groupIndex < 0) {
+                    groupIndex = static_cast<int32_t>(result.groups.size());
+                    Group& group = result.groups.emplace_back();
+                    group.layer = static_cast<uint16_t>(layerIndex);
+                    group.prototype = static_cast<uint16_t>(prototypeIndex);
+                }
+                result.groups[groupIndex].instances.emplace_back(instance);
+                ++totalInstances;
+
+                if (layer.clearance > 0.f) {
+                    clearanceGrid.Add(candidate.hit, layer.clearance);
+                }
+
+                result.bounds.min = SR_MATH_NS::FVector3(std::min(result.bounds.min.x, position.x), std::min(result.bounds.min.y, position.y), std::min(result.bounds.min.z, position.z));
+                result.bounds.max = SR_MATH_NS::FVector3(std::max(result.bounds.max.x, position.x), std::max(result.bounds.max.y, position.y), std::max(result.bounds.max.z, position.z));
             }
         }
 
@@ -744,7 +796,7 @@ namespace SR_CORE_NS {
         /// Новый чанк, ждущий замены (IsHidden), загружается с выключенным объектом - его объекты показывать рано
         for (auto&& [pChunk, entry] : m_entries) {
             auto&& pObject = pChunk->GetObject();
-            const bool isVisible = pObject && pObject->IsEnabled();
+            const bool isVisible = pObject && pObject->IsEnabled() && !entry.isSuppressed;
             if (entry.isVisible != isVisible) {
                 entry.isVisible = isVisible;
                 m_isVisibleDirty = true;
@@ -850,6 +902,8 @@ namespace SR_CORE_NS {
 
     void TerrainScatter::Update(Terrain& terrain, float_t dt) {
         SR_TRACY_ZONE;
+
+        m_pFrameSettings = nullptr;
 
         if (!m_enabled) {
             if (m_root || !m_entries.empty()) {

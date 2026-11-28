@@ -160,9 +160,11 @@ namespace SR_CORE_NS {
     public:
         SR_NODISCARD bool IsEnabled() const noexcept { return m_enabled; }
 
-        /// Поток сцены. Меш поверхности чанка (до юбок) - для чанков любого LOD
-        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const TerrainGrassSourceMesh& mesh, uint8_t lod);
+        /// Поток сцены. Меш поверхности чанка (до юбок) - для чанков любого LOD. Пустой меш (или nullptr) - объектов нет
+        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>& pMesh, uint8_t lod);
         void OnChunkDeactivated(ITerrainChunk& chunk);
+        /// Поток сцены. Объекты чанка не показываются, оставаясь готовыми: место ещё закрывает заменяемый чанк со своими
+        void SetChunkSuppressed(const ITerrainChunk& chunk, bool suppressed);
         /// Объекты чанка уже сгенерированы (или их нет). Пока нет - заменяемый чанк держит свои
         SR_NODISCARD bool IsChunkReady(const ITerrainChunk& chunk) const;
         /// Нужна ли поверхность чанка этого LOD хотя бы одному слою
@@ -213,17 +215,7 @@ namespace SR_CORE_NS {
         };
         using SettingsPtr = SR_HTYPES_NS::SharedPtr<Settings>;
 
-        class SourceMesh : public SR_HTYPES_NS::SharedPtr<SourceMesh> {
-            using Super = SR_HTYPES_NS::SharedPtr<SourceMesh>;
-        public:
-            explicit SourceMesh(const TerrainGrassSourceMesh& mesh)
-                : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-                , data(mesh)
-            { }
-
-            TerrainGrassSourceMesh data;
-        };
-        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<SourceMesh>;
+        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
 
         /// Инстансы одного прототипа слоя в чанке (координаты террейна)
         struct Group {
@@ -252,6 +244,7 @@ namespace SR_CORE_NS {
             uint64_t generation = 0;
             bool hasResult = false;
             bool isVisible = false;
+            bool isSuppressed = false;
             SR_UTILS_NS::Vector<Group> groups;
             SR_MATH_NS::AABB bounds;
         };
@@ -306,6 +299,8 @@ namespace SR_CORE_NS {
 
         std::mutex m_queueMutex;
         SR_UTILS_NS::Vector<Task> m_tasks;
+        /// Снимок настроек общий для задач одного кадра, сбрасывается в Update: правки в инспекторе применяются со следующего кадра
+        SettingsPtr m_pFrameSettings;
         SR_UTILS_NS::Vector<Result> m_results;
         SR_HTYPES_NS::Thread::Ptr m_worker = nullptr;
         std::atomic<bool> m_stopWorker = false;

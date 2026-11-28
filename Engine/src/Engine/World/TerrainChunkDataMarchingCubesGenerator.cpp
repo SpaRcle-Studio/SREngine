@@ -677,11 +677,11 @@ namespace SR_CORE_NS {
         if (pGrass && !isGrassMeshNeeded) {
             /// Объект мог прийти из пула с травой и источником прошлого чанка - их нужно сбросить,
             /// иначе перегенерация нарисует траву старого меша на новом месте (двойная трава)
-            pGrass->OnChunkGenerated(terrain, chunk, TerrainGrassSourceMesh());
+            pGrass->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>());
         }
 
         if (pScatter && !isScatterMeshNeeded) {
-            pScatter->OnChunkGenerated(terrain, chunk, TerrainGrassSourceMesh(), pCubeChunk->GetLod());
+            pScatter->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>(), pCubeChunk->GetLod());
         }
 
         if (isGrassMeshNeeded || isScatterMeshNeeded) {
@@ -699,7 +699,9 @@ namespace SR_CORE_NS {
                     }
                 }
 
-                TerrainGrassSourceMesh grassMesh;
+                /// Все поля ниже перезаписываются: меш из пула хранит данные прошлого чанка
+                auto&& pSurfaceMesh = AcquireSurfaceMesh();
+                TerrainGrassSourceMesh& grassMesh = pSurfaceMesh->data;
                 grassMesh.origin = chunkOrigin;
                 grassMesh.terrainLod = pCubeChunk->GetLod();
                 /// Чанк мал относительно планеты, поэтому направление "вверх" одно на весь чанк (по его центру)
@@ -748,11 +750,11 @@ namespace SR_CORE_NS {
                 grassMesh.indices.assign(m_indices.begin(), m_indices.end());
 
                 if (isScatterMeshNeeded) {
-                    pScatter->OnChunkGenerated(terrain, chunk, grassMesh, pCubeChunk->GetLod());
+                    pScatter->OnChunkGenerated(terrain, chunk, pSurfaceMesh, pCubeChunk->GetLod());
                 }
 
                 if (isGrassMeshNeeded) {
-                    pGrass->OnChunkGenerated(terrain, chunk, std::move(grassMesh));
+                    pGrass->OnChunkGenerated(terrain, chunk, pSurfaceMesh);
                 }
             }
         }
@@ -770,6 +772,27 @@ namespace SR_CORE_NS {
         /// Коллизия нужна только у детальных чанков и строится лениво при входе в зону физики (см. UpdatePhysics генератора чанков):
         /// упрощение меша и кукинг PhysX - самая дорогая часть, для дальних чанков она не нужна вовсе.
         pChunkData->SetCollisionSettings(pCubeChunk->GetLod() == 0, m_geometryScale, m_collisionSimplifyRatio, m_collisionSimplifyError, surfaceIndicesCount);
+    }
+
+    SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> TerrainChunkDataMarchingCubesGenerator::AcquireSurfaceMesh() {
+        SR_TRACY_ZONE;
+
+        /// Копии указателя делает только этот поток, фоновые только отпускают: единственная ссылка - пул, и её никто не перехватит
+        for (auto&& pMesh : m_surfaceMeshPool) {
+            if (pMesh.GetPtrData()->GetStrongCount() == 1) {
+                return pMesh;
+            }
+        }
+
+        auto&& pMesh = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>::MakeShared();
+
+        /// Больше - меш не возвращается в пул и освобождается как обычно
+        static constexpr uint32_t maxPooledMeshes = 2048;
+        if (m_surfaceMeshPool.size() < maxPooledMeshes) {
+            m_surfaceMeshPool.emplace_back(pMesh);
+        }
+
+        return pMesh;
     }
 
     bool TerrainChunkDataMarchingCubesGenerator::Init() {
@@ -983,13 +1006,25 @@ namespace SR_CORE_NS {
         m_isPhysicsEnabled = enable;
     }
 
-    bool TerrainMarchingCubesChunkData::IsRenderReady() const {
+    void TerrainMarchingCubesChunkData::UpdateComponentsCache() const {
         auto&& pChunkObject = m_chunk->GetObject();
-        if (!pChunkObject) {
+        if (m_pCachedObject == pChunkObject.Get()) {
+            return;
+        }
+
+        m_pCachedObject = pChunkObject.Get();
+        m_pCachedMesh = pChunkObject ? pChunkObject->GetComponent<SR_GTYPES_NS::ProceduralMesh>().Get() : nullptr;
+        m_pCachedRigidbody = pChunkObject ? pChunkObject->GetComponent<SR_PTYPES_NS::Rigidbody>().Get() : nullptr;
+    }
+
+    bool TerrainMarchingCubesChunkData::IsRenderReady() const {
+        if (!m_chunk->GetObject()) {
             return true;
         }
 
-        auto&& pProceduralMesh = pChunkObject->GetComponent<SR_GTYPES_NS::ProceduralMesh>();
+        UpdateComponentsCache();
+
+        auto&& pProceduralMesh = m_pCachedMesh;
         if (!pProceduralMesh) {
             return true;
         }
@@ -1008,7 +1043,9 @@ namespace SR_CORE_NS {
             return false;
         }
 
-        auto&& pRigidBody = pChunkObject->GetComponent<SR_PTYPES_NS::Rigidbody>();
+        UpdateComponentsCache();
+
+        auto&& pRigidBody = m_pCachedRigidbody;
         if (!pRigidBody) {
             return true;
         }
@@ -1024,6 +1061,10 @@ namespace SR_CORE_NS {
         m_isCollisionAllowed = false;
         m_isCollisionBuilt = false;
         m_isPhysicsEnabled = false;
+
+        m_pCachedObject = nullptr;
+        m_pCachedMesh = nullptr;
+        m_pCachedRigidbody = nullptr;
 
         auto&& pChunkObject = m_chunk->GetObject();
         if (!pChunkObject) {

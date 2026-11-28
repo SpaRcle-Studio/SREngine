@@ -134,6 +134,8 @@ namespace SR_CORE_NS {
         void SetBenders(const TerrainGrassBenders::Ptr& pBenders);
         /// Поток сцены. Направление "вверх" поверхности чанка (для сферических миров не совпадает с Y)
         void SetUpDirection(const SR_MATH_NS::FVector3& up);
+        /// Поток сцены. Не рисоваться, оставаясь готовым: место чанка ещё закрывает заменяемый чанк со своей травой
+        void SetSuppressed(bool suppressed);
 
         SR_NODISCARD uint32_t GetInstancesCount() const noexcept { return m_instancesCount; }
         SR_NODISCARD uint32_t GetDrawnInstancesCount() const noexcept { return m_drawnCount; }
@@ -187,6 +189,7 @@ namespace SR_CORE_NS {
 
         std::atomic<uint32_t> m_instancesCount = 0;
         std::atomic<uint32_t> m_drawnCount = 0;
+        std::atomic<bool> m_isSuppressed = false;
 
         uint32_t m_uploadedCount = 0;
 
