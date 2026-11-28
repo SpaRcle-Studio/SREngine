@@ -108,10 +108,12 @@ namespace SR_CORE_NS {
 
     void EngineScene::SetActive(bool active) {
         pSceneUpdater->SetDirty();
+        pSceneUpdater->InvalidateUIInput(true);
     }
 
     void EngineScene::SetPaused(bool pause) {
         pSceneUpdater->SetDirty();
+        pSceneUpdater->InvalidateUIInput(true);
     }
 
     void EngineScene::SetGameMode(bool gameMode) {
