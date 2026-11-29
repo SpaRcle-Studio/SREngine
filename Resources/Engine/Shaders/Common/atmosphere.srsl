@@ -4,10 +4,18 @@
 // Направление света в шейдере: DIRECTIONAL_LIGHT_DIRECTION / SECONDARY_LIGHT_DIRECTION указывают ОТ источника,
 // поэтому направление НА источник = -direction.
 //
+// Атмосфера опорного тела - ATMOSPHERE_PARAMS / ATMOSPHERE_COLOR (SR_GRAPH_NS::SkyBodies): плотность у поверхности
+// относительно земной модели, высота однородной атмосферы, дымка, оттенок рэлеевского рассеяния. Нулевой uniform
+// (сцена без небесных тел) - земная атмосфера. Яркость неба у поверхности от высоты атмосферы не зависит (вертикальный
+// столб воздуха как у земной модели), высота задает только, как быстро воздух редеет с подъемом камеры (на сфере
+// мира): выше нескольких высот небо становится космосом.
+//
 // Include текстовый: файл подключают облака и туман в одном шейдере (Volumetrics), поэтому guard.
 
 #ifndef SR_ATMOSPHERE_SRSL
 #define SR_ATMOSPHERE_SRSL
+
+#include <Engine/Shaders/Common/world-shape.srsl>
 
 [[const]] vec3 ATMO_BETA_R = vec3(5.802e-6, 13.558e-6, 33.1e-6);
 [[const]] float ATMO_BETA_M = 3.996e-6;
@@ -20,6 +28,53 @@
 // отраженный свет (луна) рассеивается в атмосфере гораздо слабее - ночное небо должно быть темным
 [[const]] float ATMO_REFLECTED_SKY_SCALE = 0.15;
 
+bool atmoIsCustom() {
+    return ATMOSPHERE_PARAMS.w > 0.5;
+}
+
+float atmoDensity() {
+    return atmoIsCustom() ? ATMOSPHERE_PARAMS.x : 1.0;
+}
+
+// высота однородной атмосферы тела (метры): воздух редеет в e раз на этой высоте
+float atmoScaleHeight() {
+    return atmoIsCustom() ? max(ATMOSPHERE_PARAMS.y, 1.0) : ATMO_HR;
+}
+
+float atmoHaze() {
+    return atmoIsCustom() ? ATMOSPHERE_PARAMS.z : 1.0;
+}
+
+vec3 atmoBetaR() {
+    return atmoIsCustom() ? ATMO_BETA_R * ATMOSPHERE_COLOR.rgb : ATMO_BETA_R;
+}
+
+// Доля воздуха над точкой на высоте height: x - Rayleigh, y - Mie (дымка у земли, редеет быстрее).
+// Плоский мир - без подъема: высоты в нем - рельеф, а не полет в космос
+vec2 atmoColumnAt(float height) {
+    float density = atmoDensity();
+    if (!worldIsSphere()) {
+        return vec2(density, density * atmoHaze());
+    }
+
+    float scaleHeight = atmoScaleHeight();
+    float h = max(height, 0.0);
+    return vec2(density * exp(-h / scaleHeight), density * atmoHaze() * exp(-h / (scaleHeight * ATMO_HM / ATMO_HR)));
+}
+
+vec2 atmoColumn() {
+    return atmoColumnAt(worldCameraHeight());
+}
+
+// синус угла, на который горизонт опускается под камерой на высоте (на сфере мира)
+float atmoHorizonDip() {
+    if (!worldIsSphere()) {
+        return 0.0;
+    }
+    float ratio = WORLD_SHAPE.w / (WORLD_SHAPE.w + max(worldCameraHeight(), 0.0));
+    return sqrt(max(1.0 - ratio * ratio, 0.0));
+}
+
 float atmoAirMass(float mu) {
     float zenith = min(degrees(acos(clamp(mu, 0.0, 1.0))), 90.0);
     return 1.0 / (cos(radians(zenith)) + 0.50572 * pow(96.07995 - zenith, -1.6364));
@@ -27,13 +82,14 @@ float atmoAirMass(float mu) {
 
 vec3 atmoOpticalDepth(float mu) {
     float m = atmoAirMass(mu);
-    return (ATMO_BETA_R * ATMO_HR + vec3(ATMO_BETA_M_EXT * ATMO_HM)) * m;
+    vec2 column = atmoColumn();
+    return (atmoBetaR() * ATMO_HR * column.x + vec3(ATMO_BETA_M_EXT * ATMO_HM * column.y)) * m;
 }
 
 // пропускание атмосферы для света, приходящего с высоты mu (косинус зенитного угла)
-// плюс плавное угасание в сумерках, когда источник под горизонтом
+// плюс плавное угасание в сумерках, когда источник под горизонтом (с высоты горизонт ниже)
 vec3 atmoLightTransmittance(float mu) {
-    float twilight = smoothstep(-0.18, 0.02, mu);
+    float twilight = smoothstep(-0.18, 0.02, mu + atmoHorizonDip());
     return exp(-atmoOpticalDepth(mu)) * twilight;
 }
 
@@ -58,9 +114,11 @@ vec3 atmoInscatter(vec3 viewDir, vec3 up, vec3 toLight, vec3 illuminance) {
     vec3 tauView = atmoOpticalDepth(viewMu);
     float cosTheta = dot(viewDir, toLight);
 
-    vec3 scatterR = ATMO_BETA_R * ATMO_HR * atmoPhaseRayleigh(cosTheta);
-    vec3 scatterM = vec3(ATMO_BETA_M * ATMO_HM * atmoPhaseHG(cosTheta, ATMO_MIE_G));
-    vec3 extinction = ATMO_BETA_R * ATMO_HR + vec3(ATMO_BETA_M_EXT * ATMO_HM);
+    vec2 column = atmoColumn();
+    vec3 betaR = atmoBetaR();
+    vec3 scatterR = betaR * ATMO_HR * column.x * atmoPhaseRayleigh(cosTheta);
+    vec3 scatterM = vec3(ATMO_BETA_M * ATMO_HM * column.y * atmoPhaseHG(cosTheta, ATMO_MIE_G));
+    vec3 extinction = max(betaR * ATMO_HR * column.x + vec3(ATMO_BETA_M_EXT * ATMO_HM * column.y), vec3(1e-12));
 
     vec3 inscatter = (scatterR + scatterM) / extinction * (1.0 - exp(-tauView));
 
@@ -78,12 +136,112 @@ vec3 atmoSky(vec3 viewDir, vec3 up, vec4 primaryDiskParams, vec4 secondaryDiskPa
     float secondaryScale = secondaryDiskParams.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
     vec3 sky = atmoInscatter(viewDir, up, -primaryLightDirection, primaryIlluminance) * primaryScale;
     sky += atmoInscatter(viewDir, up, -secondaryLightDirection, secondaryIlluminance) * secondaryScale;
-    return sky + ATMO_NIGHT_GLOW;
+    // свизл от вызова внутри выражения транслятор относит ко всему выражению - через переменную
+    vec2 column = atmoColumn();
+    return sky + ATMO_NIGHT_GLOW * column.x;
 }
 
 // радиация, приходящая от источника к точке в атмосфере (up - верх в этой точке)
 vec3 atmoLightRadiance(vec3 toLight, vec3 up, vec3 illuminance) {
     return illuminance * atmoLightTransmittance(dot(toLight, up)) * ATMO_ILLUMINANCE_SCALE;
+}
+
+// ------------------------------------------------------------
+// Атмосфера сферы мира снаружи и на большой высоте (вид из космоса): численно вдоль луча через слой воздуха.
+// Плотность нормирована так, что вертикальный столб от поверхности равен земной модели выше (небо у земли
+// и из космоса одной яркости). origin - камера относительно центра сферы, tMax - до поверхности (или дальше слоя).
+// Результат: rgb - рассеянный свет, a - пропускание (по яркости)
+// ------------------------------------------------------------
+
+// доля освещенности точки p (относительно центра) источником: тень сферы и путь света через воздух
+vec3 atmoShellLightTransmittance(vec3 p, vec3 toLight, float radius) {
+    float r = length(p);
+    vec3 up = p / max(r, 1e-3);
+    float mu = dot(up, toLight);
+    float h = max(r - radius, 0.0);
+
+    float ratio = radius / max(r, radius);
+    float dip = sqrt(max(1.0 - ratio * ratio, 0.0));
+    float shadow = smoothstep(-dip - 0.04, -dip + 0.02, mu);
+
+    vec2 column = atmoColumnAt(h);
+    vec3 depth = (atmoBetaR() * ATMO_HR * column.x + vec3(ATMO_BETA_M_EXT * ATMO_HM * column.y)) * atmoAirMass(mu);
+    return exp(-depth) * shadow;
+}
+
+vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 primaryIlluminance, vec3 toSecondary, vec3 secondaryIlluminance) {
+    float radius = WORLD_SHAPE.w;
+    float scaleHeight = atmoScaleHeight();
+    float top = radius + scaleHeight * 6.0;
+
+    if (atmoDensity() <= 0.0) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    // пересечение луча со сферой верхней границы
+    float b = dot(origin, viewDir);
+    float c = dot(origin, origin) - top * top;
+    float discriminant = b * b - c;
+    if (discriminant <= 0.0) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    float sq = sqrt(discriminant);
+    float t0 = max(-b - sq, 0.0);
+    float t1 = min(-b + sq, tMax);
+    if (t1 <= t0) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    // Плотность в точке: столб над поверхностью равен столбу модели неба (Rayleigh - ATMO_HR, Mie - ATMO_HM),
+    // а спадает на высоте тела. У Mie высота во столько же раз меньше, поэтому масштаб плотности общий
+    float densityScale = ATMO_HR / scaleHeight;
+    vec3 betaR = atmoBetaR() * densityScale;
+    float betaM = ATMO_BETA_M * densityScale;
+    float betaMExt = ATMO_BETA_M_EXT * densityScale;
+    float mieHeight = scaleHeight * ATMO_HM / ATMO_HR;
+
+    float cosPrimary = dot(viewDir, toPrimary);
+    float cosSecondary = dot(viewDir, toSecondary);
+    float phaseRPrimary = atmoPhaseRayleigh(cosPrimary);
+    float phaseRSecondary = atmoPhaseRayleigh(cosSecondary);
+    float phaseMPrimary = atmoPhaseHG(cosPrimary, ATMO_MIE_G);
+    float phaseMSecondary = atmoPhaseHG(cosSecondary, ATMO_MIE_G);
+
+    float density = atmoDensity();
+    float haze = atmoHaze();
+
+    vec3 inscatter = vec3(0.0);
+    vec3 opticalDepth = vec3(0.0);
+
+    // выборки сгущены к ближнему краю отрезка (там луч обычно ниже всего)
+    int samples = 10;
+    float segment = t1 - t0;
+    for (int i = 0; i < 10; i++) {
+        float u = (float(i) + 0.5) / float(samples);
+        float t = t0 + segment * u * u;
+        float dt = segment * 2.0 * u / float(samples);
+
+        vec3 p = origin + viewDir * t;
+        float h = max(length(p) - radius, 0.0);
+        float densityR = density * exp(-h / scaleHeight);
+        float densityM = density * haze * exp(-h / mieHeight);
+
+        vec3 stepDepth = (betaR * densityR + vec3(betaMExt * densityM)) * dt;
+        vec3 viewTransmittance = exp(-(opticalDepth + stepDepth * 0.5));
+        opticalDepth += stepDepth;
+
+        vec3 scatterPrimary = betaR * densityR * phaseRPrimary + vec3(betaM * densityM * phaseMPrimary);
+        vec3 scatterSecondary = betaR * densityR * phaseRSecondary + vec3(betaM * densityM * phaseMSecondary);
+
+        inscatter += viewTransmittance * dt * (
+            scatterPrimary * primaryIlluminance * atmoShellLightTransmittance(p, toPrimary, radius)
+            + scatterSecondary * secondaryIlluminance * atmoShellLightTransmittance(p, toSecondary, radius));
+    }
+
+    vec3 transmittance = exp(-opticalDepth);
+    float luminanceTransmittance = dot(transmittance, vec3(0.2126, 0.7152, 0.0722));
+    return vec4(max(inscatter * ATMO_ILLUMINANCE_SCALE, vec3(0.0)), luminanceTransmittance);
 }
 
 #endif

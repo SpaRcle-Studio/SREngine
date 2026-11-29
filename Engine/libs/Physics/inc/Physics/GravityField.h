@@ -33,6 +33,9 @@ namespace SR_PTYPES_NS {
 
         /// Сумма ускорений всех активных полей в мировой точке, м/с^2. Только поток сцены
         SR_NODISCARD static SR_MATH_NS::FVector3 Sample(const SR_MATH_NS::FVector3& position);
+        /// То же, что Sample, для скриптов (статические методы им недоступны). Работает и у выключенного поля
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetTotalGravityAt(const SR_MATH_NS::FVector3& position) const { return Sample(position); }
 
     private:
         void Register();

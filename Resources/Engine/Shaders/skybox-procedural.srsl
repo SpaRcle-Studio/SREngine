@@ -64,8 +64,31 @@ mat3 skyBasis(vec3 axis) {
     return mat3(right, upOrtho, axis);
 }
 
+// Направление сцены в инерциальных осях (SKY_ROTATION - кватернион CelestialSystem).
+// Нулевой кватернион (нет системы) дает то же направление - как единичный
+vec3 skyInertialDir(vec3 dir) {
+    vec3 t = cross(SKY_ROTATION.xyz, dir) + SKY_ROTATION.w * dir;
+    return dir + 2.0 * cross(SKY_ROTATION.xyz, t);
+}
+
+// Обратный поворот: инерциальное направление в осях сцены
+vec3 skySceneDir(vec3 dir) {
+    vec3 axis = -SKY_ROTATION.xyz;
+    vec3 t = cross(axis, dir) + SKY_ROTATION.w * dir;
+    return dir + 2.0 * cross(axis, t);
+}
+
+// Узор поверхности тела издали по нормали: пятна (скалистые тела) или полосы по широте (газовые гиганты).
+// north - полюс тела, bands - доля полос
+float skySurfacePattern(vec3 normal, vec3 north, float bands, float seed) {
+    float spots = skyValueNoise(normal * 4.0 + seed) * 0.6 + skyValueNoise(normal * 11.0 + seed) * 0.3 + skyValueNoise(normal * 27.0 + seed) * 0.1;
+    float latitude = dot(normal, north);
+    float band = 0.5 + 0.5 * sin(latitude * 17.0 + (skyValueNoise(normal * 3.0 + seed) - 0.5) * 3.0);
+    return mix(0.7 + 0.6 * spots, 0.6 + 0.8 * band, clamp(bands, 0.0, 1.0));
+}
+
 // Звезды: одна звезда на ячейку кубической сетки, размер и цвет случайны, мерцание у горизонта сильнее.
-// Сетка - в мировых направлениях (звезды неподвижны в мире), elevation - синус высоты над горизонтом.
+// Сетка - в инерциальных направлениях (звезды неподвижны относительно системы светил), elevation - синус высоты над горизонтом.
 vec3 skyStars(vec3 dir, float elevation, float time) {
     float scale = 220.0;
     vec3 p = dir * scale;
@@ -167,8 +190,120 @@ vec3 skyCelestialDisk(vec3 viewDir, vec3 toBody, vec3 color, vec4 params, vec3 o
     return color * params.y * (albedo * lit * edge * MOON_BRIGHTNESS + halo);
 }
 
+// Дальние небесные тела (SKY_BODY_*, SR_GRAPH_NS::SkyBodies): диск, освещенный звездой системы (фазы),
+// или точка, если диск меньше пикселя. Точка рисуется радиусом ~пиксель, яркость падает с долей покрытия
+// не линейно, а со степенью 0.35 - как глаз видит планеты-точки, иначе они пропадают совсем.
+// Внутри цикла нет производных: ветвление по пикселю, сглаживание края - от pixelAngle.
+vec3 skyBodies(vec3 viewDir, float pixelAngle) {
+    vec3 result = vec3(0.0);
+    int count = SKY_BODY_COUNT;
+
+    // полюса тел не передаются: оси вращения планет близки к северу эклиптики
+    vec3 north = skySceneDir(vec3(0.0, 1.0, 0.0));
+
+    // Граница цикла - константа (размер массивов SKY_BODY_*), счетчик - только break: незаполненный UBO
+    // (кадр сразу после пересоздания) дает мусор в SKY_BODY_COUNT, и цикл до него вешает GPU (device lost)
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) {
+            break;
+        }
+
+        vec4 body = SKY_BODY_DIRECTIONS[i];
+        vec3 toBody = body.xyz;
+        float drawRadius = max(body.w, pixelAngle * 0.75);
+        vec4 atmosphere = SKY_BODY_ATMOSPHERES[i];
+        float rimWidth = atmosphere.w;
+
+        float cosAngle = dot(viewDir, toBody);
+        if (cosAngle < cos(drawRadius * (1.0 + rimWidth) * 1.5)) {
+            continue;
+        }
+
+        vec4 star = SKY_BODY_STARS[i];
+        vec3 toStar = star.xyz;
+        vec4 color = SKY_BODY_COLORS[i];
+
+        mat3 basis = skyBasis(toBody);
+        vec2 local = vec2(dot(viewDir, basis[0]), dot(viewDir, basis[1])) / sin(drawRadius);
+        float r = length(local);
+
+        // разрешенный диск: нормаль сферы, освещение от звезды, узор поверхности
+        vec2 diskLocal = local / max(r, 1.0);
+        vec3 n = vec3(diskLocal, sqrt(max(1.0 - dot(diskLocal, diskLocal), 0.0)));
+        vec3 worldNormal = normalize(basis[0] * n.x + basis[1] * n.y - toBody * n.z);
+        float seed = dot(color.rgb, vec3(13.1, 71.7, 37.3));
+        float surface = skySurfacePattern(worldNormal, north, star.w, seed);
+        float aa = clamp(pixelAngle / drawRadius * 1.5, 0.001, 1.0);
+        float diskEdge = 1.0 - smoothstep(1.0 - aa, 1.0, r);
+        float lit = clamp(dot(worldNormal, toStar), 0.0, 1.0);
+        float disk = diskEdge * lit * surface;
+
+        // точка: мягкое пятно, освещенность - средняя по фазе
+        float coverage = body.w / drawRadius;
+        float energy = pow(coverage * coverage, 0.35);
+        float phase = 0.5 * (1.0 + dot(toStar, -toBody));
+        float pointValue = exp(-r * r * 4.0) * phase * energy;
+
+        float resolved = smoothstep(0.6, 1.0, coverage);
+        // 2.5 - та же яркость отраженного света, что у луны (MOON_BRIGHTNESS)
+        vec3 bodyColor = color.rgb * mix(pointValue, disk, resolved);
+
+        // Атмосфера: дымка к краю диска и светящийся ободок снаружи, освещенные со стороны звезды
+        if (rimWidth > 0.0) {
+            vec2 rimDirection = local / max(r, 1e-4);
+            vec3 rimNormal = basis[0] * rimDirection.x + basis[1] * rimDirection.y;
+            float rimLit = smoothstep(-0.35, 0.6, dot(rimNormal, toStar));
+            float outside = max(r - 1.0, 0.0) / rimWidth;
+            float glow = exp(-outside * 4.0) * (1.0 - smoothstep(0.8, 1.0, outside)) * step(1.0, r);
+            float haze = pow(1.0 - n.z, 3.0) * diskEdge * smoothstep(-0.2, 0.4, dot(worldNormal, toStar));
+            bodyColor += atmosphere.rgb * (glow * rimLit * 0.5 + haze * 0.6) * resolved;
+        }
+
+        result += bodyColor * color.a * 2.5;
+    }
+
+    return result;
+}
+
+// Опорное тело из космоса: сфера WORLD_SHAPE (вблизи ее закрывает террейн - он рисуется поверх неба), освещенная
+// светилами, и слой атмосферы снаружи (atmoShell). stars, disks - фон без атмосферы.
+// Дальше дальней плоскости камеры (и предела G-buffer) тело видно только так
+vec3 skySpaceView(vec3 viewDir, float pixelAngle, vec3 stars, vec3 disks, vec3 toPrimary, vec3 toSecondary) {
+    vec3 origin = -WORLD_SHAPE.xyz;
+    float radius = WORLD_SHAPE.w;
+    float centerDistanceSq = dot(origin, origin);
+
+    float b = dot(origin, viewDir);
+    float discriminant = b * b - (centerDistanceSq - radius * radius);
+    bool hit = discriminant > 0.0 && b < 0.0;
+    float tSurface = hit ? (-b - sqrt(max(discriminant, 0.0))) : 1e30;
+
+    // покрытие с размытием края на пиксель: по ближайшему расстоянию луча до центра
+    float closest = sqrt(max(centerDistanceSq - b * b, 0.0));
+    float limbDistance = sqrt(max(centerDistanceSq - radius * radius, 1.0));
+    float edgeWidth = max(pixelAngle * limbDistance, 0.01);
+    float coverage = (b < 0.0) ? (1.0 - smoothstep(radius - edgeWidth, radius + edgeWidth, closest)) : 0.0;
+
+    vec3 surfacePoint = hit ? (origin + viewDir * tSurface) : (origin + viewDir * max(-b, 0.0));
+    vec3 normal = normalize(surfacePoint);
+
+    float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
+
+    // оси сцены - оси опорного тела, поэтому узор вращается вместе с ним; полюс - +Y
+    float pattern = skySurfacePattern(normal, vec3(0.0, 1.0, 0.0), SKY_REFERENCE_BODY.w, 0.0);
+    vec3 light = PRIMARY_SKY_ILLUMINANCE * max(dot(normal, toPrimary), 0.0) + SECONDARY_SKY_ILLUMINANCE * max(dot(normal, toSecondary), 0.0);
+    vec3 surface = SKY_REFERENCE_BODY.rgb * pattern * light;
+
+    vec4 shell = atmoShell(origin, viewDir, tSurface, toPrimary, PRIMARY_SKY_ILLUMINANCE * primaryScale, toSecondary, SECONDARY_SKY_ILLUMINANCE * secondaryScale);
+
+    return mix(stars + disks, surface, coverage) * shell.a + shell.rgb;
+}
+
 void fragment() {
     vec3 viewDir = normalize(VERTEX);
+    // угловой размер пикселя - до любых ветвлений (производные)
+    float pixelAngle = max(length(fwidth(viewDir)), 1e-5);
     vec3 toPrimary = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
     vec3 toSecondary = normalize(-SECONDARY_LIGHT_DIRECTION);
 
@@ -184,13 +319,15 @@ void fragment() {
     vec3 viewTransmittance = atmoViewTransmittance(skyDir, up);
 
     // ------------------------------------------------------------
-    // Ночное небо: звезды + млечный путь, гаснут днем и у горизонта
+    // Звезды + млечный путь: гаснут днем и у горизонта, без воздуха (космос, тело без атмосферы) видны всегда
     // ------------------------------------------------------------
-    float night = PRIMARY_DISK_PARAMS.w;
-    if (night > 0.001 && viewElevation > -0.02) {
+    float airColumn = atmoColumn().x;
+    float night = max(PRIMARY_DISK_PARAMS.w, 1.0 - smoothstep(0.0, 0.35, airColumn));
+    vec3 starsDir = skyInertialDir(viewDir);
+    vec3 starField = (skyStars(starsDir, viewElevation, TIME) * starsBrightness + skyMilkyWay(starsDir) * milkyWayIntensity) * 0.02;
+    if (viewElevation > -0.02) {
         float horizonFade = smoothstep(-0.02, 0.15, viewElevation);
-        vec3 night_sky = skyStars(viewDir, viewElevation, TIME) * starsBrightness + skyMilkyWay(viewDir) * milkyWayIntensity;
-        color += night_sky * viewTransmittance * night * horizonFade * 0.02;
+        color += starField * viewTransmittance * night * horizonFade;
     }
 
     // ------------------------------------------------------------
@@ -199,6 +336,7 @@ void fragment() {
     // без ветвления по пикселю: внутри используется fwidth, производные должны быть определены
     vec3 disks = skyCelestialDisk(viewDir, toPrimary, PRIMARY_DISK_COLOR, PRIMARY_DISK_PARAMS, toSecondary);
     disks += skyCelestialDisk(viewDir, toSecondary, SECONDARY_DISK_COLOR, SECONDARY_DISK_PARAMS, toPrimary);
+    disks += skyBodies(viewDir, pixelAngle);
     color += disks * viewTransmittance * smoothstep(-0.05, 0.0, viewElevation);
 
     // ------------------------------------------------------------
@@ -212,9 +350,21 @@ void fragment() {
         color = mix(horizon, ground + horizon * 0.25, t);
     }
 
-    // дымка у горизонта
-    float haze = exp(-abs(viewElevation) * 12.0) * horizonFog;
+    // дымка у горизонта - только в воздухе
+    float haze = exp(-abs(viewElevation) * 12.0) * horizonFog * min(airColumn, 1.0);
     color = mix(color, atmoSky(worldHorizonDir(viewDir, up, 0.05), up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE), haze * 0.5);
+
+    // ------------------------------------------------------------
+    // Высота: модель неба выше считает воздух плоским слоем над камерой, а горизонт - на уровне глаз.
+    // С нескольких высот атмосферы - вид из космоса: сфера тела под горизонтом и слой воздуха вокруг нее
+    // ------------------------------------------------------------
+    if (worldIsSphere()) {
+        float space = smoothstep(0.5, 2.5, worldCameraHeight() / atmoScaleHeight());
+        if (space > 0.0) {
+            vec3 spaceColor = skySpaceView(viewDir, pixelAngle, starField, disks, toPrimary, toSecondary);
+            color = mix(color, spaceColor, space);
+        }
+    }
 
     COLOR = vec4(max(color, vec3(0.0)), 1.0);
 

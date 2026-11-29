@@ -249,9 +249,10 @@ vec4 renderAerialPerspective(vec3 rayDir, float surfaceDistance) {
         float h = max(worldHeight(rayDir * t), 0.0);
         depth += vec2(exp(-h / rayleighHeight), exp(-h / mieHeight)) * dt;
     }
-    depth *= airDensity;
+    // воздух опорного тела (atmosphere.srsl): плотность, дымка и оттенок
+    depth = depth * airDensity * vec2(atmoDensity(), atmoDensity() * atmoHaze());
 
-    vec3 tauRayleigh = ATMO_BETA_R * depth.x;
+    vec3 tauRayleigh = atmoBetaR() * depth.x;
     vec3 tau = tauRayleigh + vec3(ATMO_BETA_M_EXT * depth.y);
     vec3 transmittance = exp(-tau);
     vec3 scatteredFraction = (1.0 - transmittance) / max(tau, vec3(1e-7));

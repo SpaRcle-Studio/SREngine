@@ -48,6 +48,8 @@ namespace SR_CORE_NS {
         void UpdateFrequency();
         void FixedStep(bool isPaused);
         void UpdateFloatingOrigin(bool isPaused);
+        void UpdateCelestialSystem(float_t dt, bool isPaused);
+        SR_NODISCARD CameraPtr GetObserverCamera() const;
 
     public:
         SR_UTILS_NS::InputAccumulator m_inputAccumulator;

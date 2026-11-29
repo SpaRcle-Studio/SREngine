@@ -17,6 +17,7 @@
 #include <Utils/Common/ToString.h>
 #include <Utils/World/SceneCubeChunkLogic.h>
 #include <Utils/World/FloatingOrigin.h>
+#include <Utils/World/CelestialSystem.h>
 #include <Utils/Events/Broadcaster.h>
 
 namespace SR_CORE_NS {
@@ -252,8 +253,24 @@ namespace SR_CORE_NS {
 
         /// После физики и LateUpdate, до подготовки рендера: кадр рисуется уже в сдвинутых координатах
         UpdateFloatingOrigin(isPaused);
+        /// После сдвига начала: наблюдатель и опорное тело уже в новых координатах
+        UpdateCelestialSystem(dt * m_speed, isPaused);
 
         pEngine->SetOneFramePauseSkip(false);
+    }
+
+    EngineScene::CameraPtr EngineScene::GetObserverCamera() const {
+        if (!pRenderScene) {
+            return CameraPtr();
+        }
+
+        /// Наблюдатель как у Terrain::GetObserver: в режиме редактора - редакторная камера, иначе игровая
+        CameraPtr pCamera = pScene->IsEditorMode() ? pRenderScene->GetMainCamera() : pRenderScene->GetGameCamera();
+        if (!pCamera) {
+            pCamera = pRenderScene->GetMainCamera();
+        }
+
+        return pCamera;
     }
 
     void EngineScene::UpdateFloatingOrigin(bool isPaused) {
@@ -264,14 +281,19 @@ namespace SR_CORE_NS {
 
         SR_TRACY_ZONE;
 
-        /// Наблюдатель как у Terrain::GetObserver: в режиме редактора - редакторная камера, иначе игровая
-        SR_GTYPES_NS::Camera::Ptr pCamera = pScene->IsEditorMode() ? pRenderScene->GetMainCamera() : pRenderScene->GetGameCamera();
-        if (!pCamera) {
-            pCamera = pRenderScene->GetMainCamera();
+        if (auto&& pCamera = GetObserverCamera()) {
+            pFloatingOrigin->UpdateObserver(pCamera->GetPosition(), !isPaused);
+        }
+    }
+
+    void EngineScene::UpdateCelestialSystem(float_t dt, bool isPaused) {
+        auto&& pCelestialSystem = SR_UTILS_NS::CelestialSystem::Find(pScene.Get());
+        if (!pCelestialSystem) {
+            return;
         }
 
-        if (pCamera) {
-            pFloatingOrigin->UpdateObserver(pCamera->GetPosition(), !isPaused);
+        if (auto&& pCamera = GetObserverCamera()) {
+            pCelestialSystem->Update(pCamera->GetPosition(), dt, !isPaused);
         }
     }
 }
