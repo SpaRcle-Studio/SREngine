@@ -5,10 +5,11 @@
 # `cmake --build` of an existing build directory inside the MSVC environment.
 # The full log goes to <build dir>/claude-build.log, stdout gets only a short summary of errors.
 #
-# Usage: python .claude/scripts/build.py [--config debug|release] [--dir <build dir>]
-#                                        [--target SREngine|all|<target>] [--no-configure] [--keep-going]
+# Usage: python .claude/scripts/build.py [--config debug|release|release-monolithic] [--dir <build dir>]
+#                                        [--target SREngine|all|<target>] [--no-configure] [--keep-going] [--clean-pch]
 
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -20,13 +21,36 @@ ROOT_DIRECTORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "
 DEFAULT_BUILD_DIRECTORIES = {
     "debug": "cmake-build-debug-visual-studio",
     "release": "cmake-build-release-visual-studio",
+    "release-monolithic": "cmake-build-release-monolithic",
 }
 
 VSWHERE_PATH = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
 
 ERROR_PATTERN = re.compile(r"\berror [A-Z]+\d+|fatal error|^FAILED:|CMake Error|unresolved external|LINK : fatal", re.IGNORECASE)
 
+# Errors that a stale precompiled header produces: members/identifiers missing although the header declares them,
+# or a missing .pch whose producing cmake_pch.cxx.obj ninja still considers up to date.
+STALE_PCH_PATTERN = re.compile(r"error C2039|error C3861|error C2511|cmake_pch\.cxx\.pch", re.IGNORECASE)
+
 MAX_REPORTED_ERRORS = 40
+
+
+def DecodeToolOutput(rawLine):
+    # MSVC without the English language pack ignores VSLANG and prints in the console OEM code page.
+    try:
+        return rawLine.decode("utf-8")
+    except UnicodeDecodeError:
+        return rawLine.decode("oem" if sys.platform == "win32" else "latin-1", errors="replace")
+
+
+def CleanPrecompiledHeaders(buildDirectory):
+    # The .pch is a byproduct of cmake_pch.cxx.obj, so both must go, otherwise ninja will not regenerate it.
+    removed = 0
+    for pattern in ("cmake_pch.cxx.obj", "cmake_pch.cxx.pch"):
+        for path in glob.glob(os.path.join(buildDirectory, "**", pattern), recursive=True):
+            os.remove(path)
+            removed += 1
+    print(f"build.py : removed {removed} precompiled header file(s)")
 
 
 def ReadCache(buildDirectory):
@@ -87,7 +111,7 @@ def RunStep(name, command, environment, logFile):
     process = subprocess.Popen(command, cwd=ROOT_DIRECTORY, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     for rawLine in process.stdout:
-        line = rawLine.decode("utf-8", errors="replace").rstrip()
+        line = DecodeToolOutput(rawLine).rstrip()
         logFile.write(line + "\n")
         if ERROR_PATTERN.search(line) and line not in errors:
             errors.append(line)
@@ -106,6 +130,7 @@ def Main():
     parser.add_argument("--target", default="SREngine", help="SREngine (engine with all its modules), all, or any CMake target")
     parser.add_argument("--no-configure", action="store_true", help="skip CMake reconfigure and codegen")
     parser.add_argument("--keep-going", action="store_true", help="continue building other targets after an error")
+    parser.add_argument("--clean-pch", action="store_true", help="remove precompiled headers so they are rebuilt (stale PCH errors)")
     arguments = parser.parse_args()
 
     buildDirectory = os.path.join(ROOT_DIRECTORY, arguments.dir or DEFAULT_BUILD_DIRECTORIES[arguments.config])
@@ -138,6 +163,9 @@ def Main():
                 PrintErrors(allErrors, logPath)
                 return code
 
+        if arguments.clean_pch:
+            CleanPrecompiledHeaders(buildDirectory)
+
         buildCommand = [cmakePath, "--build", buildDirectory]
         if arguments.target != "all":
             buildCommand += ["--target", arguments.target]
@@ -160,6 +188,12 @@ def PrintErrors(errors, logPath):
         print("  " + line[:400])
     print(f"build.py : full log: {logPath}")
 
+    if any(STALE_PCH_PATTERN.search(line) for line in errors):
+        print("build.py : errors look like a stale precompiled header; if the declarations exist in the headers, "
+              "rerun with --no-configure --clean-pch")
+
 
 if __name__ == "__main__":
+    # The console code page (cp1251 and others) cannot encode every compiler message.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(Main())
