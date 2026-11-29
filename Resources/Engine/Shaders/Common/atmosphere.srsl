@@ -4,11 +4,8 @@
 // Направление света в шейдере: DIRECTIONAL_LIGHT_DIRECTION / SECONDARY_LIGHT_DIRECTION указывают ОТ источника,
 // поэтому направление НА источник = -direction.
 //
-// Атмосфера опорного тела - ATMOSPHERE_PARAMS / ATMOSPHERE_COLOR (SR_GRAPH_NS::SkyBodies): плотность у поверхности
-// относительно земной модели, высота однородной атмосферы, дымка, оттенок рэлеевского рассеяния. Нулевой uniform
-// (сцена без небесных тел) - земная атмосфера. Яркость неба у поверхности от высоты атмосферы не зависит (вертикальный
-// столб воздуха как у земной модели), высота задает только, как быстро воздух редеет с подъемом камеры (на сфере
-// мира): выше нескольких высот небо становится космосом.
+// Параметры - ATMOSPHERE_PARAMS / ATMOSPHERE_COLOR (SR_GRAPH_NS::SkyBodies), нулевой uniform - модель по умолчанию.
+// Высота атмосферы не меняет яркость неба у поверхности, только как быстро воздух редеет с высотой камеры.
 //
 // Include текстовый: файл подключают облака и туман в одном шейдере (Volumetrics), поэтому guard.
 
@@ -32,11 +29,14 @@ bool atmoIsCustom() {
     return ATMOSPHERE_PARAMS.w > 0.5;
 }
 
+bool atmoIsOpenSpace() {
+    return ATMOSPHERE_PARAMS.w > 1.5;
+}
+
 float atmoDensity() {
     return atmoIsCustom() ? ATMOSPHERE_PARAMS.x : 1.0;
 }
 
-// высота однородной атмосферы тела (метры): воздух редеет в e раз на этой высоте
 float atmoScaleHeight() {
     return atmoIsCustom() ? max(ATMOSPHERE_PARAMS.y, 1.0) : ATMO_HR;
 }
@@ -49,8 +49,7 @@ vec3 atmoBetaR() {
     return atmoIsCustom() ? ATMO_BETA_R * ATMOSPHERE_COLOR.rgb : ATMO_BETA_R;
 }
 
-// Доля воздуха над точкой на высоте height: x - Rayleigh, y - Mie (дымка у земли, редеет быстрее).
-// Плоский мир - без подъема: высоты в нем - рельеф, а не полет в космос
+// Доля воздуха над высотой height: x - Rayleigh, y - Mie. В плоском мире высоты - рельеф, воздух не редеет
 vec2 atmoColumnAt(float height) {
     float density = atmoDensity();
     if (!worldIsSphere()) {
@@ -87,7 +86,7 @@ vec3 atmoOpticalDepth(float mu) {
 }
 
 // пропускание атмосферы для света, приходящего с высоты mu (косинус зенитного угла)
-// плюс плавное угасание в сумерках, когда источник под горизонтом (с высоты горизонт ниже)
+// плюс плавное угасание в сумерках, когда источник под горизонтом
 vec3 atmoLightTransmittance(float mu) {
     float twilight = smoothstep(-0.18, 0.02, mu + atmoHorizonDip());
     return exp(-atmoOpticalDepth(mu)) * twilight;
@@ -146,14 +145,8 @@ vec3 atmoLightRadiance(vec3 toLight, vec3 up, vec3 illuminance) {
     return illuminance * atmoLightTransmittance(dot(toLight, up)) * ATMO_ILLUMINANCE_SCALE;
 }
 
-// ------------------------------------------------------------
-// Атмосфера сферы мира снаружи и на большой высоте (вид из космоса): численно вдоль луча через слой воздуха.
-// Плотность нормирована так, что вертикальный столб от поверхности равен земной модели выше (небо у земли
-// и из космоса одной яркости). origin - камера относительно центра сферы, tMax - до поверхности (или дальше слоя).
-// Результат: rgb - рассеянный свет, a - пропускание (по яркости)
-// ------------------------------------------------------------
-
-// доля освещенности точки p (относительно центра) источником: тень сферы и путь света через воздух
+// Атмосфера сферы мира снаружи (вид из космоса), численно вдоль луча. origin - камера относительно центра сферы,
+// tMax - до поверхности. Результат: rgb - рассеянный свет, a - пропускание по яркости
 vec3 atmoShellLightTransmittance(vec3 p, vec3 toLight, float radius) {
     float r = length(p);
     vec3 up = p / max(r, 1e-3);
@@ -178,7 +171,6 @@ vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 prima
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
 
-    // пересечение луча со сферой верхней границы
     float b = dot(origin, viewDir);
     float c = dot(origin, origin) - top * top;
     float discriminant = b * b - c;
@@ -193,8 +185,7 @@ vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 prima
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
 
-    // Плотность в точке: столб над поверхностью равен столбу модели неба (Rayleigh - ATMO_HR, Mie - ATMO_HM),
-    // а спадает на высоте тела. У Mie высота во столько же раз меньше, поэтому масштаб плотности общий
+    // вертикальный столб воздуха равен столбу модели неба - небо у поверхности и из космоса одной яркости
     float densityScale = ATMO_HR / scaleHeight;
     vec3 betaR = atmoBetaR() * densityScale;
     float betaM = ATMO_BETA_M * densityScale;
@@ -214,7 +205,6 @@ vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 prima
     vec3 inscatter = vec3(0.0);
     vec3 opticalDepth = vec3(0.0);
 
-    // выборки сгущены к ближнему краю отрезка (там луч обычно ниже всего)
     int samples = 10;
     float segment = t1 - t0;
     for (int i = 0; i < 10; i++) {
