@@ -83,7 +83,7 @@ namespace SR_CORE_NS {
         /// Множества считаются раз за кадр (дорого при тысячах чанков) и тут же используются ReleaseReplacedChunks
         UpdateChunkSets();
         for (auto&& pReplaced : m_replacedChunks) {
-            if (!IsReady(pReplaced->GetNode())) {
+            if (!IsReady(*pReplaced)) {
                 pReplaced->SetReplaceFrames(m_replaceDelayFrames);
             }
             else if (pReplaced->GetReplaceFrames() > 0) {
@@ -156,25 +156,34 @@ namespace SR_CORE_NS {
                 pObject->SetEnabled(false);
                 pChunk->SetHidden(true);
             }
-            SetSurfaceSuppressed(*pChunk, isCovered);
+            const bool isGrassCovered = isCovered && m_grassReplacedSet.Intersects(pChunk->GetNode(), GetMaxLevel());
+            SetSurfaceSuppressed(*pChunk, isGrassCovered, isCovered);
         }
 
         m_physicsDirty = true;
     }
 
-    void TerrainChunkCubeGenerator::SetSurfaceSuppressed(TerrainChunkCube& chunk, bool suppressed) {
+    void TerrainChunkCubeGenerator::SetSurfaceSuppressed(TerrainChunkCube& chunk, bool grassSuppressed, bool scatterSuppressed) {
         auto&& pObject = chunk.GetObject();
         if (!pObject) {
             return;
         }
 
-        if (auto&& pGrassRenderer = pObject->GetComponent<TerrainGrassRenderer>()) {
-            pGrassRenderer->SetSuppressed(suppressed);
+        if (chunk.IsGrassSuppressed() != grassSuppressed) {
+            chunk.SetGrassSuppressed(grassSuppressed);
+            if (auto&& pGrassRenderer = pObject->GetComponent<TerrainGrassRenderer>()) {
+                pGrassRenderer->SetSuppressed(grassSuppressed);
+            }
         }
 
         if (auto&& pScatter = m_terrain ? m_terrain->GetScatter() : nullptr) {
-            pScatter->SetChunkSuppressed(chunk, suppressed);
+            pScatter->SetChunkSuppressed(chunk, scatterSuppressed);
         }
+    }
+
+    bool TerrainChunkCubeGenerator::HasGrassAt(const TerrainChunkCube& chunk) const {
+        auto&& pGrass = m_terrain ? m_terrain->GetGrass() : nullptr;
+        return pGrass && chunk.GetLod() <= pGrass->GetMaxTerrainLod();
     }
 
     void TerrainChunkCubeGenerator::UpdateSurfaceSuppression() {
@@ -190,9 +199,11 @@ namespace SR_CORE_NS {
 
         /// Трава и объекты замены готовы раньше, чем освобождается заменяемый чанк (он ждёт готовности всей области) -
         /// до этого видны оба LOD. Освобождение сразу убирает траву и объекты заменяемого, а запрет снимается в этом же кадре
+        /// Трава прячется только под заменяемыми с травой: у дальнего LOD её нет, и замена без своей травы оставляла бы
+        /// место голым, пока трава не готова во всей области (у крупного узла - секунды)
         const uint8_t maxLevel = GetMaxLevel();
         for (auto&& [node, pChunk] : m_chunks) {
-            SetSurfaceSuppressed(*pChunk, replacedSet.Intersects(node, maxLevel));
+            SetSurfaceSuppressed(*pChunk, m_grassReplacedSet.Intersects(node, maxLevel), replacedSet.Intersects(node, maxLevel));
         }
 
         /// Цепочка замен: чанк ушёл в заменяемые, пока его собственный заменяемый ещё не освобождён (при движении часто -
@@ -209,9 +220,16 @@ namespace SR_CORE_NS {
         });
 
         m_olderReplacedSet.Clear();
+        m_olderGrassReplacedSet.Clear();
         for (auto&& pReplaced : m_replacedByOrder) {
-            SetSurfaceSuppressed(*pReplaced, m_olderReplacedSet.Intersects(pReplaced->GetNode(), maxLevel));
+            SetSurfaceSuppressed(*pReplaced,
+                m_olderGrassReplacedSet.Intersects(pReplaced->GetNode(), maxLevel),
+                m_olderReplacedSet.Intersects(pReplaced->GetNode(), maxLevel)
+            );
             m_olderReplacedSet.Add(pReplaced->GetNode(), maxLevel);
+            if (HasGrassAt(*pReplaced)) {
+                m_olderGrassReplacedSet.Add(pReplaced->GetNode(), maxLevel);
+            }
         }
     }
 
@@ -468,11 +486,15 @@ namespace SR_CORE_NS {
             SR_TRACY_ZONE_N("Rebuild replaced set");
 
             m_replacedSet.Clear();
+            m_grassReplacedSet.Clear();
             const uint8_t maxLevel = GetMaxLevel();
             for (auto&& pReplaced : m_replacedChunks) {
                 /// В список попадают только видимые чанки с объектом (RetireChunk), но проверка дешёвая
                 if (pReplaced->GetObject()) {
                     m_replacedSet.Add(pReplaced->GetNode(), maxLevel);
+                    if (HasGrassAt(*pReplaced)) {
+                        m_grassReplacedSet.Add(pReplaced->GetNode(), maxLevel);
+                    }
                 }
             }
             m_isReplacedSetDirty = false;
@@ -486,20 +508,37 @@ namespace SR_CORE_NS {
 
         m_notLoadedSet.Clear();
         m_notReadySet.Clear();
+        m_grassNotReadySet.Clear();
+
+        /// Множества спрашивают только по узлам заменяемых чанков: чанк, не пересекающий ни один из них,
+        /// на ответ не влияет. Проверки готовности (поиск компонентов, хеш-таблицы травы и scatter) на тысячах
+        /// чанков стоили ~2 мс за кадр
+        if (m_replacedChunks.empty()) {
+            return;
+        }
 
         const uint8_t maxLevel = GetMaxLevel();
         const bool isPhysicsSimulating = IsPhysicsSimulating();
+        auto&& replacedSet = GetReplacedSet();
 
         for (auto&& [node, pChunk] : m_chunks) {
+            if (!replacedSet.Intersects(node, maxLevel)) {
+                continue;
+            }
+
             const bool isLoaded = pChunk->GetStatus() == ITerrainChunk::Status::Loaded;
             if (!isLoaded) {
                 m_notLoadedSet.Add(node, maxLevel);
             }
 
-            /// Трава и объекты замены тоже должны быть готовы: иначе либо место голое, либо (если держать обе) всего вдвое больше
-            bool isReady = isLoaded && pChunk->IsGrassReady() && pChunk->IsScatterReady();
+            /// Трава и объекты замены тоже должны быть готовы: иначе либо место голое, либо (если держать обе) всего вдвое больше.
+            /// Трава отдельно и последней (в ней поиск компонента): её ждут только заменяемые с травой
+            bool isReady = isLoaded && pChunk->IsScatterReady();
             if (isReady && pChunk->GetObject() && pChunk->GetData() && !pChunk->GetData()->IsRenderReady()) {
                 isReady = false;
+            }
+            if (isReady && m_grassReplacedSet.Intersects(node, maxLevel) && !pChunk->IsGrassReady()) {
+                m_grassNotReadySet.Add(node, maxLevel);
             }
 
             /// Коллизия замены тоже: заменяемый чанк держит свою, пока новая не попадет в физический мир.
@@ -651,9 +690,13 @@ namespace SR_CORE_NS {
         return mask;
     }
 
-    bool TerrainChunkCubeGenerator::IsReady(const SR_MATH_NS::OctreeNodeId& node) const {
-        /// По множеству, собранному в UpdateChunkSets
-        return !m_notReadySet.Intersects(node, GetMaxLevel());
+    bool TerrainChunkCubeGenerator::IsReady(const TerrainChunkCube& replaced) const {
+        /// По множествам, собранным в UpdateChunkSets
+        const uint8_t maxLevel = GetMaxLevel();
+        if (m_notReadySet.Intersects(replaced.GetNode(), maxLevel)) {
+            return false;
+        }
+        return !HasGrassAt(replaced) || !m_grassNotReadySet.Intersects(replaced.GetNode(), maxLevel);
     }
 
     void TerrainChunkCubeGenerator::ReleaseReplacedChunks() {
@@ -663,7 +706,7 @@ namespace SR_CORE_NS {
 
         for (uint32_t i = 0; i < m_replacedChunks.size();) {
             auto&& pReplaced = m_replacedChunks[i];
-            if (pReplaced->GetReplaceFrames() == 0 && IsReady(pReplaced->GetNode())) {
+            if (pReplaced->GetReplaceFrames() == 0 && IsReady(*pReplaced)) {
                 ReleaseChunk(pReplaced);
                 m_replacedChunks[i] = m_replacedChunks.back();
                 m_replacedChunks.pop_back();

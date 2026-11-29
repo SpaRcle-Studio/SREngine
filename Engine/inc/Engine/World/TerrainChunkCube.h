@@ -102,10 +102,12 @@ namespace SR_CORE_NS {
         void QueueChunkLoad(const TerrainChunkCube::Ptr& pChunk);
         /// Трава и объекты на поверхности чанка не показываются, пока он пересекает заменяемый. Пересчёт - при изменении множества заменяемых
         void UpdateSurfaceSuppression();
-        void SetSurfaceSuppressed(TerrainChunkCube& chunk, bool suppressed);
+        void SetSurfaceSuppressed(TerrainChunkCube& chunk, bool grassSuppressed, bool scatterSuppressed);
+        /// Трава бывает у чанков до TerrainGrass::maxTerrainLod. Замена чанка без травы её не ждёт и не прячет
+        SR_NODISCARD bool HasGrassAt(const TerrainChunkCube& chunk) const;
 
         SR_NODISCARD bool IsNodeAllowed(const SR_MATH_NS::OctreeNodeId& node) const;
-        SR_NODISCARD bool IsReady(const SR_MATH_NS::OctreeNodeId& node) const;
+        SR_NODISCARD bool IsReady(const TerrainChunkCube& replaced) const;
         /// Физика сцены шагает - коллизии замен имеет смысл ждать (PhysicsScene::IsSimulating)
         SR_NODISCARD bool IsPhysicsSimulating() const;
         SR_NODISCARD uint8_t CalculateLodBorders(const SR_MATH_NS::OctreeNodeId& node) const;
@@ -169,8 +171,11 @@ namespace SR_CORE_NS {
         /// чанк (сотни x тысячи за кадр). Теперь это множества узлов, пересобираемые раз за проход
         SR_MATH_NS::OctreeNodeSet m_notLoadedSet;
         SR_MATH_NS::OctreeNodeSet m_notReadySet;
-        /// Заменяемые чанки. Пересобирается лениво, когда m_replacedChunks изменился
+        /// Чанки без готовой травы в области заменяемых с травой (HasGrassAt)
+        SR_MATH_NS::OctreeNodeSet m_grassNotReadySet;
+        /// Заменяемые чанки (все и только с травой). Пересобираются лениво, когда m_replacedChunks изменился
         mutable SR_MATH_NS::OctreeNodeSet m_replacedSet;
+        mutable SR_MATH_NS::OctreeNodeSet m_grassReplacedSet;
         mutable bool m_isReplacedSetDirty = true;
         mutable uint64_t m_replacedSetVersion = 0;
         uint64_t m_surfaceSuppressionVersion = 0;
@@ -178,6 +183,7 @@ namespace SR_CORE_NS {
         /// Рабочие буферы UpdateSurfaceSuppression
         SR_UTILS_NS::Vector<TerrainChunkCube*> m_replacedByOrder;
         SR_MATH_NS::OctreeNodeSet m_olderReplacedSet;
+        SR_MATH_NS::OctreeNodeSet m_olderGrassReplacedSet;
         /// Заменяемые чанки, чья замена ещё не загружена целиком (RevealHiddenChunks)
         SR_MATH_NS::OctreeNodeSet m_unrevealableSet;
         /// Чанки, которые остаются видимыми, пока не загрузятся заменяющие их узлы (без дыр при смене LOD)

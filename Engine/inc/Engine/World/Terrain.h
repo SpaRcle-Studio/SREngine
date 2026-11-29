@@ -74,6 +74,10 @@ namespace SR_CORE_NS {
         void SetScatter(TerrainScatter* pScatter) noexcept { m_scatter = pScatter; }
         /// Объекты чанка сгенерированы (или их нет). Пока нет - заменяемый чанк держит свои, иначе лес моргает при смене LOD
         SR_NODISCARD bool IsScatterReady() const;
+        /// Последнее значение, переданное TerrainGrassRenderer::SetSuppressed объекта чанка: запрет пересчитывается
+        /// для всех чанков, а поиск компонента дорогой. Рендерер сбрасывает запрет при освобождении объекта (после Deactivate)
+        SR_NODISCARD bool IsGrassSuppressed() const noexcept { return m_isGrassSuppressed; }
+        void SetGrassSuppressed(bool suppressed) noexcept { m_isGrassSuppressed = suppressed; }
 
         SR_NODISCARD virtual float_t GetDistanceTo(const ITerrainChunk& other) const { return 0.f; }
         void Deactivate();
@@ -84,6 +88,7 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::SceneObject::Ptr m_object;
         TerrainGrass::Ptr m_grass;
         TerrainScatter::Ptr m_scatter;
+        bool m_isGrassSuppressed = false;
 
     };
 

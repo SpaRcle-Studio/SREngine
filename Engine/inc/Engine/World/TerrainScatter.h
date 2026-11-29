@@ -231,6 +231,9 @@ namespace SR_CORE_NS {
             SourceMeshPtr pMesh;
             uint8_t lod = 0;
             SettingsPtr pSettings;
+            /// Границы чанка в координатах террейна, для выбора ближайшей задачи
+            SR_MATH_NS::FVector3 boundsMin;
+            SR_MATH_NS::FVector3 boundsMax;
         };
 
         struct Result {
@@ -299,6 +302,8 @@ namespace SR_CORE_NS {
 
         std::mutex m_queueMutex;
         SR_UTILS_NS::Vector<Task> m_tasks;
+        /// Наблюдатель на последнем кадре (под m_queueMutex)
+        SR_MATH_NS::FVector3 m_queueObserver;
         /// Снимок настроек общий для задач одного кадра, сбрасывается в Update: правки в инспекторе применяются со следующего кадра
         SettingsPtr m_pFrameSettings;
         SR_UTILS_NS::Vector<Result> m_results;

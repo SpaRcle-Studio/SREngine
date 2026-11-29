@@ -159,8 +159,29 @@ namespace SR_CORE_NS {
         {
             std::lock_guard lock(m_queueMutex);
             if (!m_tasks.empty()) {
-                task = std::move(m_tasks.front());
-                m_tasks.erase(m_tasks.begin());
+                /// Не FIFO: замена чанка ждёт объекты всей своей области, и при подлёте ближние чанки
+                /// стояли бы за дальними, поставленными раньше
+                const auto distanceSqToObserver = [this](const Task& item) {
+                    const SR_MATH_NS::FVector3 closest(
+                        std::clamp(m_queueObserver.x, item.boundsMin.x, item.boundsMax.x),
+                        std::clamp(m_queueObserver.y, item.boundsMin.y, item.boundsMax.y),
+                        std::clamp(m_queueObserver.z, item.boundsMin.z, item.boundsMax.z)
+                    );
+                    return (m_queueObserver - closest).LengthSq();
+                };
+
+                uint64_t best = 0;
+                float_t bestDistanceSq = distanceSqToObserver(m_tasks[0]);
+                for (uint64_t i = 1; i < m_tasks.size(); ++i) {
+                    const float_t distanceSq = distanceSqToObserver(m_tasks[i]);
+                    if (distanceSq < bestDistanceSq) {
+                        best = i;
+                        bestDistanceSq = distanceSq;
+                    }
+                }
+
+                task = std::move(m_tasks[best]);
+                m_tasks.erase(m_tasks.begin() + static_cast<int64_t>(best));
                 hasTask = true;
             }
         }
@@ -303,6 +324,14 @@ namespace SR_CORE_NS {
         task.pMesh = pMesh;
         task.lod = lod;
         task.pSettings = m_pFrameSettings;
+        /// std::clamp при выборе задачи требует min <= max
+        const SR_MATH_NS::FVector3 boundsSize = pMesh->data.bounds.max - pMesh->data.bounds.min;
+        task.boundsMin = pMesh->data.origin;
+        task.boundsMax = pMesh->data.origin;
+        if (boundsSize.x > 0.f && boundsSize.y > 0.f && boundsSize.z > 0.f) {
+            task.boundsMin = pMesh->data.origin + pMesh->data.bounds.min;
+            task.boundsMax = pMesh->data.origin + pMesh->data.bounds.max;
+        }
 
         std::lock_guard lock(m_queueMutex);
         m_tasks.emplace_back(std::move(task));
@@ -459,30 +488,79 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                for (int32_t cx = minX; cx <= maxX; ++cx) {
-                    for (int32_t cy = minY; cy <= maxY; ++cy) {
-                        for (int32_t cz = minZ; cz <= maxZ; ++cz) {
-                            const uint64_t cellKey = TerrainScatterCellKey(cx, cy, cz);
-                            if (resolvedCells.contains(cellKey)) {
-                                continue;
+                const std::array<int32_t, 3> minCell = { minX, minY, minZ };
+                const std::array<int32_t, 3> maxCell = { maxX, maxY, maxZ };
+                const int32_t vertical = static_cast<int32_t>(verticalAxis);
+                const int32_t axisU = vertical == 0 ? 1 : 0;
+                const int32_t axisW = vertical == 2 ? 1 : 2;
+
+                /// Обход по столбцам ячеек вдоль verticalAxis: у кандидатов столбца общие хеши и горизонтальная точка,
+                /// а точка посадки попадает в свою ячейку лишь у одной-двух ячеек столбца
+                for (int32_t cu = minCell[axisU]; cu <= maxCell[axisU]; ++cu) {
+                    for (int32_t cw = minCell[axisW]; cw <= maxCell[axisW]; ++cw) {
+                        std::array<int32_t, 3> cell = { 0, 0, 0 };
+                        cell[axisU] = cu;
+                        cell[axisW] = cw;
+
+                        /// Кандидат ячейки - случайная точка внутри неё, проецируется на треугольник вдоль "вверх"
+                        const uint32_t h0 = TerrainScatterNoise::Hash(cell[0], cell[1], cell[2], seed);
+                        const uint32_t h1 = TerrainScatterNoise::Hash(h0 ^ 0x68E31DA4U);
+                        const uint32_t h2 = TerrainScatterNoise::Hash(h1 ^ 0xB5297A4DU);
+                        const uint32_t h3 = TerrainScatterNoise::Hash(h2 ^ 0x1B873593U);
+
+                        const SR_MATH_NS::FVector3 fraction(
+                            TerrainScatterNoise::ToFloat(h0),
+                            TerrainScatterNoise::ToFloat(h1),
+                            TerrainScatterNoise::ToFloat(h2)
+                        );
+
+                        const auto candidateAt = [&](int32_t cv) {
+                            SR_MATH_NS::FVector3 candidate;
+                            for (int32_t axis = 0; axis < 3; ++axis) {
+                                const int32_t index = axis == vertical ? cv : cell[axis];
+                                candidate[axis] = (static_cast<float_t>(index) + fraction[axis]) * spacing;
                             }
+                            return candidate;
+                        };
 
-                            /// Кандидат ячейки - случайная точка внутри неё, проецируется на треугольник вдоль "вверх"
-                            const uint32_t h0 = TerrainScatterNoise::Hash(
-                                verticalAxis == 0 ? 0 : cx,
-                                verticalAxis == 1 ? 0 : cy,
-                                verticalAxis == 2 ? 0 : cz,
-                                seed
-                            );
-                            const uint32_t h1 = TerrainScatterNoise::Hash(h0 ^ 0x68E31DA4U);
-                            const uint32_t h2 = TerrainScatterNoise::Hash(h1 ^ 0xB5297A4DU);
+                        int32_t firstV = minCell[vertical];
+                        int32_t lastV = maxCell[vertical];
+                        if (lastV > firstV) {
+                            /// f(v) = hit_v / spacing - v почти линейна по индексу ячейки с наклоном -slope,
+                            /// ячейка подходит при f(v) в [0, 1). Линейность нарушает только кривизна сферы - она в запасе
+                            const SR_MATH_NS::FVector3 reference = candidateAt(firstV);
+                            const SR_MATH_NS::FVector3 referenceUp = upAt(reference);
+                            const float_t referenceDenominator = referenceUp.Dot(planeNormal);
+                            if (std::abs(referenceDenominator) >= 0.1f) {
+                                const float_t slope = referenceUp[vertical] * planeNormal[vertical] / referenceDenominator;
+                                if (std::abs(slope) > 1e-3f) {
+                                    const float_t t = (p0 - reference).Dot(planeNormal) / referenceDenominator;
+                                    const float_t f = (reference[vertical] + referenceUp[vertical] * t) * invSpacing - static_cast<float_t>(firstV);
 
-                            const SR_MATH_NS::FVector3 candidate(
-                                (static_cast<float_t>(cx) + TerrainScatterNoise::ToFloat(h0)) * spacing,
-                                (static_cast<float_t>(cy) + TerrainScatterNoise::ToFloat(h1)) * spacing,
-                                (static_cast<float_t>(cz) + TerrainScatterNoise::ToFloat(h2)) * spacing
-                            );
+                                    float_t margin = 1.f;
+                                    if (settings.isSphere) {
+                                        const float_t columnLength = static_cast<float_t>(lastV - firstV + 1);
+                                        const float_t radius = std::max(1.f, (p0 - settings.sphereCenter).Length());
+                                        margin += columnLength * columnLength * spacing / radius;
+                                    }
 
+                                    const float_t bound0 = static_cast<float_t>(firstV) + (f - 1.f - margin) / slope;
+                                    const float_t bound1 = static_cast<float_t>(firstV) + (f + margin) / slope;
+                                    const float_t low = std::max(std::min(bound0, bound1), static_cast<float_t>(firstV));
+                                    const float_t high = std::min(std::max(bound0, bound1), static_cast<float_t>(lastV));
+                                    if (low > high) {
+                                        continue;
+                                    }
+                                    lastV = static_cast<int32_t>(std::ceil(high));
+                                    firstV = static_cast<int32_t>(std::floor(low));
+                                }
+                            }
+                        }
+
+                        for (int32_t cv = firstV; cv <= lastV; ++cv) {
+                            cell[vertical] = cv;
+
+                            const SR_MATH_NS::FVector3 candidate = candidateAt(cv);
                             const SR_MATH_NS::FVector3 candidateUp = upAt(candidate);
                             const float_t denominator = candidateUp.Dot(planeNormal);
                             if (std::abs(denominator) < 0.1f) {
@@ -505,9 +583,9 @@ namespace SR_CORE_NS {
 
                             /// Объект принадлежит ячейке, только если точка посадки лежит в ней же:
                             /// иначе соседние по высоте ячейки дали бы второй объект в том же месте
-                            if (static_cast<int32_t>(std::floor(hit.x * invSpacing)) != cx ||
-                                static_cast<int32_t>(std::floor(hit.y * invSpacing)) != cy ||
-                                static_cast<int32_t>(std::floor(hit.z * invSpacing)) != cz
+                            if (static_cast<int32_t>(std::floor(hit.x * invSpacing)) != cell[0] ||
+                                static_cast<int32_t>(std::floor(hit.y * invSpacing)) != cell[1] ||
+                                static_cast<int32_t>(std::floor(hit.z * invSpacing)) != cell[2]
                             ) {
                                 continue;
                             }
@@ -519,7 +597,12 @@ namespace SR_CORE_NS {
                                 continue;
                             }
 
-                            resolvedCells.emplace(cellKey);
+                            /// Поиск после дешёвых проверок: ячейку пересекают десятки мелких треугольников,
+                            /// но точка посадки попадает лишь в один
+                            const uint64_t cellKey = TerrainScatterCellKey(cell[0], cell[1], cell[2]);
+                            if (!resolvedCells.emplace(cellKey).second) {
+                                continue;
+                            }
 
                             /// ---- правила
                             TerrainScatterPoint point;
@@ -549,7 +632,6 @@ namespace SR_CORE_NS {
                                 }
                             }
 
-                            const uint32_t h3 = TerrainScatterNoise::Hash(h2 ^ 0x1B873593U);
                             if (TerrainScatterNoise::ToFloat(h3) >= probability) {
                                 continue;
                             }
@@ -952,6 +1034,11 @@ namespace SR_CORE_NS {
 
         const auto observer = terrain.GetObserver();
         const bool moved = (observer.position - m_lastObserverPosition).Length() > std::max(0.1f, m_rebuildDistance);
+
+        {
+            std::lock_guard lock(m_queueMutex);
+            m_queueObserver = observer.position;
+        }
 
         bool rotated = false;
         if (m_frustumCulling && observer.fovY > 0.f && observer.direction.Length() > 0.5f) {

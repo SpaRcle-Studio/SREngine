@@ -222,19 +222,37 @@ namespace SR_CORE_NS {
             std::lock_guard lock(m_queueMutex);
             if (!m_tasks.empty()) {
                 /// Не FIFO: при движении наблюдателя в очередь встают перегенерации всех чанков, и первая генерация
-                /// нового чанка ждала бы их все (а с ней - и смена LOD). Сначала первые генерации, затем ближние.
+                /// нового чанка ждала бы их все (а с ней - и смена LOD). Сначала срочные, затем ближние.
+                /// Перегенерация срочная, если наблюдатель подошёл ближе запаса прошлой генерации: LOD-кривая уже проредила
+                /// траву вблизи (у LOD0 кривая при генерации не применяется). Иначе при полёте ближний чанк стоял без травы,
+                /// пока шли первые генерации дальних
+                const float_t urgentDeficit = std::max(1.f, m_generationMargin);
+                const auto isUrgent = [urgentDeficit](const Task& item, float_t distance) {
+                    if (item.isInitial) {
+                        return true;
+                    }
+                    const bool isThinnedByLod = item.pMesh && item.pMesh->data.terrainLod > 0;
+                    return isThinnedByLod && item.appliedDistance - distance > urgentDeficit;
+                };
+
                 uint64_t best = 0;
+                float_t bestDistance = DistanceToBounds(m_queueObserver, m_tasks[0].boundsMin, m_tasks[0].boundsMax);
+                bool isBestUrgent = isUrgent(m_tasks[0], bestDistance);
                 for (uint64_t i = 1; i < m_tasks.size(); ++i) {
                     const Task& candidate = m_tasks[i];
-                    const Task& current = m_tasks[best];
-                    if (candidate.isInitial != current.isInitial) {
-                        if (candidate.isInitial) {
+                    const float_t distance = DistanceToBounds(m_queueObserver, candidate.boundsMin, candidate.boundsMax);
+                    const bool isCandidateUrgent = isUrgent(candidate, distance);
+                    if (isCandidateUrgent != isBestUrgent) {
+                        if (isCandidateUrgent) {
                             best = i;
+                            bestDistance = distance;
+                            isBestUrgent = true;
                         }
                         continue;
                     }
-                    if (candidate.distanceSq < current.distanceSq) {
+                    if (distance < bestDistance) {
                         best = i;
+                        bestDistance = distance;
                     }
                 }
 
@@ -334,30 +352,36 @@ namespace SR_CORE_NS {
         source.pMesh = pMesh;
         source.observer = terrain.GetObserver().position;
 
-        QueueGeneration(pRenderer, source);
+        QueueGeneration(pRenderer, source, source.observer);
     }
 
-    void TerrainGrass::QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source) {
+    float_t TerrainGrass::DistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax) {
+        const SR_MATH_NS::FVector3 closest(
+            std::clamp(point.x, boundsMin.x, boundsMax.x),
+            std::clamp(point.y, boundsMin.y, boundsMax.y),
+            std::clamp(point.z, boundsMin.z, boundsMax.z)
+        );
+        return (point - closest).Length();
+    }
+
+    void TerrainGrass::QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver) {
         source.isPending = true;
         const uint64_t generation = NextGeneration(const_cast<TerrainGrassRenderer*>(pRenderer.Get()));
 
         StartWorker();
 
-        /// Расстояние от наблюдателя до границ чанка (в осях меша), без границ - до его начала
-        float_t distanceSq = 0.f;
+        /// Границы чанка в координатах террейна, без границ - его начало
+        SR_MATH_NS::FVector3 boundsMin = source.observer;
+        SR_MATH_NS::FVector3 boundsMax = source.observer;
         if (source.pMesh) {
             auto&& mesh = source.pMesh->data;
-            const SR_MATH_NS::FVector3 localObserver = source.observer - mesh.origin;
             const SR_MATH_NS::FVector3 boundsSize = mesh.bounds.max - mesh.bounds.min;
-            SR_MATH_NS::FVector3 closest = SR_MATH_NS::FVector3(0.f);
+            boundsMin = mesh.origin;
+            boundsMax = mesh.origin;
             if (boundsSize.x > 0.f && boundsSize.y > 0.f && boundsSize.z > 0.f) {
-                closest = SR_MATH_NS::FVector3(
-                    std::clamp(localObserver.x, mesh.bounds.min.x, mesh.bounds.max.x),
-                    std::clamp(localObserver.y, mesh.bounds.min.y, mesh.bounds.max.y),
-                    std::clamp(localObserver.z, mesh.bounds.min.z, mesh.bounds.max.z)
-                );
+                boundsMin = mesh.origin + mesh.bounds.min;
+                boundsMax = mesh.origin + mesh.bounds.max;
             }
-            distanceSq = (localObserver - closest).LengthSq();
         }
 
         std::lock_guard lock(m_queueMutex);
@@ -369,7 +393,9 @@ namespace SR_CORE_NS {
             .pMesh = source.pMesh,
             .observer = source.observer,
             .isInitial = !source.isApplied,
-            .distanceSq = distanceSq
+            .boundsMin = boundsMin,
+            .boundsMax = boundsMax,
+            .appliedDistance = DistanceToBounds(appliedObserver, boundsMin, boundsMax)
         });
     }
 
@@ -387,8 +413,9 @@ namespace SR_CORE_NS {
             if (pIt->second.observer.Distance(observer) < threshold) {
                 continue;
             }
+            const SR_MATH_NS::FVector3 appliedObserver = pIt->second.observer;
             pIt->second.observer = observer;
-            QueueGeneration(pRenderer, pIt->second);
+            QueueGeneration(pRenderer, pIt->second, appliedObserver);
         }
     }
 
@@ -480,6 +507,11 @@ namespace SR_CORE_NS {
 
         /// ---- LOD / отсечение по ячейкам
         const auto observer = terrain.GetObserver();
+
+        {
+            std::lock_guard lock(m_queueMutex);
+            m_queueObserver = observer.position;
+        }
 
         UpdateRegeneration(observer.position);
 
@@ -832,6 +864,33 @@ namespace SR_CORE_NS {
             const float_t invCandidateStep = SR_SQRT(settings.density);
             const float_t candidateStep = 1.f / invCandidateStep;
 
+            /// Ранг иерархический: в каждом блоке 2^L x 2^L ячеек ровно одна ячейка уровня >= L (выбрана среди ячеек
+            /// уровня >= L - 1 четырёх дочерних блоков), её ранг в [4^-(L+1), 4^-L). Распределение ранга равномерное,
+            /// но кандидаты с rank < 4^-L перебираются по одному на блок: у дальних LOD почти все кандидаты сетки
+            /// отбрасывались по рангу уже после хешей, а их число растёт с площадью треугольника
+            static constexpr uint32_t rankLevels = 8;
+            const uint32_t rankSeed = seed + 303U;
+            const auto rankLevelFraction = [](uint32_t level) -> float_t {
+                return 1.f / static_cast<float_t>(1U << (2U * level));
+            };
+            /// Какая из четырёх дочерних частей блока уровня level содержит его ячейку следующего уровня
+            const auto rankPick = [rankSeed](int32_t blockU, int32_t blockV, uint32_t level, uint32_t candidate) -> uint32_t {
+                return GrassHash(blockU, blockV, static_cast<int32_t>(candidate * 16U + level), rankSeed) & 3U;
+            };
+            /// Уровень ячейки, если уже известно, что он не меньше minLevel
+            const auto rankLevelOf = [&rankPick](int32_t cellU, int32_t cellV, uint32_t candidate, uint32_t minLevel) -> uint32_t {
+                uint32_t level = minLevel;
+                while (level < rankLevels) {
+                    const uint32_t next = level + 1;
+                    const auto child = static_cast<uint32_t>(((cellU >> level) & 1) | (((cellV >> level) & 1) << 1));
+                    if (rankPick(cellU >> next, cellV >> next, next, candidate) != child) {
+                        break;
+                    }
+                    level = next;
+                }
+                return level;
+            };
+
             for (size_t t = 0; t + 2 < indices.size(); t += 3) {
                 const uint32_t ia = indices[t + 0];
                 const uint32_t ib = indices[t + 1];
@@ -949,9 +1008,18 @@ namespace SR_CORE_NS {
                 const auto minCellV = static_cast<int32_t>(std::floor(std::min({ aV, bV, cV }) * invCandidateStep));
                 const auto maxCellU = static_cast<int32_t>(std::floor(std::max({ aU, bU, cU }) * invCandidateStep));
                 const auto maxCellV = static_cast<int32_t>(std::floor(std::max({ aV, bV, cV }) * invCandidateStep));
-                const auto cellsU = static_cast<uint64_t>(maxCellU - minCellU + 1);
-                const auto cellsV = static_cast<uint64_t>(maxCellV - minCellV + 1);
-                const uint64_t slots = cellsU * cellsV * candidatesPerCell;
+
+                /// Все кандидаты с rank < triangleKeep - в ячейках уровня >= rankLevel
+                uint32_t rankLevel = 0;
+                while (applyDistanceLod && rankLevel < rankLevels && rankLevelFraction(rankLevel + 1) >= triangleKeep) {
+                    ++rankLevel;
+                }
+
+                const int32_t minBlockU = minCellU >> rankLevel;
+                const int32_t minBlockV = minCellV >> rankLevel;
+                const auto blocksU = static_cast<uint64_t>((maxCellU >> rankLevel) - minBlockU + 1);
+                const auto blocksV = static_cast<uint64_t>((maxCellV >> rankLevel) - minBlockV + 1);
+                const uint64_t slots = blocksU * blocksV * candidatesPerCell;
                 /// Испорченный треугольник огромного размера
                 if (slots > (1ull << 20)) {
                     continue;
@@ -959,9 +1027,20 @@ namespace SR_CORE_NS {
 
                 for (uint64_t slot = 0; slot < slots; ++slot) {
                     const auto candidate = static_cast<uint32_t>(slot % candidatesPerCell);
-                    const uint64_t cellIndex = slot / candidatesPerCell;
-                    const int32_t cellU = minCellU + static_cast<int32_t>(cellIndex % cellsU);
-                    const int32_t cellV = minCellV + static_cast<int32_t>(cellIndex / cellsU);
+                    const uint64_t blockIndex = slot / candidatesPerCell;
+
+                    /// Спуск от блока к его ячейке уровня >= rankLevel
+                    int32_t cellU = minBlockU + static_cast<int32_t>(blockIndex % blocksU);
+                    int32_t cellV = minBlockV + static_cast<int32_t>(blockIndex / blocksU);
+                    for (uint32_t level = rankLevel; level > 0; --level) {
+                        const uint32_t pick = rankPick(cellU, cellV, level, candidate);
+                        cellU = cellU * 2 + static_cast<int32_t>(pick & 1U);
+                        cellV = cellV * 2 + static_cast<int32_t>(pick >> 1U);
+                    }
+
+                    if (cellU < minCellU || cellU > maxCellU || cellV < minCellV || cellV > maxCellV) {
+                        continue;
+                    }
 
                     const uint32_t h0 = GrassHash(cellU, cellV, static_cast<int32_t>(candidate), seed);
                     const uint32_t h1 = GrassHash(h0 ^ 0x68E31DA4U);
@@ -981,7 +1060,10 @@ namespace SR_CORE_NS {
 
                     /// ранг считается до позиции: на дальних чанках большая часть кандидатов отбрасывается по нему сразу
                     const uint32_t h3 = GrassHash(h2 ^ 0x1B56C4E9U);
-                    const float_t rank = GrassToFloat(h3);
+                    const uint32_t cellRankLevel = rankLevelOf(cellU, cellV, candidate, rankLevel);
+                    const float_t rankHigh = rankLevelFraction(cellRankLevel);
+                    const float_t rankLow = cellRankLevel < rankLevels ? rankLevelFraction(cellRankLevel + 1) : 0.f;
+                    const float_t rank = rankLow + (rankHigh - rankLow) * GrassToFloat(h3);
                     if (applyDistanceLod && rank >= triangleKeep) {
                         continue;
                     }

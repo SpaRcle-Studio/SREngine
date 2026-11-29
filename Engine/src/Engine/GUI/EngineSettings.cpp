@@ -104,10 +104,6 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_IMMEDIATE_GUI_NS::Text("Swapchain image count changes require saving and restarting.");
-        bool optimizedRenderUpdate = GetContext()->IsOptimizedRenderUpdateEnabled();
-        if (SR_IMMEDIATE_GUI_NS::Checkbox("Optimized render update", &optimizedRenderUpdate)) {
-            GetContext()->SetOptimizedRenderUpdateEnabled(optimizedRenderUpdate);
-        }
 
         SR_IMMEDIATE_GUI_NS::PopID();
     }

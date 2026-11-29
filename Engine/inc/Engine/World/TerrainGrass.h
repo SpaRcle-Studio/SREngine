@@ -101,8 +101,11 @@ namespace SR_CORE_NS {
             SR_MATH_NS::FVector3 observer;
             /// Первая генерация чанка: от неё зависит смена LOD (заменяемый чанк ждёт траву замены), поэтому вне очереди
             bool isInitial = false;
-            /// Квадрат расстояния от наблюдателя до границ чанка на момент постановки: ближние генерируются раньше
-            float_t distanceSq = 0.f;
+            /// Границы чанка в координатах террейна: ближние к текущему наблюдателю генерируются раньше
+            SR_MATH_NS::FVector3 boundsMin;
+            SR_MATH_NS::FVector3 boundsMax;
+            /// Расстояние до чанка от наблюдателя, по которому сгенерирована показанная сейчас трава
+            float_t appliedDistance = 0.f;
         };
 
         struct Source {
@@ -151,7 +154,8 @@ namespace SR_CORE_NS {
 
         /// Приминатели и следы - в мировых координатах, наблюдатель травы - в координатах террейна
         void UpdateBenders(float_t dt, const SR_MATH_NS::FVector3& terrainOrigin);
-        void QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source);
+        void QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver);
+        SR_NODISCARD static float_t DistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax);
         void UpdateRegeneration(const SR_MATH_NS::FVector3& observer);
 
         SR_NODISCARD SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
@@ -241,6 +245,8 @@ namespace SR_CORE_NS {
 
         std::mutex m_queueMutex;
         SR_UTILS_NS::Vector<Task> m_tasks;
+        /// Наблюдатель на последнем кадре (под m_queueMutex): при быстром полёте расстояние на момент постановки устаревает
+        SR_MATH_NS::FVector3 m_queueObserver;
         SR_UTILS_NS::Vector<Result> m_results;
         SR_HTYPES_NS::Thread::Ptr m_worker = nullptr;
         std::atomic<bool> m_stopWorker = false;

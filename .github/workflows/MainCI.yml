@@ -217,7 +217,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev-latest
-          name: "SpaRcle Engine ${{ env.VERSION }}-dev"
+          name: "SpaRcle Engine v${{ env.VERSION }}-dev"
           body: |
             Auto-built from branch **dev** at ${{ github.sha }}
             Commit: ${{ github.event.head_commit.message }}
@@ -358,10 +358,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "SpaRcle Engine ${{ env.VERSION }}"
+          name: "SpaRcle Engine v${{ env.VERSION }}"
           target_commitish: ${{ github.sha }}
           body: |
-            SpaRcle Engine ${{ env.VERSION }}
+            SpaRcle Engine v${{ env.VERSION }}
             Commit: ${{ github.sha }}
           files: release/*
           overwrite: true

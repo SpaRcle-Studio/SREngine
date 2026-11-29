@@ -30,6 +30,7 @@ namespace SR_CORE_NS {
 
     void ITerrainChunk::Deactivate() {
         SR_TRACY_ZONE;
+        m_isGrassSuppressed = false;
         if (m_grass) {
             m_grass->OnChunkDeactivated(*this);
         }

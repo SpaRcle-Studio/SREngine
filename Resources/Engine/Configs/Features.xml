@@ -27,7 +27,6 @@
         <MainWindow Value="true"/>
         <Multisampling Value="true"/>
         <FrustumCulling Value="true"/>
-        <OptimizedRenderUpdate Value="true"/>
         <BorderlessWindow Value="true"/>
         <VulkanDynamicRendering Value="true"/>
         <UpdateMeshesOnDemand Value="true"/>
