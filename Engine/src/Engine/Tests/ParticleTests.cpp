@@ -1,0 +1,300 @@
+//
+// Created by Monika on 30.11.2026.
+//
+
+#include <Engine/Tests/ParticleTests.h>
+
+#include <Graphics/Particles/ParticleSimulation.h>
+
+#include <Codegen/ParticleTests.generated.hpp>
+
+namespace SR_CORE_NS::Tests {
+    SR_UTILS_NS::TestExecutionResult ParticleTest::Run() {
+        SR_TRACY_ZONE;
+
+        if (!TestCurve())                { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestMinMaxCurve())          { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestGradient())             { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestSeedReproducibility())  { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestCollisionPlane())       { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestDeathEvents())          { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestLightning())            { return SR_UTILS_NS::TestExecutionResult::Error; }
+
+        return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    bool ParticleTest::TestCurve() const {
+        SR_GRAPH_NS::ParticleCurve empty;
+        if (!SR_EQUALS(empty.Evaluate(0.5f), 0.f)) {
+            SR_ERROR("ParticleTest::TestCurve() : empty curve must evaluate to zero!");
+            return false;
+        }
+
+        const auto linear = SR_GRAPH_NS::ParticleCurve::Linear(0.f, 10.f);
+
+        if (!SR_EQUALS(linear.Evaluate(0.5f), 5.f) || !SR_EQUALS(linear.Evaluate(0.25f), 2.5f)) {
+            SR_ERROR("ParticleTest::TestCurve() : linear interpolation failed!");
+            return false;
+        }
+
+        if (!SR_EQUALS(linear.Evaluate(-1.f), 0.f) || !SR_EQUALS(linear.Evaluate(2.f), 10.f)) {
+            SR_ERROR("ParticleTest::TestCurve() : values outside of keys must be clamped!");
+            return false;
+        }
+
+        SR_GRAPH_NS::ParticleCurve steps;
+        steps.keys.emplace_back(0.f, 1.f);
+        steps.keys.emplace_back(0.5f, 3.f);
+        steps.keys.emplace_back(1.f, -1.f);
+
+        if (!SR_EQUALS(steps.Evaluate(0.5f), 3.f) || !SR_EQUALS(steps.Evaluate(0.75f), 1.f)) {
+            SR_ERROR("ParticleTest::TestCurve() : multi-key interpolation failed!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestMinMaxCurve() const {
+        const SR_GRAPH_NS::ParticleMinMaxCurve constant(4.f);
+        if (!SR_EQUALS(constant.Evaluate(0.3f, 0.9f), 4.f)) {
+            SR_ERROR("ParticleTest::TestMinMaxCurve() : constant mode failed!");
+            return false;
+        }
+
+        const SR_GRAPH_NS::ParticleMinMaxCurve randomConstants(2.f, 6.f);
+        if (!SR_EQUALS(randomConstants.Evaluate(0.f, 0.25f), 3.f) || !SR_EQUALS(randomConstants.GetMaxValue(), 6.f)) {
+            SR_ERROR("ParticleTest::TestMinMaxCurve() : random between constants failed!");
+            return false;
+        }
+
+        const SR_GRAPH_NS::ParticleMinMaxCurve curve(SR_GRAPH_NS::ParticleCurve::Linear(0.f, 1.f), 2.f);
+        if (!SR_EQUALS(curve.Evaluate(0.5f, 0.7f), 1.f) || !SR_EQUALS(curve.GetMaxValue(), 2.f)) {
+            SR_ERROR("ParticleTest::TestMinMaxCurve() : curve mode failed!");
+            return false;
+        }
+
+        SR_GRAPH_NS::ParticleMinMaxCurve randomCurves(SR_GRAPH_NS::ParticleCurve::Linear(0.f, 0.f), 1.f);
+        randomCurves.mode = SR_GRAPH_NS::ParticleCurveMode::RandomBetweenCurves;
+        randomCurves.curveMax = SR_GRAPH_NS::ParticleCurve::Linear(4.f, 4.f);
+
+        if (!SR_EQUALS(randomCurves.Evaluate(0.5f, 0.5f), 2.f)) {
+            SR_ERROR("ParticleTest::TestMinMaxCurve() : random between curves failed!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestGradient() const {
+        SR_GRAPH_NS::ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 0.5f, 0.f, 0.f));
+
+        const auto middle = gradient.Evaluate(0.5f);
+        if (!SR_EQUALS(middle.x, 0.5f) || !SR_EQUALS(middle.y, 0.25f) || !SR_EQUALS(middle.z, 0.f) || !SR_EQUALS(middle.w, 0.5f)) {
+            SR_ERROR("ParticleTest::TestGradient() : gradient interpolation failed!");
+            return false;
+        }
+
+        SR_GRAPH_NS::ParticleMinMaxGradient randomColors(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 0.f));
+        randomColors.mode = SR_GRAPH_NS::ParticleGradientMode::RandomBetweenColors;
+        randomColors.colorMax = SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f);
+
+        const auto quarter = randomColors.Evaluate(0.f, 0.25f);
+        if (!SR_EQUALS(quarter.x, 0.25f) || !SR_EQUALS(quarter.w, 0.25f)) {
+            SR_ERROR("ParticleTest::TestGradient() : random between colors failed!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestSeedReproducibility() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 42;
+        pEffect->main.startSpeed = SR_GRAPH_NS::ParticleMinMaxCurve(1.f, 5.f);
+        pEffect->main.startSize = SR_GRAPH_NS::ParticleMinMaxCurve(0.5f, 2.f);
+        pEffect->main.gravityModifier = 1.f;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(100.f);
+        pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Sphere;
+        pEffect->noise.enabled = true;
+        pEffect->sizeOverLifetime.enabled = true;
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.gravity = SR_MATH_NS::FVector3(0.f, -9.81f, 0.f);
+        context.deltaTime = 1.f / 60.f;
+
+        const auto simulate = [&](SR_GRAPH_NS::ParticleSimulation& simulation) {
+            simulation.Play(*pEffect, context);
+            for (uint32_t i = 0; i < 60; ++i) {
+                simulation.Simulate(*pEffect, context);
+            }
+        };
+
+        SR_GRAPH_NS::ParticleSimulation first;
+        SR_GRAPH_NS::ParticleSimulation second;
+
+        simulate(first);
+        simulate(second);
+
+        auto&& firstParticles = first.GetParticles();
+        auto&& secondParticles = second.GetParticles();
+
+        if (firstParticles.count == 0 || firstParticles.count != secondParticles.count) {
+            SR_ERROR("ParticleTest::TestSeedReproducibility() : particle count differs! {} vs {}", firstParticles.count, secondParticles.count);
+            return false;
+        }
+
+        for (uint32_t i = 0; i < firstParticles.count; ++i) {
+            auto&& left = firstParticles.positions[i];
+            auto&& right = secondParticles.positions[i];
+
+            if (!SR_EQUALS(left.x, right.x) || !SR_EQUALS(left.y, right.y) || !SR_EQUALS(left.z, right.z)) {
+                SR_ERROR("ParticleTest::TestSeedReproducibility() : positions differ at particle {}!", i);
+                return false;
+            }
+
+            if (!SR_EQUALS(firstParticles.sizes[i], secondParticles.sizes[i]) || firstParticles.seeds[i] != secondParticles.seeds[i]) {
+                SR_ERROR("ParticleTest::TestSeedReproducibility() : attributes differ at particle {}!", i);
+                return false;
+            }
+        }
+
+        pEffect->main.randomSeed = 43;
+
+        SR_GRAPH_NS::ParticleSimulation third;
+        simulate(third);
+
+        if (third.GetParticles().count > 0 && third.GetParticles().seeds[0] == firstParticles.seeds[0]) {
+            SR_ERROR("ParticleTest::TestSeedReproducibility() : different seeds produced the same particles!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestCollisionPlane() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 7;
+        pEffect->main.looping = false;
+        pEffect->main.startSpeed = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->main.startSize = SR_GRAPH_NS::ParticleMinMaxCurve(0.2f);
+        pEffect->main.gravityModifier = 1.f;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Point;
+        pEffect->shape.position = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+
+        pEffect->collision.enabled = true;
+        pEffect->collision.bounce = 0.f;
+        pEffect->collision.radiusScale = 0.5f;
+        pEffect->collision.planes.emplace_back();
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.gravity = SR_MATH_NS::FVector3(0.f, -9.81f, 0.f);
+        context.deltaTime = 1.f / 60.f;
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 1);
+
+        for (uint32_t i = 0; i < 120; ++i) {
+            simulation.Simulate(*pEffect, context);
+        }
+
+        auto&& particles = simulation.GetParticles();
+        if (particles.count != 1) {
+            SR_ERROR("ParticleTest::TestCollisionPlane() : particle must survive the collision!");
+            return false;
+        }
+
+        /// Радиус столкновения - половина размера
+        if (particles.positions[0].y < 0.1f - 1e-3f) {
+            SR_ERROR("ParticleTest::TestCollisionPlane() : particle fell through the plane! y = {}", particles.positions[0].y);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestDeathEvents() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 11;
+        pEffect->main.startLifetime = SR_GRAPH_NS::ParticleMinMaxCurve(0.05f);
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.deltaTime = 0.1f;
+        context.eventsMask = 1U << static_cast<uint32_t>(SR_GRAPH_NS::ParticleSubEmitterEvent::Death);
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 5);
+        simulation.Simulate(*pEffect, context);
+
+        const uint32_t deaths = simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Death).GetCount();
+        const uint32_t births = simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Birth).GetCount();
+
+        if (deaths != 5 || births != 0 || simulation.GetParticles().count != 0) {
+            SR_ERROR("ParticleTest::TestDeathEvents() : expected 5 death events, got {} (births {})!", deaths, births);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestLightning() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 5;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Point;
+
+        pEffect->lightning.enabled = true;
+        pEffect->lightning.length = SR_GRAPH_NS::ParticleMinMaxCurve(10.f);
+        pEffect->lightning.subdivisions = 3;
+        pEffect->lightning.maxBranches = 0;
+
+        /// Плоскость над эмиттером, обращённая к нему: молния вверх длиной 10 обрывается на высоте 2
+        pEffect->collision.enabled = true;
+        pEffect->collision.planes.emplace_back();
+        auto&& plane = pEffect->collision.planes.back();
+        plane.point = SR_MATH_NS::FVector3(0.f, 2.f, 0.f);
+        plane.normal = SR_MATH_NS::FVector3(0.f, -1.f, 0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.eventsMask = 1U << static_cast<uint32_t>(SR_GRAPH_NS::ParticleSubEmitterEvent::Collision);
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 1);
+
+        auto&& particles = simulation.GetParticles();
+        if (particles.count != 8) {
+            SR_ERROR("ParticleTest::TestLightning() : expected 8 segments, got {}!", particles.count);
+            return false;
+        }
+
+        /// Изломы поперечны и между собой сокращаются: сумма сегментов - отрезок от начала до точки удара
+        SR_MATH_NS::FVector3 sum(0.f, 0.f, 0.f);
+        for (uint32_t i = 0; i < particles.count; ++i) {
+            sum += particles.axes[i];
+        }
+
+        if (!SR_EQUALS_T(sum.x, 0.f, 1e-3f) || !SR_EQUALS_T(sum.y, 2.f, 1e-3f) || !SR_EQUALS_T(sum.z, 0.f, 1e-3f)) {
+            SR_ERROR("ParticleTest::TestLightning() : bolt must end at the plane! End offset: ({}, {}, {})", sum.x, sum.y, sum.z);
+            return false;
+        }
+
+        auto&& events = simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Collision);
+        if (events.GetCount() != 1 || !SR_EQUALS_T(events.positions[0].y, 2.f, 1e-3f)) {
+            SR_ERROR("ParticleTest::TestLightning() : expected one impact event at the plane, got {}!", events.GetCount());
+            return false;
+        }
+
+        return true;
+    }
+}

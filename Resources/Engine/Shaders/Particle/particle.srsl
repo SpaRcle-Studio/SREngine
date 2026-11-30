@@ -10,7 +10,7 @@ BlendEnabled true;
 BlendMode Premultiplied;
 DepthTest true;
 
-// 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh (ParticleRenderMode)
+// 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh, 5 Beam (ParticleRenderMode)
 [[uniform]] int PARTICLE_RENDER_MODE;
 // xy - число кадров по осям листа, z - плавный переход между кадрами
 [[uniform]] vec4 PARTICLE_SHEET;
@@ -109,7 +109,23 @@ void vertex() {
         vec3 velocity = (MODEL_MATRIX * vec4(CUSTOM1.xyz, 0.0)).xyz;
         float speed = length(velocity);
 
-        if (PARTICLE_RENDER_MODE == 1 && speed > 0.0001) {
+        if (PARTICLE_RENDER_MODE == 5) {
+            // CUSTOM1.xyz - вектор сегмента. Маска только поперёк: вдоль ломаной сегменты сливаются в одну линию
+            quadUV = vec2(uv.x, 0.5);
+            vec3 side = cross(velocity, toCamera);
+
+            if (speed > 0.0001 && dot(side, side) > 0.000001) {
+                vec3 axis = velocity / speed;
+                side = normalize(side);
+                float width = sizeX * modelScale;
+                // Концы удлинены на ширину: на изломах соседние сегменты перекрываются без щелей
+                VERTEX = center + side * (corner.x * width) + axis * (corner.y * (speed + width));
+            }
+            else {
+                VERTEX = center;
+            }
+        }
+        else if (PARTICLE_RENDER_MODE == 1 && speed > 0.0001) {
             vec3 axis = velocity / speed;
             vec3 side = cross(axis, toCamera);
 

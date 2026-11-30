@@ -41,3 +41,8 @@ use tabs: true
 						6-v:type
 							7-s:EngineRuntimeSmokeTest
 						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:ParticleTest
+						6-o:ptr
