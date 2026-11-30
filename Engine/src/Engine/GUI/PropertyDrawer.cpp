@@ -10,6 +10,7 @@
 #include <Engine/GUI/SceneViewer.h>
 
 #include <Graphics/Material/UniqueMaterial.h>
+#include <Graphics/Particles/ParticleValues.h>
 #include <Graphics/GUI/Utils.h>
 #include <Graphics/Render/RenderContext.h>
 
@@ -33,6 +34,8 @@ namespace SR_CORE_GUI_NS {
             result[SR_UTILS_NS::Reflection::TypeOf<SR_MATH_NS::IRect>()] = "RectPropertyDrawer"_atom;
             result[SR_UTILS_NS::Reflection::TypeOf<SR_MATH_NS::URect>()] = "RectPropertyDrawer"_atom;
             result[SR_UTILS_NS::Reflection::TypeOf<SR_MATH_NS::USRect>()] = "RectPropertyDrawer"_atom;
+            result[SR_UTILS_NS::Reflection::TypeOf<SR_GRAPH_NS::ParticleMinMaxCurve>()] = "ParticleMinMaxCurvePropertyDrawer"_atom;
+            result[SR_UTILS_NS::Reflection::TypeOf<SR_GRAPH_NS::ParticleMinMaxGradient>()] = "ParticleMinMaxGradientPropertyDrawer"_atom;
             return result;
         }();
         return drawers;

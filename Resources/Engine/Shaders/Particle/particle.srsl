@@ -10,6 +10,11 @@ BlendEnabled true;
 BlendMode Premultiplied;
 DepthTest true;
 
+#ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
+    DepthWrite true;
+    BlendEnabled false;
+#endif
+
 // 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh, 5 Beam (ParticleRenderMode)
 [[uniform]] int PARTICLE_RENDER_MODE;
 // xy - число кадров по осям листа, z - плавный переход между кадрами
@@ -31,14 +36,35 @@ DepthTest true;
 
 // Расстояние (м), на котором частица плавно исчезает перед поверхностью сцены
 [[uniform], [public]] float softDistance = 0.3;
+// 0 - цвет как есть, 1 - освещение солнцем и небом (дым, пыль); частица считается шаром
+[[uniform], [public]] float lit = 0.0;
+
+#include <Engine/Shaders/Common/world-shape.srsl>
 
 #ifdef SR_DEFINE_TRANSPARENT_PASS
     [[uniform]] sampler2D positionMap;
     [[uniform]] sampler2D coverageMap;
 
     #include <Engine/Shaders/Common/gbuffer.srsl>
+
+    // Объемный туман считается до поверхности сцены, а этот буфер накладывается поверх него - туман до частицы свой.
+    // В основном проходе частицы попадают в цвет сцены и туман накладывается на них вместе с ней.
+    #ifdef SR_VOLUMETRIC_FOG
+        #include <Engine/Shaders/Common/fog.srsl>
+    #endif
 #endif
 
+// PARTICLE_OPAQUE (particle-mesh.srsl): непрозрачные меши в основном проходе - пишут глубину и G-buffer,
+// освещение и тени по пикселям как у standard.srsl
+#ifdef PARTICLE_OPAQUE
+    #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
+        #include <Engine/Shaders/Common/pcf-utils.inl.srsl>
+    #endif
+#endif
+
+[[shared]] vec3 particleLight;
+// rgb - рассеянный туманом свет, a - пропускание между камерой и частицей
+[[shared]] vec4 particleFog;
 [[shared]] vec2 particleQuadUV;
 [[shared]] float particleNoisePhase;
 [[shared]] vec3 particleWorldPosition;
@@ -54,6 +80,23 @@ vec2 particleSheetUV(vec2 uv, float frameIndex) {
     return (vec2(column, row) + uv) / tiles;
 }
 
+// Wrap-диффуз: свет заходит за терминатор, как у рассеивающего облака, а не у твердого шара
+vec3 particleLighting(vec3 normal, vec3 worldPosition) {
+    vec3 toSun = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+    float wrap = 0.5;
+    float diffuseLight = clamp((dot(normal, toSun) + wrap) / (1.0 + wrap), 0.0, 1.0);
+
+    vec3 up = worldUp(worldPosition - VIEW_POSITION);
+    vec3 ambient = mix(GROUND_COLOR, SKY_COLOR, clamp(dot(normal, up) * 0.5 + 0.5, 0.0, 1.0)) * AMBIENT_INTENSITY;
+
+    return ambient + SUN_COLOR * SUN_INTENSITY * diffuseLight;
+}
+
+// Interleaved gradient noise: непрозрачная частица исчезает выбрасыванием пикселей, а не прозрачностью
+float particleDither(vec2 pixel) {
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
 void vertex() {
     float sizeX = CUSTOM0.x;
     float sizeY = CUSTOM0.y;
@@ -65,6 +108,10 @@ void vertex() {
     // У меша мягкий круг не применяется: центр квада даёт маску 1
     vec2 quadUV = vec2(0.5, 0.5);
 
+    vec3 toCamera = normalize(VIEW_POSITION - center);
+    // Для освещения частица - шар: нормаль от центра к краю отклоняется от направления на камеру
+    vec3 normal = toCamera;
+
     if (PARTICLE_RENDER_MODE == 4) {
         float c = cos(angle);
         float s = sin(angle);
@@ -73,6 +120,12 @@ void vertex() {
         vec3 worldOffset = (MODEL_MATRIX * vec4(rotated, 0.0)).xyz;
         VERTEX = center + worldOffset;
         uv = UV;
+
+        vec3 rotatedNormal = vec3(NORMAL.x * c - NORMAL.z * s, NORMAL.y, NORMAL.x * s + NORMAL.z * c);
+        vec3 worldNormal = (MODEL_MATRIX * vec4(rotatedNormal, 0.0)).xyz;
+        if (dot(worldNormal, worldNormal) > 0.000001) {
+            normal = normalize(worldNormal);
+        }
     }
     else {
         vec2 quad[6] = {
@@ -88,10 +141,19 @@ void vertex() {
         uv = vec2(corner.x + 0.5, 0.5 - corner.y);
         quadUV = uv;
 
-        vec3 toCamera = normalize(VIEW_POSITION - center);
-
         vec3 right = vec3(VIEW_NO_TRANSLATE_MATRIX[0][0], VIEW_NO_TRANSLATE_MATRIX[1][0], VIEW_NO_TRANSLATE_MATRIX[2][0]);
         vec3 up = vec3(VIEW_NO_TRANSLATE_MATRIX[0][1], VIEW_NO_TRANSLATE_MATRIX[1][1], VIEW_NO_TRANSLATE_MATRIX[2][1]);
+
+#ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
+        // Квад повёрнут к свету, а не к камере: иначе тень плоской частицы сжимается при взгляде вдоль света
+        toCamera = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+        vec3 helperAxis = vec3(0.0, 1.0, 0.0);
+        if (abs(toCamera.y) > 0.99) {
+            helperAxis = vec3(1.0, 0.0, 0.0);
+        }
+        right = normalize(cross(helperAxis, toCamera));
+        up = cross(toCamera, right);
+#endif
 
         if (PARTICLE_RENDER_MODE == 2) {
             right = vec3(1.0, 0.0, 0.0);
@@ -120,6 +182,7 @@ void vertex() {
                 float width = sizeX * modelScale;
                 // Концы удлинены на ширину: на изломах соседние сегменты перекрываются без щелей
                 VERTEX = center + side * (corner.x * width) + axis * (corner.y * (speed + width));
+                normal = normalize(toCamera + side * (corner.x * 2.0));
             }
             else {
                 VERTEX = center;
@@ -133,6 +196,7 @@ void vertex() {
                 side = normalize(side);
                 float stretchedLength = sizeY * modelScale * PARTICLE_STRETCH.x + speed * PARTICLE_STRETCH.y;
                 VERTEX = center + side * (corner.x * sizeX * modelScale) + axis * (corner.y * stretchedLength);
+                normal = normalize(toCamera + side * (corner.x * 2.0));
             }
             else {
                 VERTEX = center;
@@ -143,8 +207,37 @@ void vertex() {
             float s = sin(angle);
             vec2 rotated = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
             VERTEX = center + (right * (rotated.x * sizeX) + up * (rotated.y * sizeY)) * modelScale;
+            normal = normalize(toCamera + (right * rotated.x + up * rotated.y) * 2.0);
         }
     }
+
+#ifdef PARTICLE_OPAQUE
+    // Во фрагмент приходит изменённый атрибут: освещение standard (CalculateShadow) берёт нормаль из NORMAL
+    NORMAL = normal;
+    #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
+        PreparePCF();
+    #endif
+#endif
+
+    particleLight = vec3(1.0);
+    if (lit > 0.0) {
+        particleLight = mix(vec3(1.0), particleLighting(normal, VERTEX), lit);
+    }
+
+    particleFog = vec4(0.0, 0.0, 0.0, 1.0);
+#ifdef SR_DEFINE_TRANSPARENT_PASS
+#ifdef SR_VOLUMETRIC_FOG
+    vec3 viewOffset = VERTEX - VIEW_POSITION;
+    float viewDistance = length(viewOffset);
+    if (viewDistance > 0.001) {
+        vec3 viewDir = viewOffset / viewDistance;
+        vec4 fog = renderFogToPoint(viewDir, viewDistance);
+        vec4 air = renderAerialPerspective(viewDir, viewDistance);
+        // Порядок как в объемном проходе: туман у камеры поверх воздуха
+        particleFog = vec4(fog.rgb + fog.a * air.rgb, fog.a * air.a);
+    }
+#endif
+#endif
 
     float frame = CUSTOM0.w;
     float frameIndex = floor(frame);
@@ -159,10 +252,20 @@ void vertex() {
     particleColor = COLOR0;
     particleWorldPosition = VERTEX;
 
+#ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
+    // Не apply-cascades-transform: номер инстанса занят частицами, каскад всегда в push-константе (ParticleSystem::DrawIndirect)
+    int cascadeIndex = clamp(PC_SHADOW_CASCADE_INDEX, 0, 3);
+    OUT_POSITION = CASCADE_LIGHT_SPACE_MATRICES[cascadeIndex] * vec4(VERTEX, 1.0);
+    #ifdef CASCADES_INSTANCING
+        gl_Layer = cascadeIndex;
+    #endif
+#else
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
+#endif
 }
 
-void fragment() {
+// Цвет частицы с формой (мягкий круг, шум) в альфе, без освещения и тумана
+vec4 particleBaseColor() {
     vec4 texel = texture(diffuse, particleUV);
     if (particleFrameBlend > 0.0) {
         texel = mix(texel, texture(diffuse, particleNextUV), particleFrameBlend);
@@ -181,6 +284,21 @@ void fragment() {
 
     vec4 result = texel * particleColor * color;
     result.a = result.a * mask;
+    return result;
+}
+
+// В проходе теней транслятор вызывает вместо fragment() только этот хук. Прозрачность в карте глубины -
+// долей выброшенных пикселей, фильтр PCF при чтении делает тень полутоновой. Узор в координатах частицы:
+// FRAG_COORD здесь не объявляется, он учитывается только по телу fragment()
+void fragment_depth_buffer_discard() {
+    vec4 base = particleBaseColor();
+    if (base.a < particleDither(particleQuadUV * 211.0 + vec2(particleNoisePhase * 37.0, 0.0))) {
+        discard;
+    }
+}
+
+void fragment() {
+    vec4 result = particleBaseColor();
 
 #ifdef SR_DEFINE_TRANSPARENT_PASS
     // У буфера полупрозрачных своя пустая глубина: перекрытие сценой и мягкое исчезновение у поверхностей - по G-buffer
@@ -192,20 +310,51 @@ void fragment() {
     result.a = result.a * clamp((sceneDistance - particleDistance) / max(softDistance, 0.001), 0.0, 1.0);
 #endif
 
+#ifdef PARTICLE_OPAQUE
+    if (result.a < particleDither(FRAG_COORD.xy)) {
+        discard;
+    }
+
+    vec3 shaded = result.rgb * particleLight;
+    #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
+        if (lit > 0.0) {
+            vec3 shadowed = CalculateShadow(
+                particleWorldPosition,
+                vec3(0.0, 0.0, 1.0),
+                result.rgb,
+                0.5, 1.0,
+                0.8, 1.0, 0.0,
+                0.0,
+                vec3(0.0),
+                vec3(0.0)
+            ).rgb;
+            shaded = mix(result.rgb, shadowed, lit);
+        }
+    #endif
+
+    COLOR = vec4(shaded * emission, 1.0);
+
+    // G-buffer, кодировка описана в Common/gbuffer.srsl
+    COLOR_INDEX_1 = vec4(1.0, 0.0, 0.8, 1.0);
+    COLOR_INDEX_2 = vec4(particleWorldPosition - VIEW_POSITION, 1.0);
+    COLOR_INDEX_3 = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0);
+#else
     if (result.a < 0.002) {
         discard;
     }
 
-    vec3 rgb = result.rgb * emission;
+    vec3 rgb = result.rgb * particleLight * emission * particleFog.a;
 
 #ifdef PARTICLE_ADDITIVE
+    // Свечение не заслоняет фон, поэтому туман перед ним только гасит его, но не добавляет своего света
     COLOR = vec4(rgb, result.a);
 #else
-    COLOR = vec4(rgb * result.a, result.a);
+    COLOR = vec4((rgb + particleFog.rgb) * result.a, result.a);
 #endif
 
     // Слои G-buffer (если есть в кадровом буфере) смешиваются по альфе: нули оставляют их как есть
     COLOR_INDEX_1 = vec4(0.0);
     COLOR_INDEX_2 = vec4(0.0);
     COLOR_INDEX_3 = vec4(0.0);
+#endif
 }

@@ -23,6 +23,7 @@
 #include <Engine/GUI/CreateNewProject.h>
 #include <Engine/GUI/GameBuildExporter.h>
 #include <Engine/GUI/SceneTools.h>
+#include <Engine/GUI/ParticlePresetLibrary.h>
 #include <Engine/EngineCommands.h>
 #include <Engine/UI/UIButton.h>
 #include <Engine/UI/UIScrollRect.h>
@@ -44,7 +45,6 @@
 #include <Graphics/Lighting/AreaLight.h>
 #include <Graphics/Lighting/ProbeLight.h>
 #include <Graphics/Particles/ParticleSystem.h>
-#include <Graphics/Particles/ParticlePresets.h>
 #include <Graphics/Font/Text.h>
 #include <Graphics/Font/TextMesh.h>
 #include <Graphics/Types/Geometry/Sprite.h>
@@ -981,13 +981,13 @@ namespace SR_CORE_GUI_NS {
 
                 SR_IMMEDIATE_GUI_NS::Separator();
 
-                auto&& presetNames = SR_UTILS_NS::EnumReflector::GetNames<SR_GRAPH_NS::ParticlePreset>();
-                for (uint64_t i = 0; i < presetNames.size(); ++i) {
-                    if (SR_IMMEDIATE_GUI_NS::MenuItem(presetNames[i].c_str())) {
-                        if (auto&& pScene = m_engine->GetScene()) {
-                            auto&& pGameObject = pScene->InstanceGameObject(presetNames[i]);
-                            SR_GRAPH_NS::ParticlePresets::Build(pGameObject, SR_UTILS_NS::EnumReflector::At<SR_GRAPH_NS::ParticlePreset>(i));
-                            InstantiateSO(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
+                SR_UTILS_NS::Vector<SR_UTILS_NS::Path> presetFiles;
+                ParticlePresetLibrary::GetPresetFiles(presetFiles);
+
+                for (auto&& presetFile : presetFiles) {
+                    if (SR_IMMEDIATE_GUI_NS::MenuItem(presetFile.GetBaseName().c_str())) {
+                        if (auto&& pSceneObject = ParticlePresetLibrary::Instantiate(m_engine->GetScene(), presetFile)) {
+                            InstantiateSO(pSceneObject);
                         }
                     }
                 }

@@ -94,6 +94,8 @@ use tabs: true
 							7-s:Particles
 						6-v:mainRenderer
 							7-b:true
+						6-v:castShadows
+							7-b:true
 						6-v:colorBuffer
 							7-b:true
 						6-v:transparent

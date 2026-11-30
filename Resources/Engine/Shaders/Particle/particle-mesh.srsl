@@ -1,0 +1,8 @@
+// Непрозрачные частицы-меши (режим Mesh): основной проход, глубина, G-buffer, тени. Объект - в непрозрачном слое
+#define PARTICLE_OPAQUE
+
+#include <Engine/Shaders/Particle/particle.srsl>
+
+CullMode Back;
+DepthWrite true;
+BlendEnabled false;

@@ -224,6 +224,39 @@ vec4 renderFog(vec3 rayDir, float geometryDistance, float jitter) {
     return vec4(max(scattering, vec3(0.0)), transmittance);
 }
 
+// Туман до точки на дистанции pointDistance без марша, шума и теней - для полупрозрачного, которого нет в G-buffer
+// (объемный проход считает туман только до поверхности сцены). Свет - как у хвоста renderFog.
+vec4 renderFogToPoint(vec3 rayDir, float pointDistance) {
+    float startDistance = fogNoiseParams.w;
+    float endDistance = min(pointDistance, fogDensityParams.w);
+
+    if (endDistance <= startDistance || fogDensityParams.x <= 0.0) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    float transmittance = exp(-fogOpticalDepth(rayDir * startDistance, rayDir, endDistance - startDistance));
+
+    vec3 toPrimary = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+    vec3 toSecondary = normalize(-SECONDARY_LIGHT_DIRECTION);
+    float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
+    vec3 up = worldCameraUp();
+
+    vec3 primaryRadiance = atmoLightRadiance(toPrimary, up, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
+    vec3 secondaryRadiance = atmoLightRadiance(toSecondary, up, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
+
+    vec3 horizonSky = atmoSky(worldHorizonDir(rayDir, up, 0.05), up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
+    vec3 zenithSky = atmoSky(up, up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
+    vec3 ambient = mix(zenithSky, horizonSky, fogLightParams.w) * fogColorParams.a;
+
+    float g = fogLightParams.x;
+    vec3 light = primaryRadiance * atmoPhaseHG(dot(rayDir, toPrimary), g) * fogLightParams.y;
+    light += secondaryRadiance * atmoPhaseHG(dot(rayDir, toSecondary), g);
+    light += ambient;
+
+    return vec4(max(light * fogColorParams.rgb * (1.0 - transmittance), vec3(0.0)), transmittance);
+}
+
 // Атмосферная перспектива: воздух между камерой и поверхностью, той же моделью, что небо (atmosphere.srsl),
 // но по реальной длине луча вместо воздушной массы до края атмосферы. Чем дальше поверхность, тем ближе
 // она к цвету неба у горизонта - прячет переходы LOD и дает глубину пейзажу. Только для геометрии: у неба
