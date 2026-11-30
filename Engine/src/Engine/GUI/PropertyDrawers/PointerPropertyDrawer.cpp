@@ -97,11 +97,14 @@ namespace SR_CORE_GUI_NS {
                 }
 
                 auto&& pMeta = SR_UTILS_NS::Factory::Instance().GetType(typeName);
-                if (pMeta && !pMeta->IsAbstract()) {
+                if (pMeta && !pMeta->IsAbstract() && !pMeta->IsHidden()) {
                     m_typeNames.emplace_back(pMeta->GetFactoryName());
                 }
 
                 for (auto&& type : SR_UTILS_NS::Factory::Instance().GetInheritances(typeName)) {
+                    if (auto&& pInheritedMeta = SR_UTILS_NS::Factory::Instance().GetType(type); pInheritedMeta && pInheritedMeta->IsHidden()) {
+                        continue;
+                    }
                     m_typeNames.emplace_back(type);
                 }
             }

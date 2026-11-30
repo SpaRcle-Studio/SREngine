@@ -18,6 +18,11 @@ DepthTest false;
     [[uniform]] sampler2D bloomSource;
 #endif
 
+#ifdef SR_TRANSPARENT_BUFFER
+    // Полупрозрачные объекты (rgb с умноженной альфой, a - покрытие) того же размера, что и сцена
+    [[uniform]] sampler2D transparentMap;
+#endif
+
 #ifdef SR_BLOOM_UPSAMPLE
     [[uniform]] sampler2D bloomLow;
     [[uniform]] sampler2D bloomHigh;
@@ -38,6 +43,10 @@ float bloomLuma(vec3 c) {
 #if defined(SR_BLOOM_PREFILTER) || defined(SR_BLOOM_DOWNSAMPLE)
     vec3 fetchSource(vec2 texel, vec2 sourceSize) {
         vec3 c = textureLod(bloomSource, texel / sourceSize, 0.0).rgb;
+    #ifdef SR_TRANSPARENT_BUFFER
+        vec4 transparent = textureLod(transparentMap, texel / sourceSize, 0.0);
+        c = c * (1.0 - transparent.a) + transparent.rgb;
+    #endif
         // NaN/Inf и отрицательные значения из сцены не должны попасть в цепочку
         return clamp(c, vec3(0.0), vec3(65000.0));
     }

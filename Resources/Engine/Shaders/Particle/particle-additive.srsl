@@ -1,0 +1,5 @@
+#define PARTICLE_ADDITIVE
+
+#include <Engine/Shaders/Particle/particle.srsl>
+
+BlendMode Additive;

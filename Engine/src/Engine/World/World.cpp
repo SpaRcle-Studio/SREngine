@@ -10,7 +10,7 @@
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Animations/Skeleton.h>
 #include <Graphics/Types/Geometry/SkinnedMesh.h>
-#include <Graphics/Material/FileMaterial.h>
+#include <Graphics/Material/Material.h>
 #include <Graphics/Types/Texture.h>
 #include <Graphics/Types/Camera.h>
 
@@ -62,7 +62,7 @@ namespace SR_CORE_NS {
 
             pRawMesh->GetSceneStructure().ForEachMeshOnNode(node.index, [&](auto&& mesh) {
                 if (SR_GTYPES_NS::Mesh::Ptr pMesh = SR_GTYPES_NS::Mesh::Load(pRawMesh->GetResourcePath(), mesh.meshId)) {
-                    auto&& pMaterial = SR_GRAPH_NS::FileMaterial::LoadAsUnique(GetRenderScene()->GetContext()->GetSettings().defaultMaterial);
+                    auto&& pMaterial = SR_GRAPH_NS::Material::LoadAsEmbedded(GetRenderScene()->GetContext()->GetSettings().defaultMaterial);
                     pMesh->SetMaterial(pMaterial);
 
                     processMaterial(pRawMesh, mesh.meshId, pMesh.Get());

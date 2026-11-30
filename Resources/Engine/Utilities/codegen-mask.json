@@ -9,6 +9,7 @@
     "Engine/inc/Engine/"
   ],
   "engine-exclude": [
+    "Resources/API/",
     "Engine/libs/Utils/libs/",
     "Engine/libs/Graphics/libs/",
     "Engine/libs/Scripting/libs/",

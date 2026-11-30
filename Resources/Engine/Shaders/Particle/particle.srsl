@@ -1,199 +1,80 @@
-
 ShaderType Spatial;
 
 PolygonMode Fill;
 CullMode None;
 DepthCompare LessOrEqual;
 PrimitiveTopology TriangleList;
-DepthWrite true;
-BlendEnabled false;
+DepthWrite false;
+BlendEnabled true;
+// Выход с умноженной на альфу яркостью: так же накапливается буфер полупрозрачных (a - покрытие)
+BlendMode Premultiplied;
 DepthTest true;
-AlphaCoverage true;
 
-[[uniform]] int ISQuad;
+// 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh (ParticleRenderMode)
+[[uniform]] int PARTICLE_RENDER_MODE;
+// xy - число кадров по осям листа, z - плавный переход между кадрами
+[[uniform]] vec4 PARTICLE_SHEET;
+// x - вытягивание вдоль скорости независимо от её величины, y - пропорционально скорости
+[[uniform]] vec4 PARTICLE_STRETCH;
 
-[[shared]] vec3 TBN_T;
-[[shared]] vec3 TBN_B;
-[[shared]] vec3 TBN_N;
-[[shared]] float HAS_VALID_TANGENT;
 [[uniform], [public]] sampler2D diffuse;
-[[uniform], [public]] sampler2D normalMap;
-[[uniform], [public]] sampler2D roughness;
-[[uniform], [public]] sampler2D opacity;
-[[uniform], [public]] float roughnessIntensity;
-[[uniform], [public]] float opacityThreshold = 0.5;
-[[uniform], [public]] float opacityMaskEnabled = 0.0;
+[[uniform], [public]] vec4 color = vec4(1.0);
+// Множитель яркости: значения больше 1 светятся через bloom
+[[uniform], [public]] float emission = 1.0;
+// 1 - круглая мягкая частица без текстуры, 0 - форма только из текстуры
+[[uniform], [public]] float softCircle = 1.0;
+// Процедурный шум по альфе: рваные края без текстуры (пламя, дым)
+[[uniform], [public]] float noiseStrength = 0.0;
+[[uniform], [public]] float noiseScale = 3.0;
 
-mat3 GetRotationMatrix(vec3 rotation)
-{
-    rotation *= 0.0174532925; // градусы -> радианы
+#include <Engine/Shaders/Common/noise.srsl>
 
-    float cx = cos(rotation.x);
-    float sx = sin(rotation.x);
+// Расстояние (м), на котором частица плавно исчезает перед поверхностью сцены
+[[uniform], [public]] float softDistance = 0.3;
 
-    float cy = cos(rotation.y);
-    float sy = sin(rotation.y);
+#ifdef SR_DEFINE_TRANSPARENT_PASS
+    [[uniform]] sampler2D positionMap;
+    [[uniform]] sampler2D coverageMap;
 
-    float cz = cos(rotation.z);
-    float sz = sin(rotation.z);
+    #include <Engine/Shaders/Common/gbuffer.srsl>
+#endif
 
-    mat3 rotX = mat3(
-        1.0, 0.0, 0.0,
-        0.0, cx, -sx,
-        0.0, sx, cx
-    );
+[[shared]] vec2 particleQuadUV;
+[[shared]] float particleNoisePhase;
+[[shared]] vec3 particleWorldPosition;
+[[shared]] vec2 particleUV;
+[[shared]] vec2 particleNextUV;
+[[shared]] float particleFrameBlend;
+[[shared]] vec4 particleColor;
 
-    mat3 rotY = mat3(
-        cy, 0.0, sy,
-        0.0, 1.0, 0.0,
-        -sy, 0.0, cy
-    );
-
-    mat3 rotZ = mat3(
-        cz, -sz, 0.0,
-        sz,  cz, 0.0,
-        0.0, 0.0, 1.0
-    );
-
-    return rotZ * rotY * rotX;
-}
-
-void fragment() {
-    float opacityValue = 1.0;
-
-    if (opacityMaskEnabled > 0.5) {
-        float opacityMask = texture(opacity, UV).r;
-        opacityValue = step(opacityThreshold, opacityMask);
-    }
-
-    if(ISQuad == 1){
-        COLOR = vec4(COLOR0.rgb, COLOR0.a * opacityValue);
-    } else {
-
-        vec4 diffuseColor = texture(diffuse, UV);
-
-        vec3 N = normalize(TBN_N);
-
-        /*if (HAS_VALID_TANGENT > 0.5) {
-            vec2 enc = texture(normalMap, UV).rg;
-
-            vec3 tangentNormal;
-            tangentNormal.xy = enc * 2.0 - 1.0;
-            tangentNormal.y *= -1.0;
-
-            float xyLen = dot(tangentNormal.xy, tangentNormal.xy);
-
-            tangentNormal.z = sqrt(
-                max(0.0, 1.0 - min(xyLen, 1.0))
-            );
-
-            tangentNormal = normalize(tangentNormal);
-
-            N = normalize(
-                TBN_T * tangentNormal.x +
-                TBN_B * tangentNormal.y +
-                TBN_N * tangentNormal.z
-            );
-        } */
-
-        float roughnessValue = texture(roughness, UV).r;
-        roughnessValue = mix(
-            1.0,
-            roughnessValue,
-            roughnessIntensity);
-
-        vec3 L = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
-        vec3 V = normalize(VIEW_POSITION - VERTEX);
-        vec3 H = normalize(L + V);
-
-        float ndotH = max(dot(N, H), 0.0);
-        float ndotV = max(dot(N, V), 0.0);
-        float ndotL = max(dot(N, L), 0.0);
-
-        // GGX D
-        float a = roughnessValue * roughnessValue;
-        float a2 = a * a;
-
-        float denom =
-            ndotH * ndotH * (a2 - 1.0) + 1.0;
-
-        float D =
-            a2 / (3.14159 * denom * denom);
-
-        // Schlick-GGX G
-        float k = roughnessValue + 1.0;
-        k = (k * k) / 8.0;
-
-        float Gv =
-            ndotV /
-            (ndotV * (1.0 - k) + k);
-
-        float Gl =
-            ndotL /
-            (ndotL * (1.0 - k) + k);
-
-        float G = Gv * Gl;
-
-        // Fresnel
-        vec3 F0 = vec3(0.04);
-
-        vec3 F =
-            F0 +
-            (1.0 - F0) *
-            pow(
-                1.0 - max(dot(H, V), 0.0),
-                5.0
-            );
-
-        // Specular
-        vec3 specular =
-            (D * G * F) /
-            max(4.0 * ndotV * ndotL, 0.001);
-
-        specular *= SUN_COLOR * SUN_INTENSITY;
-
-        // Diffuse
-        vec3 diffuseLight =
-            ndotL * SUN_COLOR * SUN_INTENSITY;
-
-        vec3 ambient =
-            vec3(0.2);
-
-        vec3 diffuseLighting =
-            diffuseColor.rgb *
-            (ambient + diffuseLight);
-
-        // Final
-        vec3 finalColor =
-            diffuseLighting +
-            specular;
-
-        // DEBUG: show the response of the mapped normal to directional light.
-        COLOR = vec4(finalColor, opacityValue);
-    }
-
-    COLOR_INDEX_1 = vec4(0.0);
-    COLOR_INDEX_2 = vec4(0.0);
-    COLOR_INDEX_3 = vec4(0.0);
+vec2 particleSheetUV(vec2 uv, float frameIndex) {
+    vec2 tiles = max(PARTICLE_SHEET.xy, vec2(1.0));
+    float column = mod(frameIndex, tiles.x);
+    float row = floor(frameIndex / tiles.x);
+    return (vec2(column, row) + uv) / tiles;
 }
 
 void vertex() {
-    if (ISQuad == 1) {
+    float sizeX = CUSTOM0.x;
+    float sizeY = CUSTOM0.y;
+    float angle = CUSTOM0.z * 0.0174532925;
 
-        HAS_VALID_TANGENT = 0.0;
+    vec3 center = (MODEL_MATRIX * vec4(POSITION1, 1.0)).xyz;
+    float modelScale = length(MODEL_MATRIX[0].xyz);
+    vec2 uv = vec2(0.5, 0.5);
+    // У меша мягкий круг не применяется: центр квада даёт маску 1
+    vec2 quadUV = vec2(0.5, 0.5);
 
-        vec3 right = vec3(
-            VIEW_NO_TRANSLATE_MATRIX[0][0],
-            VIEW_NO_TRANSLATE_MATRIX[1][0],
-            VIEW_NO_TRANSLATE_MATRIX[2][0]
-        );
-
-        vec3 up = vec3(
-            VIEW_NO_TRANSLATE_MATRIX[0][1],
-            VIEW_NO_TRANSLATE_MATRIX[1][1],
-            VIEW_NO_TRANSLATE_MATRIX[2][1]
-        );
-
+    if (PARTICLE_RENDER_MODE == 4) {
+        float c = cos(angle);
+        float s = sin(angle);
+        vec3 local = VERTEX * sizeX;
+        vec3 rotated = vec3(local.x * c - local.z * s, local.y, local.x * s + local.z * c);
+        vec3 worldOffset = (MODEL_MATRIX * vec4(rotated, 0.0)).xyz;
+        VERTEX = center + worldOffset;
+        uv = UV;
+    }
+    else {
         vec2 quad[6] = {
             vec2(-0.5, -0.5),
             vec2( 0.5,  0.5),
@@ -203,72 +84,112 @@ void vertex() {
             vec2( 0.5,  0.5)
         };
 
-        float angle = CUSTOM1.z * 0.0174532925;
-        float c = cos(angle);
-        float s = sin(angle);
+        vec2 corner = quad[VERTEX_INDEX];
+        uv = vec2(corner.x + 0.5, 0.5 - corner.y);
+        quadUV = uv;
 
-        vec2 p = quad[VERTEX_INDEX];
-        vec2 rotated;
-        rotated.x = p.x * c - p.y * s;
-        rotated.y = p.x * s + p.y * c;
+        vec3 toCamera = normalize(VIEW_POSITION - center);
 
-        VERTEX = POSITION1 + right * rotated.x * CUSTOM0 + up * rotated.y * CUSTOM0;
-        VERTEX = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-    }
-    else {
-        VERTEX = VERTEX * CUSTOM0;
-        mat3 rotation = GetRotationMatrix(CUSTOM1);
+        vec3 right = vec3(VIEW_NO_TRANSLATE_MATRIX[0][0], VIEW_NO_TRANSLATE_MATRIX[1][0], VIEW_NO_TRANSLATE_MATRIX[2][0]);
+        vec3 up = vec3(VIEW_NO_TRANSLATE_MATRIX[0][1], VIEW_NO_TRANSLATE_MATRIX[1][1], VIEW_NO_TRANSLATE_MATRIX[2][1]);
 
-        VERTEX = rotation * VERTEX;
+        if (PARTICLE_RENDER_MODE == 2) {
+            right = vec3(1.0, 0.0, 0.0);
+            up = vec3(0.0, 0.0, 1.0);
+        }
 
-        mat3 normalMatrix = transpose(inverse(mat3(MODEL_MATRIX)));
+        if (PARTICLE_RENDER_MODE == 3) {
+            up = vec3(0.0, 1.0, 0.0);
+            vec3 side = cross(up, toCamera);
+            if (dot(side, side) > 0.000001) {
+                right = normalize(side);
+            }
+        }
 
-        vec3 N = normalize(
-            normalMatrix * (rotation * NORMAL)
-        );
+        vec3 velocity = (MODEL_MATRIX * vec4(CUSTOM1.xyz, 0.0)).xyz;
+        float speed = length(velocity);
 
-        float tangentLengthSq = dot(TANGENT.xyz, TANGENT.xyz);
+        if (PARTICLE_RENDER_MODE == 1 && speed > 0.0001) {
+            vec3 axis = velocity / speed;
+            vec3 side = cross(axis, toCamera);
 
-        vec3 T = vec3(0.0);
-
-        /*if (tangentLengthSq > 0.000001 &&
-            abs(TANGENT.w) > 0.000001)
-        {
-            T = normalMatrix * (rotation * TANGENT.xyz);
-            T = T - N * dot(N, T);
-        }*/
-
-        vec3 B;
-
-        if (dot(T, T) > 0.000001) {
-            T = normalize(T);
-            B = cross(N, T) * TANGENT.w;
-            HAS_VALID_TANGENT = 1.0;
+            if (dot(side, side) > 0.000001) {
+                side = normalize(side);
+                float stretchedLength = sizeY * modelScale * PARTICLE_STRETCH.x + speed * PARTICLE_STRETCH.y;
+                VERTEX = center + side * (corner.x * sizeX * modelScale) + axis * (corner.y * stretchedLength);
+            }
+            else {
+                VERTEX = center;
+            }
         }
         else {
-            vec3 reference = vec3(0.0, 1.0, 0.0);
-
-            if (abs(dot(N, reference)) > 0.999) {
-                reference = vec3(1.0, 0.0, 0.0);
-            }
-
-            T = normalize(reference - N * dot(reference, N));
-            B = normalize(cross(N, T));
-            HAS_VALID_TANGENT = 0.0;
+            float c = cos(angle);
+            float s = sin(angle);
+            vec2 rotated = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
+            VERTEX = center + (right * (rotated.x * sizeX) + up * (rotated.y * sizeY)) * modelScale;
         }
-
-        TBN_T = T;
-        TBN_B = B;
-        TBN_N = N;
-
-
-        VERTEX = VERTEX + POSITION1;
-        VERTEX = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     }
 
-    #ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
-        #include <Engine/Shaders/Common/apply-cascades-transform.inl.srsl>
-    #else
-        OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
-    #endif
+    float frame = CUSTOM0.w;
+    float frameIndex = floor(frame);
+    float framesCount = max(PARTICLE_SHEET.x * PARTICLE_SHEET.y, 1.0);
+
+    particleQuadUV = quadUV;
+    // Начальный поворот случаен, поэтому фаза разводит узор шума между частицами, а возраст его анимирует
+    particleNoisePhase = CUSTOM0.z * 0.37 + CUSTOM1.w * 2.0;
+    particleUV = particleSheetUV(uv, frameIndex);
+    particleNextUV = particleSheetUV(uv, mod(frameIndex + 1.0, framesCount));
+    particleFrameBlend = (frame - frameIndex) * PARTICLE_SHEET.z;
+    particleColor = COLOR0;
+    particleWorldPosition = VERTEX;
+
+    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
+}
+
+void fragment() {
+    vec4 texel = texture(diffuse, particleUV);
+    if (particleFrameBlend > 0.0) {
+        texel = mix(texel, texture(diffuse, particleNextUV), particleFrameBlend);
+    }
+
+    vec2 fromCenter = particleQuadUV * 2.0 - 1.0;
+    float circle = clamp(1.0 - dot(fromCenter, fromCenter), 0.0, 1.0);
+    float mask = mix(1.0, circle * circle, softCircle);
+
+    if (noiseStrength > 0.0) {
+        vec3 noisePoint = vec3(particleQuadUV * noiseScale, particleNoisePhase);
+        float turbulence = noise(noisePoint) * 0.65 + noise(noisePoint * 2.0) * 0.35;
+        float noiseMask = clamp(turbulence * 2.0 - 0.5 + circle, 0.0, 1.0);
+        mask = mask * mix(1.0, noiseMask, noiseStrength);
+    }
+
+    vec4 result = texel * particleColor * color;
+    result.a = result.a * mask;
+
+#ifdef SR_DEFINE_TRANSPARENT_PASS
+    // У буфера полупрозрачных своя пустая глубина: перекрытие сценой и мягкое исчезновение у поверхностей - по G-buffer
+    vec2 screenUV = FRAG_COORD.xy / vec2(textureSize(positionMap, 0));
+    float sceneCoverage = textureLod(coverageMap, screenUV, 0.0).r;
+    vec4 scenePosition = textureLod(positionMap, screenUV, 0.0);
+    float sceneDistance = gbufferDistance(scenePosition, sceneCoverage);
+    float particleDistance = length(particleWorldPosition - VIEW_POSITION);
+    result.a = result.a * clamp((sceneDistance - particleDistance) / max(softDistance, 0.001), 0.0, 1.0);
+#endif
+
+    if (result.a < 0.002) {
+        discard;
+    }
+
+    vec3 rgb = result.rgb * emission;
+
+#ifdef PARTICLE_ADDITIVE
+    COLOR = vec4(rgb, result.a);
+#else
+    COLOR = vec4(rgb * result.a, result.a);
+#endif
+
+    // Слои G-buffer (если есть в кадровом буфере) смешиваются по альфе: нули оставляют их как есть
+    COLOR_INDEX_1 = vec4(0.0);
+    COLOR_INDEX_2 = vec4(0.0);
+    COLOR_INDEX_3 = vec4(0.0);
 }

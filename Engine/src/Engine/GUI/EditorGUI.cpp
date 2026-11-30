@@ -43,7 +43,8 @@
 #include <Graphics/Lighting/SpotLight.h>
 #include <Graphics/Lighting/AreaLight.h>
 #include <Graphics/Lighting/ProbeLight.h>
-#include <Graphics/Particles/ParticleEmitter.h>
+#include <Graphics/Particles/ParticleSystem.h>
+#include <Graphics/Particles/ParticlePresets.h>
 #include <Graphics/Font/Text.h>
 #include <Graphics/Font/TextMesh.h>
 #include <Graphics/Types/Geometry/Sprite.h>
@@ -968,13 +969,30 @@ namespace SR_CORE_GUI_NS {
 
             SR_IMMEDIATE_GUI_NS::Separator();
 
-            if (SR_IMMEDIATE_GUI_NS::MenuItem("Particle Emitter")) {
-                if (auto&& pScene = m_engine->GetScene()) {
-                    auto&& pGameObject = pScene->InstanceGameObject("Particle Emitter"_atom);
-                    pGameObject->SetLayer("Particles");
-                    auto&& pEmitter = pGameObject->AddComponent<SR_GRAPH_NS::ParticleEmitter>();
-                    InstantiateSO(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
+            if (SR_IMMEDIATE_GUI_NS::BeginMenu("Effects")) {
+                if (SR_IMMEDIATE_GUI_NS::MenuItem("Particle System")) {
+                    if (auto&& pScene = m_engine->GetScene()) {
+                        auto&& pGameObject = pScene->InstanceGameObject("Particle System"_atom);
+                        pGameObject->SetLayer("Particles");
+                        pGameObject->AddComponent<SR_GRAPH_NS::ParticleSystem>();
+                        InstantiateSO(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
+                    }
                 }
+
+                SR_IMMEDIATE_GUI_NS::Separator();
+
+                auto&& presetNames = SR_UTILS_NS::EnumReflector::GetNames<SR_GRAPH_NS::ParticlePreset>();
+                for (uint64_t i = 0; i < presetNames.size(); ++i) {
+                    if (SR_IMMEDIATE_GUI_NS::MenuItem(presetNames[i].c_str())) {
+                        if (auto&& pScene = m_engine->GetScene()) {
+                            auto&& pGameObject = pScene->InstanceGameObject(presetNames[i]);
+                            SR_GRAPH_NS::ParticlePresets::Build(pGameObject, SR_UTILS_NS::EnumReflector::At<SR_GRAPH_NS::ParticlePreset>(i));
+                            InstantiateSO(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
+                        }
+                    }
+                }
+
+                SR_IMMEDIATE_GUI_NS::EndMenu();
             }
 
             SR_IMMEDIATE_GUI_NS::EndMenu();

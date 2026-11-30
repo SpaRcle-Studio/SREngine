@@ -33,6 +33,11 @@ DepthTest false;
     [[uniform], [unfilterable]] sampler2D volumetricsDepthMap;
 #endif
 
+#ifdef SR_TRANSPARENT_BUFFER
+    // полупрозрачные объекты отдельным буфером: rgb с умноженной альфой, a - покрытие
+    [[uniform]] sampler2D transparentMap;
+#endif
+
 #ifdef SR_BLOOM
     [[public], [uniform(SHARED)]] float bloomIntensity = 0.6;
     [[uniform]] sampler2D bloomMap;
@@ -285,6 +290,12 @@ void fragment() {
     // rgb - рассеянный свет, a - пропускание
     vec4 volumetrics = sampleLowRes(volumetricsMap, volumetricsDepthMap, uv, coverage, centerDistance);
     color = color * volumetrics.a + max(volumetrics.rgb, vec3(0.0));
+#endif
+
+#ifdef SR_TRANSPARENT_BUFFER
+    // после облаков и тумана: полупрозрачное перед ними (частицы) не должно ими перекрываться
+    vec4 transparent = textureLod(transparentMap, uv, 0.0);
+    color = color * (1.0 - transparent.a) + transparent.rgb;
 #endif
 
 #ifdef SR_BLOOM
