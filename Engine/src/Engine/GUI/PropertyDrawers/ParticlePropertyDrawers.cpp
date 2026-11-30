@@ -33,13 +33,13 @@ namespace SR_CORE_GUI_NS {
         return SR_MAX(SR_MIN(width, SR_IMMEDIATE_GUI_NS::GetContentRegionAvail().x), 1.f);
     }
 
-    template<typename Mode, uint64_t Count> static bool DrawParticleModeCombo(Mode& mode, const std::array<const char*, Count>& names, float_t width) {
+    template<typename Mode, SR_UTILS_NS::SizeType Count> static bool DrawParticleModeCombo(Mode& mode, const std::array<const char*, Count>& names, float_t width) {
         bool isChanged = false;
-        const auto current = static_cast<uint64_t>(mode);
+        const auto current = static_cast<SR_UTILS_NS::SizeType>(mode);
 
         SR_IMMEDIATE_GUI_NS::PushItemWidth(width);
         if (SR_IMMEDIATE_GUI_NS::BeginCombo("##Mode", current < Count ? names[current] : "?")) {
-            for (uint64_t i = 0; i < Count; ++i) {
+            for (SR_UTILS_NS::SizeType i = 0; i < Count; ++i) {
                 if (SR_IMMEDIATE_GUI_NS::Selectable(names[i], i == current) && i != current) {
                     mode = static_cast<Mode>(i);
                     isChanged = true;

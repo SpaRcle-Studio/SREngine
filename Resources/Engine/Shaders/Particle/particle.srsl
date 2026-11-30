@@ -15,7 +15,7 @@ DepthTest true;
     BlendEnabled false;
 #endif
 
-// 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh, 5 Beam (ParticleRenderMode)
+// 0 Billboard, 1 StretchedBillboard, 2 HorizontalBillboard, 3 VerticalBillboard, 4 Mesh, 5 Beam, 6 Ribbon (ParticleRenderMode)
 [[uniform]] int PARTICLE_RENDER_MODE;
 // xy - число кадров по осям листа, z - плавный переход между кадрами
 [[uniform]] vec4 PARTICLE_SHEET;
@@ -112,7 +112,30 @@ void vertex() {
     // Для освещения частица - шар: нормаль от центра к краю отклоняется от направления на камеру
     vec3 normal = toCamera;
 
-    if (PARTICLE_RENDER_MODE == 4) {
+    if (PARTICLE_RENDER_MODE == 6) {
+        // Вершина ленты, без инстансов: CUSTOM0 - ширина, сторона (-0.5 или 0.5), U вдоль ленты, кадр; CUSTOM1.xyz - касательная.
+        // У вершин стыка одна касательная, поэтому соседние сегменты сходятся без щелей и перекрытий
+        float ribbonSide = CUSTOM0.y;
+        uv = vec2(CUSTOM0.z, ribbonSide + 0.5);
+        // Маска только поперёк: вдоль ленты сегменты сливаются
+        quadUV = vec2(0.5, uv.y);
+
+        vec3 facing = toCamera;
+#ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
+        facing = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+#endif
+
+        vec3 ribbonTangent = (MODEL_MATRIX * vec4(CUSTOM1.xyz, 0.0)).xyz;
+        vec3 ribbonAxis = cross(ribbonTangent, facing);
+        VERTEX = center;
+
+        if (dot(ribbonAxis, ribbonAxis) > 0.000001) {
+            ribbonAxis = normalize(ribbonAxis);
+            VERTEX = center + ribbonAxis * (ribbonSide * sizeX * modelScale);
+            normal = normalize(toCamera + ribbonAxis * (ribbonSide * 2.0));
+        }
+    }
+    else if (PARTICLE_RENDER_MODE == 4) {
         float c = cos(angle);
         float s = sin(angle);
         vec3 local = VERTEX * sizeX;

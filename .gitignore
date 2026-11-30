@@ -106,3 +106,4 @@ Resources/**/*.so
 
 # ---------- Ассеты ----------
 *.blend1
+/Resources/EngineDevelopment.scene
