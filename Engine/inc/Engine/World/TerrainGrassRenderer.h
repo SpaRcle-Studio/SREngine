@@ -15,16 +15,26 @@
 #include <Utils/Math/AABB.h>
 
 namespace SR_CORE_NS {
-    /// Один инстанс травинки. Вся остальная вариативность (поворот, высота, ширина, изгиб, цвет, тип, клампы)
-    /// выводится в вершинном шейдере из random, поэтому инстанс занимает всего 32 байта.
+    /// Один инстанс травинки. Поворот, высота, ширина, изгиб и тип выводятся в вершинном шейдере из random.
+    /// Шум по позиции считается при генерации: в шейдере он повторялся бы на каждой вершине травинки.
     struct TerrainGrassInstance {
         SR_MATH_NS::FVector3 position; /// корень травинки в мировых осях относительно позиции объекта чанка
         float_t rank = 0.f;            /// [0, 1), внутри ячейки инстансы отсортированы по нему (LOD плотности)
         SR_MATH_NS::FVector3 normal;   /// нормаль поверхности террейна в корне (мировая)
         float_t random = 0.f;          /// [0, 1), сид вариативности травинки
+        /// UNorm8: два случайных значения кланпа, шум сухости, шум оттенка
+        std::array<uint8_t, 4> variation = { };
     };
 
-    static_assert(sizeof(TerrainGrassInstance) == 32, "TerrainGrassInstance must be 32 bytes!");
+    /// Атрибут UNorm8 последний: VertexLayoutDescription выравнивает начало атрибута по 16 байт, но не шаг
+    static_assert(sizeof(TerrainGrassInstance) == 36, "TerrainGrassInstance must be 36 bytes!");
+
+    /// Детализация травинки: ступени с разным числом сегментов (ближняя, средняя, дальняя)
+    static constexpr uint32_t SR_TERRAIN_GRASS_SEGMENT_TIERS = 3;
+    static constexpr uint32_t SR_TERRAIN_GRASS_MAX_SEGMENTS = 7;
+    /// Индексы ступени сдвинуты на номер ступени * это значение: по VERTEX_INDEX шейдер узнаёт число сегментов draw call'а.
+    /// Больше числа вершин травинки при SR_TERRAIN_GRASS_MAX_SEGMENTS (3 * 7 + 1)
+    static constexpr uint32_t SR_TERRAIN_GRASS_TIER_VERTEX_BASE = 32;
 
     /// Количество корзин по rank. Позволяет рисовать префикс ячейки, отбрасывая "лишние" травинки вдали.
     static constexpr uint32_t SR_TERRAIN_GRASS_RANK_BUCKETS = 32;
@@ -48,10 +58,15 @@ namespace SR_CORE_NS {
         float_t falloff = 1.6f;             /// степень кривой убывания плотности
         float_t minKeep = 0.04f;            /// минимальная доля травинок перед полным исчезновением
         float_t segmentsLodDistance = 25.f; /// после этой дистанции травинка строится из lowSegments сегментов
+        float_t farSegmentsLodDistance = 60.f; /// после этой дистанции - из farSegments сегментов (0 - без дальней ступени)
         uint32_t segments = 5;              /// сегментов у ближней травинки (1..7)
-        uint32_t lowSegments = 2;           /// сегментов у дальней травинки (1..segments)
+        uint32_t lowSegments = 2;           /// сегментов у средней травинки (1..segments)
+        uint32_t farSegments = 1;           /// сегментов у дальней травинки (1..lowSegments)
 
         SR_NODISCARD float_t GetKeepFraction(float_t distance) const noexcept;
+        /// Ступень детализации ячейки на дистанции (0 - ближняя)
+        SR_NODISCARD uint32_t GetSegmentsTier(float_t distance) const noexcept;
+        SR_NODISCARD uint32_t GetTierSegments(uint32_t tier) const noexcept;
         SR_NODISCARD bool operator==(const TerrainGrassLodParams& other) const noexcept = default;
     };
 
@@ -114,7 +129,7 @@ namespace SR_CORE_NS {
     };
 
     /// Рендерер травы одного чанка террейна. Добавляется на объект чанка системой TerrainGrass автоматически.
-    /// Геометрии нет вообще: травинка строится в шейдере по VERTEX_INDEX (triangle strip), а инстанс-буфер
+    /// Вершинного буфера нет: травинка строится в шейдере по VERTEX_INDEX (индексы - своя сетка на ступень детализации), а инстанс-буфер
     /// статичен и перезаливается только при перегенерации травы чанка. Командные буферы пересобираются
     /// только когда меняется LOD-уровень или видимость какой-либо ячейки.
     /// @noCopyable @category(Render)
@@ -147,6 +162,9 @@ namespace SR_CORE_NS {
         bool Bind() override;
         void Draw() override;
 
+        /// Сигнатура базового класса. Нужен DrawRenderObject для выбора индексированной отрисовки
+        SR_NODISCARD std::optional<int32_t> GetIBO() const override;
+
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
 
         void UseMaterial(SR_GTYPES_NS::Shader& shader) override;
@@ -163,11 +181,15 @@ namespace SR_CORE_NS {
         struct DrawRange {
             uint32_t start = 0;
             uint32_t count = 0;
-            uint32_t vertexCount = 0;
+            uint32_t tier = 0;
+            /// ближайшая из склеенных ячеек: диапазоны рисуются от ближних к дальним (раньше срабатывает early-Z)
+            float_t distance = 0.f;
         };
 
         /// Заливка отложенных данных на GPU. Только поток рендера, под m_mutex.
         void Calculate();
+        /// Индексы ступеней не зависят от настроек и создаются один раз. Только поток рендера.
+        bool EnsureIBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         /// Под m_mutex, во время записи командного буфера текущего кадра.
         void FreeRetiredVBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         /// Под m_mutex.
@@ -179,8 +201,10 @@ namespace SR_CORE_NS {
 
         SR_UTILS_NS::Vector<TerrainGrassInstance> m_pendingInstances;
         SR_UTILS_NS::Vector<TerrainGrassCell> m_cells;
-        /// Упакованный уровень ячейки: биты 0..5 - число корзин rank, бит 7 - полная детализация травинки.
+        /// Упакованный уровень ячейки: биты 0..5 - число корзин rank, биты 6..7 - ступень детализации травинки.
         SR_UTILS_NS::Vector<uint8_t> m_cellLevels;
+        /// Дистанции ячеек с последнего UpdateLod - для порядка отрисовки
+        SR_UTILS_NS::Vector<float_t> m_cellDistances;
         SR_UTILS_NS::Vector<DrawRange> m_ranges;
         TerrainGrassLodParams m_lodParams;
         TerrainGrassBenders::Ptr m_pBenders;
@@ -202,6 +226,7 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<RetiredVBO> m_retiredVBOs;
 
         int32_t m_VBO = SR_ID_INVALID;
+        std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_IBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
         int32_t m_virtualUBO = SR_ID_INVALID;
         int32_t m_virtualDescriptor = SR_ID_INVALID;
 

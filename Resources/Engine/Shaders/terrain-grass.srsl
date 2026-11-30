@@ -1,14 +1,16 @@
 /// Процедурная трава террейна (TerrainGrass / TerrainGrassRenderer).
-/// Геометрии нет: травинка строится по VERTEX_INDEX как два triangle strip'а (левая и правая половина
-/// от центральной жилки), склеенные вырожденными треугольниками: 2 * (2 * segments + 1) + 2 вершин.
-/// Инстанс: CUSTOM0 = (корень относительно grassOrigin, rank), CUSTOM1 = (нормаль террейна, random).
+/// Вершинного буфера нет: травинка строится по VERTEX_INDEX. Индексный буфер ступени детализации (TerrainGrassRenderer::EnsureIBOs):
+/// вершина 0 - верхушка, ряд k = 1..segments (от верхушки к корню) - 3 вершины (левый край, жилка, правый край),
+/// всего 3 * segments + 1 вершин. Индексы ступени сдвинуты на GRASS_TIER_VERTEX_BASE * ступень.
+/// Инстанс: CUSTOM0 = (корень относительно grassOrigin, rank), CUSTOM1 = (нормаль террейна, random),
+/// CUSTOM2 = (кланп A, кланп B, шум сухости, шум оттенка) - считаются при генерации.
 
 ShaderType Spatial;
 
 PolygonMode Fill;
 CullMode None;
 DepthCompare LessOrEqual;
-PrimitiveTopology TriangleStrip;
+PrimitiveTopology TriangleList;
 DepthWrite true;
 DepthTest true;
 BlendEnabled false;
@@ -30,9 +32,12 @@ BlendEnabled false;
 [[uniform]] float grassMaxDistance = 80.0;
 [[uniform]] float grassFalloff = 1.6;
 [[uniform]] float grassMinKeep = 0.04;
-[[uniform]] float grassSegmentsLodDistance = 25.0;
+/// Число сегментов ступеней детализации. Ступень выбирает CPU для всей ячейки (индексный буфер draw call'а)
 [[uniform]] int grassSegments = 5;
 [[uniform]] int grassLowSegments = 2;
+[[uniform]] int grassFarSegments = 1;
+/// Совпадает с SR_TERRAIN_GRASS_TIER_VERTEX_BASE
+[[const]] int GRASS_TIER_VERTEX_BASE = 32;
 
 /// Точки, приминающие траву (TerrainGrassBender и точки их следов). Раскладка - TerrainGrassBenderGPU.
 /// vec4 вместо vec3 + float: так раскладка std430 гарантированно совпадает с C++ (32 байта на точку)
@@ -72,8 +77,7 @@ struct GrassBender {
 /// шероховатость травы в G-buffer (SSR, освещение пост-эффектами)
 [[uniform], [public]] float grassRoughness = 0.85;
 
-/// кланпы (группы травинок с общей высотой/оттенком)
-[[uniform], [public]] float clumpSize = 1.1;
+/// кланпы (группы травинок с общей высотой/оттенком). Размер кланпа - TerrainGrass::clumpSize
 [[uniform], [public]] float clumpHeightVariation = 0.4;
 
 /// разнообразие
@@ -92,9 +96,8 @@ struct GrassBender {
 [[uniform], [public]] vec3 dryColorDark = vec3(0.16, 0.12, 0.06);
 [[uniform], [public]] float hueVariation = 0.7;
 [[uniform], [public]] float brightnessVariation = 0.12;
+/// Масштабы шума сухости и оттенка - TerrainGrass::dryNoiseScale/colorNoiseScale
 [[uniform], [public]] float dryAmount = 0.35;
-[[uniform], [public]] float dryNoiseScale = 0.02;
-[[uniform], [public]] float colorNoiseScale = 0.08;
 
 /// освещение
 [[uniform], [public]] float rootAO = 0.2;
@@ -271,15 +274,14 @@ void vertex() {
         float r6 = grassHash11(rnd * 1000.0 + 7.0);
 
         /// ---- кланпы: соседние травинки получают общую высоту и оттенок
-        /// Кланпы, ветер и шум не должны прыгать при сдвиге начала координат (FloatingOrigin)
+        float clumpA = CUSTOM2.x;
+        float clumpB = CUSTOM2.y;
+
+        /// Ветер не должен прыгать при сдвиге начала координат (FloatingOrigin)
         vec2 rootPlane = grassPlane(worldProceduralPosition(root));
-        vec2 clumpCell = floor(rootPlane / max(clumpSize, 0.01));
-        float clumpA = grassHash21(clumpCell);
-        float clumpB = grassHash21(clumpCell + vec2(17.31, 5.17));
 
         /// ---- сухость: пятна по шуму + отдельные сухие травинки
-        float dryNoise = grassNoise(rootPlane * dryNoiseScale + vec2(31.7, 11.3));
-        float dry = smoothstep(0.5, 0.85, dryNoise) * dryAmount;
+        float dry = smoothstep(0.5, 0.85, CUSTOM2.z) * dryAmount;
         dry = clamp(dry + (clumpB - 0.5) * 0.3 * dryAmount, 0.0, 1.0);
         float dryBlade = 0.0;
         if (r5 < dryBladeChance) {
@@ -404,51 +406,26 @@ void vertex() {
         float tipOffsetLen = min(length(tipOffset), 1.4);
 
         /// ---- вершина
-        /// Число сегментов определяет CPU для всей ячейки (оно зашито в количество вершин draw call'а).
+        /// Число сегментов - по ступени индексного буфера draw call'а: draw рисует ровно segments рядов
+        int tier = VERTEX_INDEX / GRASS_TIER_VERTEX_BASE;
+        int local = VERTEX_INDEX - tier * GRASS_TIER_VERTEX_BASE;
+
         int segments = grassSegments;
-        if (grassSegmentsLodDistance > 0.0 && distance >= grassSegmentsLodDistance) {
+        if (tier == 1) {
             segments = grassLowSegments;
         }
-
-        /// половина травинки: strip из пар (край, жилка) + верхушка; половины склеены двумя вырожденными вершинами
-        int halfCount = segments * 2 + 1;
-        int vertexIndex = min(VERTEX_INDEX, halfCount * 2 + 1);
-
-        int halfIndex = 0;
-        int local = vertexIndex;
-        if (vertexIndex == halfCount) {
-            local = halfCount - 1;
+        if (tier > 1) {
+            segments = grassFarSegments;
         }
-        if (vertexIndex == halfCount + 1) {
-            halfIndex = 1;
-            local = 0;
-        }
-        if (vertexIndex > halfCount + 1) {
-            halfIndex = 1;
-            local = vertexIndex - halfCount - 2;
-        }
+        segments = max(segments, 1);
 
-        float halfSign = -1.0;
-        if (halfIndex == 1) {
-            halfSign = 1.0;
-        }
-
-        float t = float(local / 2) / float(segments);
+        float t = 1.0;
         float edge = 0.0; /// -1 левый край, 0 жилка, 1 правый край
-        if (local == halfCount - 1) {
-            t = 1.0;
-        }
-        else {
-            int isFirst = 0;
-            if (local % 2 == 0) {
-                isFirst = 1;
-            }
-            if (halfIndex == 0 && isFirst == 1) {
-                edge = -1.0;
-            }
-            if (halfIndex == 1 && isFirst == 0) {
-                edge = 1.0;
-            }
+        if (local > 0) {
+            int row = (local - 1) / 3 + 1;
+            int column = local - 1 - (row - 1) * 3;
+            t = 1.0 - float(min(row, segments)) / float(segments);
+            edge = float(column - 1);
         }
 
         float taper = width * pow(1.0 - t, 0.75);
@@ -465,10 +442,10 @@ void vertex() {
             + side * (edge * taper)
             + forward * (abs(edge) * fold * taper);
 
-        /// нормаль половины травинки: перпендикуляр к касательной стебля, развёрнутый по сгибу
+        /// нормаль: перпендикуляр к касательной стебля, у краёв развёрнутый по сгибу (жилка общая для половин - между ними)
         vec3 tangent = normalize(up * height * shrink + tipOffset * (2.0 * t * height) + vec3(0.0, 0.00001, 0.0));
         vec3 baseNormal = normalize(cross(side, tangent));
-        vec3 normal = normalize(baseNormal - side * (halfSign * (fold + 0.25)));
+        vec3 normal = normalize(baseNormal - side * (edge * (fold + 0.25)));
 
         /// вдали нормали сводятся к нормали поверхности - поле освещается как сплошной массив, без шума
         normal = normalize(mix(normal, up, smoothstep(15.0, 50.0, distance) * farNormalFlatten));
@@ -480,8 +457,7 @@ void vertex() {
         grassWind = gust * (1.0 - pressed);
 
         /// ---- цвет
-        float colorNoise = grassNoise(rootPlane * colorNoiseScale + vec2(5.3, 71.9));
-        float hue = clamp(r1 * 0.45 + clumpB * 0.35 + (colorNoise - 0.5) * 0.8 + 0.1, 0.0, 1.0) * hueVariation;
+        float hue = clamp(r1 * 0.45 + clumpB * 0.35 + (CUSTOM2.w - 0.5) * 0.8 + 0.1, 0.0, 1.0) * hueVariation;
         vec3 fresh = mix(baseColor, baseColorWarm, hue);
 
         vec3 color = mix(rootColor, fresh, smoothstep(0.0, 0.3, t));
@@ -508,9 +484,6 @@ void vertex() {
 #ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
     #include <Engine/Shaders/Common/apply-cascades-transform.inl.srsl>
 #else
-    #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
-        PreparePCF();
-    #endif
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
 #endif
 }

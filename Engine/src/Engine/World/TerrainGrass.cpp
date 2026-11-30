@@ -129,8 +129,10 @@ namespace SR_CORE_NS {
         params.falloff = std::max(0.01f, m_falloff);
         params.minKeep = std::clamp(m_minKeep, 0.f, 1.f);
         params.segmentsLodDistance = m_segmentsLodDistance;
-        params.segments = std::clamp<uint32_t>(m_segments, 1, 7);
+        params.farSegmentsLodDistance = m_farSegmentsLodDistance;
+        params.segments = std::clamp<uint32_t>(m_segments, 1, SR_TERRAIN_GRASS_MAX_SEGMENTS);
         params.lowSegments = std::clamp<uint32_t>(m_lowSegments, 1, params.segments);
+        params.farSegments = std::clamp<uint32_t>(m_farSegments, 1, params.lowSegments);
         return params;
     }
 
@@ -151,6 +153,9 @@ namespace SR_CORE_NS {
         settings.materialWeightThreshold = std::clamp(m_materialWeightThreshold, 0.f, 1.f);
         settings.lod = GetLodParams();
         settings.generationMargin = std::max(0.f, m_generationMargin);
+        settings.clumpSize = std::max(0.01f, m_clumpSize);
+        settings.dryNoiseScale = std::max(0.f, m_dryNoiseScale);
+        settings.colorNoiseScale = std::max(0.f, m_colorNoiseScale);
         return settings;
     }
 
@@ -1194,6 +1199,33 @@ namespace SR_CORE_NS {
             cursors.assign(offsets.begin(), offsets.end() - 1);
             for (auto&& instance : raw) {
                 result.instances[cursors[instance.cell]++] = instance.instance;
+            }
+        }
+
+        {
+            SR_TRACY_ZONE_N("Grass instance variation");
+
+            const auto toUNorm8 = [](float_t value) -> uint8_t {
+                return static_cast<uint8_t>(std::clamp(value, 0.f, 1.f) * 255.f + 0.5f);
+            };
+
+            /// После раскладки по ячейкам соседние травинки идут подряд, и ячейки шума почти всегда берутся из кеша
+            GrassNoiseCell dryCell;
+            GrassNoiseCell colorCell;
+            const float_t invClumpSize = 1.f / settings.clumpSize;
+
+            for (auto&& instance : result.instances) {
+                const float_t planeU = instance.position[axisU] + mesh.origin[axisU];
+                const float_t planeV = instance.position[axisV] + mesh.origin[axisV];
+
+                const auto clumpU = static_cast<int32_t>(std::floor(planeU * invClumpSize));
+                const auto clumpV = static_cast<int32_t>(std::floor(planeV * invClumpSize));
+                const uint32_t clumpHash = GrassHash(clumpU, clumpV, 0, seed + 404U);
+
+                instance.variation[0] = toUNorm8(GrassToFloat(clumpHash));
+                instance.variation[1] = toUNorm8(GrassToFloat(GrassHash(clumpHash ^ 0x3C6EF372U)));
+                instance.variation[2] = toUNorm8(GrassValueNoise(planeU * settings.dryNoiseScale, planeV * settings.dryNoiseScale, seed + 505U, dryCell));
+                instance.variation[3] = toUNorm8(GrassValueNoise(planeU * settings.colorNoiseScale, planeV * settings.colorNoiseScale, seed + 606U, colorCell));
             }
         }
 

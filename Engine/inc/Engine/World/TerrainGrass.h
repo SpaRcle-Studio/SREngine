@@ -141,6 +141,9 @@ namespace SR_CORE_NS {
             float_t materialWeightThreshold = 0.f;
             TerrainGrassLodParams lod;
             float_t generationMargin = 0.f;
+            float_t clumpSize = 0.f;
+            float_t dryNoiseScale = 0.f;
+            float_t colorNoiseScale = 0.f;
         };
 
         void StartWorker();
@@ -200,6 +203,13 @@ namespace SR_CORE_NS {
         /// @property @group(Placement) @tooltip(Если доля разрешённых материалов меньше этого значения - травы нет)
         float_t m_materialWeightThreshold = 0.1f;
 
+        /// @property @group(Variation) @tooltip(Размер кланпа в метрах: травинки кланпа получают общую высоту и оттенок. Применяется при перегенерации)
+        float_t m_clumpSize = 1.1f;
+        /// @property @group(Variation) @tooltip(Масштаб шума пятен сухой травы. Применяется при перегенерации)
+        float_t m_dryNoiseScale = 0.02f;
+        /// @property @group(Variation) @tooltip(Масштаб шума оттенка травы. Применяется при перегенерации)
+        float_t m_colorNoiseScale = 0.08f;
+
         /// @property @group(LOD) @tooltip(Трава растёт на чанках террейна с LOD не выше этого. Чанк LOD0 виден примерно до chunkSize * 2 * splitDistance, поэтому для дальней травы нужны LOD 1-2; их трава прореживается по дистанции уже при генерации)
         uint32_t m_maxTerrainLod = 0;
         /// @property @group(LOD)
@@ -210,12 +220,16 @@ namespace SR_CORE_NS {
         float_t m_falloff = 1.6f;
         /// @property @group(LOD)
         float_t m_minKeep = 0.04f;
-        /// @property @group(LOD)
+        /// @property @group(LOD) @tooltip(Ячейки дальше этой дистанции рисуются травинками из lowSegments сегментов. 0 - всегда segments)
         float_t m_segmentsLodDistance = 25.f;
+        /// @property @group(LOD) @tooltip(Ячейки дальше этой дистанции рисуются травинками из farSegments сегментов. 0 - без дальней ступени)
+        float_t m_farSegmentsLodDistance = 60.f;
         /// @property @group(LOD) @range(1, 7)
         uint32_t m_segments = 5;
         /// @property @group(LOD) @range(1, 7)
         uint32_t m_lowSegments = 2;
+        /// @property @group(LOD) @range(1, 7)
+        uint32_t m_farSegments = 1;
 
         /// @property @group(Render) @tooltip(Работает только если каскады теней рисуются без инстансинга)
         bool m_castShadows = false;

@@ -16,11 +16,12 @@
 
 namespace SR_CORE_NS {
     /// Раскладка инстанс-буфера должна совпадать с TerrainGrassInstance байт в байт.
-    /// VertexLayoutDescription выравнивает каждый атрибут по 16 байт, поэтому инстанс упакован в два vec4:
-    /// CUSTOM0 = (position.xyz, rank), CUSTOM1 = (normal.xyz, random) - смещения 0 и 16, шаг 32.
+    /// VertexLayoutDescription выравнивает начало каждого атрибута по 16 байт:
+    /// CUSTOM0 = (position.xyz, rank), CUSTOM1 = (normal.xyz, random), CUSTOM2 = variation (UNorm8) - смещения 0, 16, 32, шаг 36.
     static const auto TerrainGrassInstanceLayout = SR_UTILS_NS::VertexLayoutDescription()
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom0, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom1, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom2, SR_UTILS_NS::VertexAttributeFormat::UNorm8, 4)
         .SetInstanced(true);
 
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_ORIGIN = "grassOrigin";
@@ -29,9 +30,9 @@ namespace SR_CORE_NS {
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_MAX_DISTANCE = "grassMaxDistance";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FALLOFF = "grassFalloff";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_MIN_KEEP = "grassMinKeep";
-    static const SR_UTILS_NS::StringAtom SHADER_GRASS_SEGMENTS_LOD_DISTANCE = "grassSegmentsLodDistance";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_SEGMENTS = "grassSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_LOW_SEGMENTS = "grassLowSegments";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_FAR_SEGMENTS = "grassFarSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_COUNT = "grassBendersCount";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_SSBO = "grassBenders";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_BOUNDS = "grassBendersBounds";
@@ -47,6 +48,28 @@ namespace SR_CORE_NS {
         return std::max(minKeep, std::pow(x, falloff));
     }
 
+    uint32_t TerrainGrassLodParams::GetSegmentsTier(float_t distance) const noexcept {
+        if (segmentsLodDistance <= 0.f || distance < segmentsLodDistance) {
+            return 0;
+        }
+        if (farSegmentsLodDistance <= 0.f || distance < farSegmentsLodDistance) {
+            return 1;
+        }
+        return 2;
+    }
+
+    uint32_t TerrainGrassLodParams::GetTierSegments(uint32_t tier) const noexcept {
+        const uint32_t fullCount = std::clamp<uint32_t>(segments, 1, SR_TERRAIN_GRASS_MAX_SEGMENTS);
+        const uint32_t lowCount = std::clamp<uint32_t>(lowSegments, 1, fullCount);
+        const uint32_t farCount = std::clamp<uint32_t>(farSegments, 1, lowCount);
+
+        switch (tier) {
+            case 0: return fullCount;
+            case 1: return lowCount;
+            default: return farCount;
+        }
+    }
+
     void TerrainGrassRenderer::SetInstances(SR_UTILS_NS::Vector<TerrainGrassInstance>&& instances, SR_UTILS_NS::Vector<TerrainGrassCell>&& cells) {
         SR_TRACY_ZONE;
         {
@@ -55,6 +78,7 @@ namespace SR_CORE_NS {
             m_pendingInstances = std::move(instances);
             m_cells = std::move(cells);
             m_cellLevels.assign(m_cells.size(), 0);
+            m_cellDistances.assign(m_cells.size(), 0.f);
             m_ranges.clear();
             m_drawnCount = 0;
             m_isDataDirty = true;
@@ -74,6 +98,7 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<TerrainGrassInstance>().swap(m_pendingInstances);
             SR_UTILS_NS::Vector<TerrainGrassCell>().swap(m_cells);
             m_cellLevels.clear();
+            m_cellDistances.clear();
             m_ranges.clear();
             m_isDataDirty = true;
             /// Пустой рендерер больше не рисуется, и Draw() не вызовется - буфер уходит в retired здесь,
@@ -131,6 +156,7 @@ namespace SR_CORE_NS {
                     std::clamp(observer.z, bounds.min.z, bounds.max.z)
                 );
                 const float_t distance = (observer - closest).Length();
+                m_cellDistances[i] = distance;
 
                 uint32_t buckets = 0;
                 const float_t keep = params.GetKeepFraction(distance);
@@ -153,10 +179,7 @@ namespace SR_CORE_NS {
 
                 uint8_t level = 0;
                 if (buckets != 0) {
-                    level = static_cast<uint8_t>(buckets);
-                    if (distance < params.segmentsLodDistance) {
-                        level |= 0x80u;
-                    }
+                    level = static_cast<uint8_t>(buckets | (params.GetSegmentsTier(distance) << 6u));
                 }
 
                 if (m_cellLevels[i] != level) {
@@ -185,12 +208,6 @@ namespace SR_CORE_NS {
         SR_TRACY_ZONE;
         m_ranges.clear();
 
-        const uint32_t segments = std::clamp<uint32_t>(m_lodParams.segments, 1, 7);
-        const uint32_t lowSegments = std::clamp<uint32_t>(m_lodParams.lowSegments, 1, segments);
-        /// две половины травинки (по обе стороны от жилки) по 2 * segments + 1 вершин + 2 вырожденные для склейки
-        const uint32_t fullVertexCount = (segments * 2 + 1) * 2 + 2;
-        const uint32_t lowVertexCount = (lowSegments * 2 + 1) * 2 + 2;
-
         uint32_t drawn = 0;
 
         for (size_t i = 0; i < m_cells.size(); ++i) {
@@ -200,27 +217,33 @@ namespace SR_CORE_NS {
                 continue;
             }
 
-            const auto& cell = m_cells[i];
+            auto&& cell = m_cells[i];
             const uint32_t count = cell.cumulative[buckets - 1];
             if (count == 0) {
                 continue;
             }
 
-            const uint32_t vertexCount = (level & 0x80u) ? fullVertexCount : lowVertexCount;
+            const uint32_t tier = level >> 6u;
+            const float_t distance = m_cellDistances[i];
 
             /// Соседние ячейки лежат в буфере подряд, поэтому полностью нарисованные ячейки склеиваются в один draw call.
             if (!m_ranges.empty()) {
-                auto& last = m_ranges.back();
-                if (last.start + last.count == cell.start && last.vertexCount == vertexCount) {
+                auto&& last = m_ranges.back();
+                if (last.start + last.count == cell.start && last.tier == tier) {
                     last.count += count;
+                    last.distance = std::min(last.distance, distance);
                     drawn += count;
                     continue;
                 }
             }
 
-            m_ranges.emplace_back(DrawRange { .start = cell.start, .count = count, .vertexCount = vertexCount });
+            m_ranges.emplace_back(DrawRange { .start = cell.start, .count = count, .tier = tier, .distance = distance });
             drawn += count;
         }
+
+        std::sort(m_ranges.begin(), m_ranges.end(), [](const DrawRange& left, const DrawRange& right) {
+            return left.distance < right.distance;
+        });
 
         m_drawnCount = drawn;
     }
@@ -289,9 +312,14 @@ namespace SR_CORE_NS {
 
         auto&& pPipeline = GetPipeline();
 
+        if (!EnsureIBOs(pPipeline)) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
         static SR_THREAD_LOCAL SR_UTILS_NS::Vector<DrawRange> ranges;
         uint32_t uploadedCount = 0;
         int32_t VBO = SR_ID_INVALID;
+        TerrainGrassLodParams lodParams;
         {
             std::lock_guard lock(m_mutex);
             Calculate();
@@ -304,34 +332,108 @@ namespace SR_CORE_NS {
             ranges = m_ranges;
             uploadedCount = m_uploadedCount;
             VBO = m_VBO;
+            lodParams = m_lodParams;
         }
 
         pPipeline->BindVBO(VBO, 0, SR_GRAPH_NS::VertexInputRate::Instance);
 
         bool isFirst = true;
+        uint32_t boundTier = SR_UINT32_MAX;
 
         for (auto&& range : ranges) {
-            if (range.start >= uploadedCount) SR_UNLIKELY_ATTRIBUTE {
+            if (range.start >= uploadedCount || range.tier >= SR_TERRAIN_GRASS_SEGMENT_TIERS) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
 
             const uint32_t count = std::min(range.count, uploadedCount - range.start);
             pPipeline->SetDrawInstancesCount(count, range.start);
 
+            if (boundTier != range.tier) {
+                pPipeline->BindIBO(static_cast<uint32_t>(m_IBOs[range.tier]));
+                boundTier = range.tier;
+            }
+
+            /// Индексы ступени упорядочены от верхушки к корню, поэтому травинка из segments сегментов - их префикс
+            const uint32_t indexCount = (4 * lodParams.GetTierSegments(range.tier) - 2) * 3;
+
             if (isFirst) {
                 /// Первый вызов привязывает UBO/дескрипторы, остальные диапазоны рисуются с тем же состоянием.
-                SR_GRAPH_NS::DrawRenderObject(this, range.vertexCount, m_virtualUBO, m_virtualDescriptor, m_dirtyMaterial, m_hasErrors);
+                SR_GRAPH_NS::DrawRenderObject(this, indexCount, m_virtualUBO, m_virtualDescriptor, m_dirtyMaterial, m_hasErrors);
                 isFirst = false;
                 if (m_hasErrors) SR_UNLIKELY_ATTRIBUTE {
                     break;
                 }
             }
             else {
-                pPipeline->Draw(range.vertexCount);
+                pPipeline->DrawIndices(indexCount);
             }
         }
 
         pPipeline->ResetDrawInstancesCount();
+    }
+
+    bool TerrainGrassRenderer::EnsureIBOs(SR_GRAPH_NS::Pipeline* pPipeline) {
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return false;
+        }
+
+        if (m_IBOs[0] != SR_ID_INVALID) SR_LIKELY_ATTRIBUTE {
+            return true;
+        }
+
+        SR_TRACY_ZONE;
+
+        /// Вершина 0 - верхушка, ряд k (1 - под верхушкой, k = segments - корень) - вершины 1 + (k - 1) * 3 + {левый край, жилка, правый край}
+        const auto rowVertex = [](uint32_t row, uint32_t column) -> uint32_t {
+            return 1 + (row - 1) * 3 + column;
+        };
+
+        std::array<uint32_t, (4 * SR_TERRAIN_GRASS_MAX_SEGMENTS - 2) * 3> indices = { };
+
+        for (uint32_t tier = 0; tier < SR_TERRAIN_GRASS_SEGMENT_TIERS; ++tier) {
+            const uint32_t base = tier * SR_TERRAIN_GRASS_TIER_VERTEX_BASE;
+            uint32_t index = 0;
+
+            const auto addTriangle = [&](uint32_t a, uint32_t b, uint32_t c) {
+                indices[index++] = base + a;
+                indices[index++] = base + b;
+                indices[index++] = base + c;
+            };
+
+            addTriangle(rowVertex(1, 0), rowVertex(1, 1), 0);
+            addTriangle(rowVertex(1, 1), rowVertex(1, 2), 0);
+
+            for (uint32_t row = 1; row < SR_TERRAIN_GRASS_MAX_SEGMENTS; ++row) {
+                for (uint32_t column = 0; column < 2; ++column) {
+                    const uint32_t upperLeft = rowVertex(row, column);
+                    const uint32_t upperRight = rowVertex(row, column + 1);
+                    const uint32_t lowerLeft = rowVertex(row + 1, column);
+                    const uint32_t lowerRight = rowVertex(row + 1, column + 1);
+                    addTriangle(upperLeft, upperRight, lowerLeft);
+                    addTriangle(upperRight, lowerRight, lowerLeft);
+                }
+            }
+
+            m_IBOs[tier] = pPipeline->AllocateIBO(indices.data(), sizeof(uint32_t), indices.size(), SR_ID_INVALID);
+            if (m_IBOs[tier] == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
+                SR_ERROR("TerrainGrassRenderer::EnsureIBOs() : failed to allocate grass index buffer!");
+                for (auto&& IBO : m_IBOs) {
+                    if (IBO != SR_ID_INVALID) {
+                        pPipeline->FreeIBO(&IBO);
+                    }
+                }
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    std::optional<int32_t> TerrainGrassRenderer::GetIBO() const {
+        if (m_IBOs[0] == SR_ID_INVALID) {
+            return std::nullopt;
+        }
+        return m_IBOs[0];
     }
 
     void TerrainGrassRenderer::UseMaterial(SR_GTYPES_NS::Shader& shader) {
@@ -355,18 +457,15 @@ namespace SR_CORE_NS {
             up = m_up;
         }
 
-        const uint32_t segments = std::clamp<uint32_t>(params.segments, 1, 7);
-        const uint32_t lowSegments = std::clamp<uint32_t>(params.lowSegments, 1, segments);
-
         shader.SetVec3(SHADER_GRASS_ORIGIN, origin);
         shader.SetVec3(SHADER_GRASS_UP, up);
         shader.SetFloat(SHADER_GRASS_FULL_DENSITY_DISTANCE, params.fullDensityDistance);
         shader.SetFloat(SHADER_GRASS_MAX_DISTANCE, params.maxDistance);
         shader.SetFloat(SHADER_GRASS_FALLOFF, params.falloff);
         shader.SetFloat(SHADER_GRASS_MIN_KEEP, params.minKeep);
-        shader.SetFloat(SHADER_GRASS_SEGMENTS_LOD_DISTANCE, params.segmentsLodDistance);
-        shader.SetInt(SHADER_GRASS_SEGMENTS, static_cast<int32_t>(segments));
-        shader.SetInt(SHADER_GRASS_LOW_SEGMENTS, static_cast<int32_t>(lowSegments));
+        shader.SetInt(SHADER_GRASS_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(0)));
+        shader.SetInt(SHADER_GRASS_LOW_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(1)));
+        shader.SetInt(SHADER_GRASS_FAR_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(2)));
 
         TerrainGrassBenders::Ptr pBenders;
         {
@@ -567,6 +666,12 @@ namespace SR_CORE_NS {
                 GetPipeline()->FreeVBO(&retired.VBO);
             }
             m_retiredVBOs.clear();
+
+            for (auto&& IBO : m_IBOs) {
+                if (IBO != SR_ID_INVALID) {
+                    GetPipeline()->FreeIBO(&IBO);
+                }
+            }
 
             m_uploadedCount = 0;
             /// Если данные ещё не были залиты, они останутся в m_pendingInstances. Иначе их нужно сгенерировать заново.
