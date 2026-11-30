@@ -247,7 +247,7 @@ use numeric depth: false
 											-v:constantMin
 												-f:1
 									-o:collision
-									-o:lightning
+									-o:chain
 										-o:length
 											-v:mode
 												-s:RandomBetweenConstants
@@ -478,7 +478,7 @@ use numeric depth: false
 															-v:constantMin
 																-f:1
 													-o:collision
-													-o:lightning
+													-o:chain
 														-o:length
 															-v:mode
 																-s:RandomBetweenConstants
@@ -778,7 +778,7 @@ use numeric depth: false
 														-v:scrollSpeed
 															-f:0.2
 													-o:collision
-													-o:lightning
+													-o:chain
 														-o:length
 															-v:mode
 																-s:RandomBetweenConstants

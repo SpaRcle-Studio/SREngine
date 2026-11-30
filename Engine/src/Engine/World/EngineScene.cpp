@@ -181,6 +181,9 @@ namespace SR_CORE_NS {
 
         const bool isPaused = pEngine->IsPaused() || !pEngine->IsActive() || pEngine->HasSceneInQueue();
 
+        /// Только пауза пользователя, без !IsActive: компоненты, работающие в редакторе, вне запуска не замирают
+        pScene->SetPausedMode(pEngine->IsPaused());
+
         if (pPhysicsScene) {
             pPhysicsScene->SetSimulating(!isPaused);
         }

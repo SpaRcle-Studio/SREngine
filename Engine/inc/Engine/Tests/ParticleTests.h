@@ -23,7 +23,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestSeedReproducibility() const;
         SR_NODISCARD bool TestCollisionPlane() const;
         SR_NODISCARD bool TestDeathEvents() const;
-        SR_NODISCARD bool TestLightning() const;
+        SR_NODISCARD bool TestChain() const;
         SR_NODISCARD bool TestOrbital() const;
         SR_NODISCARD bool TestRibbon() const;
 

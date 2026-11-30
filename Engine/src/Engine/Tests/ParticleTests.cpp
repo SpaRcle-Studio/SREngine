@@ -19,7 +19,7 @@ namespace SR_CORE_NS::Tests {
         if (!TestSeedReproducibility())  { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestCollisionPlane())       { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestDeathEvents())          { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestLightning())            { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestChain())                { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestOrbital())              { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestRibbon())               { return SR_UTILS_NS::TestExecutionResult::Error; }
 
@@ -249,19 +249,19 @@ namespace SR_CORE_NS::Tests {
         return true;
     }
 
-    bool ParticleTest::TestLightning() const {
+    bool ParticleTest::TestChain() const {
         SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
 
         pEffect->main.randomSeed = 5;
         pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
         pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Point;
 
-        pEffect->lightning.enabled = true;
-        pEffect->lightning.length = SR_GRAPH_NS::ParticleMinMaxCurve(10.f);
-        pEffect->lightning.subdivisions = 3;
-        pEffect->lightning.maxBranches = 0;
+        pEffect->chain.enabled = true;
+        pEffect->chain.length = SR_GRAPH_NS::ParticleMinMaxCurve(10.f);
+        pEffect->chain.subdivisions = 3;
+        pEffect->chain.maxBranches = 0;
 
-        /// Плоскость над эмиттером, обращённая к нему: молния вверх длиной 10 обрывается на высоте 2
+        /// Плоскость над эмиттером, обращённая к нему: цепочка вверх длиной 10 обрывается на высоте 2
         pEffect->collision.enabled = true;
         pEffect->collision.planes.emplace_back();
         auto&& plane = pEffect->collision.planes.back();
@@ -276,25 +276,26 @@ namespace SR_CORE_NS::Tests {
         simulation.Emit(*pEffect, context, 1);
 
         auto&& particles = simulation.GetParticles();
-        if (particles.count != 8) {
-            SR_ERROR("ParticleTest::TestLightning() : expected 8 segments, got {}!", particles.count);
+        if (particles.count != 9) {
+            SR_ERROR("ParticleTest::TestChain() : expected 9 points, got {}!", particles.count);
             return false;
         }
 
-        /// Изломы поперечны и между собой сокращаются: сумма сегментов - отрезок от начала до точки удара
-        SR_MATH_NS::FVector3 sum(0.f, 0.f, 0.f);
-        for (uint32_t i = 0; i < particles.count; ++i) {
-            sum += particles.axes[i];
+        /// Точки идут от начала к концу, изломы только поперёк: последняя точка - в точке удара
+        auto&& end = particles.positions[particles.count - 1];
+        if (!SR_EQUALS_T(end.x, 0.f, 1e-3f) || !SR_EQUALS_T(end.y, 2.f, 1e-3f) || !SR_EQUALS_T(end.z, 0.f, 1e-3f)) {
+            SR_ERROR("ParticleTest::TestChain() : chain must end at the plane! End: ({}, {}, {})", end.x, end.y, end.z);
+            return false;
         }
 
-        if (!SR_EQUALS_T(sum.x, 0.f, 1e-3f) || !SR_EQUALS_T(sum.y, 2.f, 1e-3f) || !SR_EQUALS_T(sum.z, 0.f, 1e-3f)) {
-            SR_ERROR("ParticleTest::TestLightning() : bolt must end at the plane! End offset: ({}, {}, {})", sum.x, sum.y, sum.z);
+        if ((particles.flags[particles.count - 1] & SR_GRAPH_NS::ParticleChainImpactFlag) == 0 || particles.ribbonIds[0] != particles.ribbonIds[particles.count - 1]) {
+            SR_ERROR("ParticleTest::TestChain() : chain end must be an impact point of the same ribbon!");
             return false;
         }
 
         auto&& events = simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Collision);
         if (events.GetCount() != 1 || !SR_EQUALS_T(events.positions[0].y, 2.f, 1e-3f)) {
-            SR_ERROR("ParticleTest::TestLightning() : expected one impact event at the plane, got {}!", events.GetCount());
+            SR_ERROR("ParticleTest::TestChain() : expected one impact event at the plane, got {}!", events.GetCount());
             return false;
         }
 
@@ -369,7 +370,7 @@ namespace SR_CORE_NS::Tests {
         }
 
         SR_GRAPH_NS::ParticleRibbonBuilder builder;
-        builder.Build(particles, false, SR_GRAPH_NS::ParticleMinMaxCurve(1.f));
+        builder.Build(particles, SR_GRAPH_NS::ParticleMinMaxCurve(1.f));
 
         if (builder.GetPointsCount() != 5) {
             SR_ERROR("ParticleTest::TestRibbon() : expected 5 points, got {}!", builder.GetPointsCount());

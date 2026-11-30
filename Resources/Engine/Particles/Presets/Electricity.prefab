@@ -244,7 +244,7 @@ use numeric depth: false
 											-v:constantMin
 												-f:1
 									-o:collision
-									-o:lightning
+									-o:chain
 										-o:length
 											-v:mode
 												-s:RandomBetweenConstants
@@ -532,7 +532,7 @@ use numeric depth: false
 																	-o:point
 																		-v:y
 																			-f:-1
-													-o:lightning
+													-o:chain
 														-v:enabled
 															-b:true
 														-o:length
@@ -556,9 +556,13 @@ use numeric depth: false
 															-f:4
 														-v:impactEventRate
 															-f:25
-														-v:wiggle
-															-f:0.03
-														-v:wiggleFrequency
+													-o:jitter
+														-v:enabled
+															-b:true
+														-o:amplitude
+															-v:constantMin
+																-f:0.1
+														-v:frequency
 															-f:14
 													-o:textureSheetAnimation
 														-o:frameOverTime
@@ -576,6 +580,8 @@ use numeric depth: false
 																				-f:1
 														-o:startFrame
 													-o:renderer
+														-v:renderMode
+															-s:Ribbon
 						-v:name
 							-s:Bolts
 						-a:children
@@ -796,7 +802,7 @@ use numeric depth: false
 																			-v:constantMin
 																				-f:1
 																	-o:collision
-																	-o:lightning
+																	-o:chain
 																		-o:length
 																			-v:mode
 																				-s:RandomBetweenConstants
@@ -1061,7 +1067,7 @@ use numeric depth: false
 																			-f:0.3
 																		-v:lifetimeLoss
 																			-f:0.3
-																	-o:lightning
+																	-o:chain
 																		-o:length
 																			-v:mode
 																				-s:RandomBetweenConstants
@@ -1323,7 +1329,7 @@ use numeric depth: false
 														-v:scrollSpeed
 															-f:2
 													-o:collision
-													-o:lightning
+													-o:chain
 														-o:length
 															-v:mode
 																-s:RandomBetweenConstants

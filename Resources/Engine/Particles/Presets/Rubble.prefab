@@ -234,7 +234,7 @@ use numeric depth: false
 											-f:0.3
 										-v:bounce
 											-f:0.35
-									-o:lightning
+									-o:chain
 										-o:length
 											-v:mode
 												-s:RandomBetweenConstants

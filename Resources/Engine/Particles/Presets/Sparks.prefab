@@ -221,7 +221,7 @@ use numeric depth: false
 											-f:0.4
 										-v:lifetimeLoss
 											-f:0.2
-									-o:lightning
+									-o:chain
 										-o:length
 											-v:mode
 												-s:RandomBetweenConstants
