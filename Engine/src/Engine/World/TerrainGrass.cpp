@@ -368,6 +368,76 @@ namespace SR_CORE_NS {
         return (point - closest).Length();
     }
 
+    float_t TerrainGrass::FarthestDistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax) {
+        const SR_MATH_NS::FVector3 farthest(
+            std::max(std::abs(point.x - boundsMin.x), std::abs(point.x - boundsMax.x)),
+            std::max(std::abs(point.y - boundsMin.y), std::abs(point.y - boundsMax.y)),
+            std::max(std::abs(point.z - boundsMin.z), std::abs(point.z - boundsMax.z))
+        );
+        return farthest.Length();
+    }
+
+    float_t TerrainGrass::MaxApproachToBounds(const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax) {
+        /// |p - from|^2 - |p - to|^2 = 2 (p - from)·delta - |delta|^2 линейна по p, максимум - в углу области.
+        /// Делится на нижнюю оценку |p - from| + |p - to|. Сама разность не больше |delta|
+        const SR_MATH_NS::FVector3 delta = to - from;
+        const float_t moved = delta.Length();
+
+        float_t projection = 0.f;
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+            const float_t corner = delta[axis] > 0.f ? boundsMax[axis] : boundsMin[axis];
+            projection += (corner - from[axis]) * delta[axis];
+        }
+
+        const float_t numerator = 2.f * projection - moved * moved;
+        if (numerator <= 0.f) {
+            return 0.f;
+        }
+
+        const float_t denominator = DistanceToBounds(from, boundsMin, boundsMax) + DistanceToBounds(to, boundsMin, boundsMax);
+        if (denominator <= 1e-3f) {
+            return moved;
+        }
+
+        return std::min(moved, numerator / denominator);
+    }
+
+    bool TerrainGrass::IsRegenerationNeeded(Source& source, const SR_MATH_NS::FVector3& observer, float_t threshold, float_t instanceMaxDistance) {
+        if (source.observer.Distance(observer) < threshold) {
+            return false;
+        }
+
+        /// Обрезанный лимитом результат зависит от точки генерации целиком
+        if (source.isTruncated || !source.pMesh) {
+            return true;
+        }
+
+        auto&& mesh = source.pMesh->data;
+        const SR_MATH_NS::FVector3 boundsSize = mesh.bounds.max - mesh.bounds.min;
+        if (boundsSize.x <= 0.f || boundsSize.y <= 0.f || boundsSize.z <= 0.f) {
+            return true;
+        }
+
+        const SR_MATH_NS::FVector3 boundsMin = mesh.origin + mesh.bounds.min;
+        const SR_MATH_NS::FVector3 boundsMax = mesh.origin + mesh.bounds.max;
+
+        if (mesh.terrainLod == 0) {
+            /// LOD-кривая к LOD0 при генерации не применяется, от наблюдателя зависит только отсечение дальше instanceMaxDistance.
+            /// Чанк целиком ближе отсечки от обеих точек - результат был бы тем же, переносится только точка генерации
+            const float_t cutoff = instanceMaxDistance - 1.f;
+            if (FarthestDistanceToBounds(source.observer, boundsMin, boundsMax) < cutoff && FarthestDistanceToBounds(observer, boundsMin, boundsMax) < cutoff) {
+                source.observer = observer;
+                return false;
+            }
+            return true;
+        }
+
+        /// Плотность сгенерирована на (дистанция от точки генерации - generationMargin). Рендерер рисует префикс по rank,
+        /// поэтому лишняя плотность у отдалившихся частей чанка не видна - не хватить её может только там, куда наблюдатель приблизился.
+        /// Точка генерации не переносится: запас отсчитывается от неё
+        return MaxApproachToBounds(source.observer, observer, boundsMin, boundsMax) >= threshold;
+    }
+
     void TerrainGrass::QueueGeneration(const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver) {
         source.isPending = true;
         const uint64_t generation = NextGeneration(const_cast<TerrainGrassRenderer*>(pRenderer.Get()));
@@ -409,12 +479,13 @@ namespace SR_CORE_NS {
         /// Травинки сгенерированы с плотностью LOD относительно точки генерации с запасом generationMargin.
         /// Пока наблюдатель в пределах regenerateDistance от неё - запаса хватает, иначе вблизи станет редко.
         const float_t threshold = std::max(1.f, std::min(m_regenerateDistance, m_generationMargin));
+        const float_t instanceMaxDistance = GetLodParams().maxDistance + std::max(0.f, m_generationMargin);
         for (auto&& pRenderer : m_renderers) {
             auto&& pIt = m_sources.find(pRenderer.Get());
             if (pIt == m_sources.end() || pIt->second.isPending) {
                 continue;
             }
-            if (pIt->second.observer.Distance(observer) < threshold) {
+            if (!IsRegenerationNeeded(pIt->second, observer, threshold, instanceMaxDistance)) {
                 continue;
             }
             const SR_MATH_NS::FVector3 appliedObserver = pIt->second.observer;
@@ -495,6 +566,7 @@ namespace SR_CORE_NS {
                 if (auto&& pSource = m_sources.find(result.pRenderer.Get()); pSource != m_sources.end()) {
                     pSource->second.isPending = false;
                     pSource->second.isApplied = true;
+                    pSource->second.isTruncated = result.isTruncated;
                 }
                 result.pRenderer->SetInstances(std::move(result.instances), std::move(result.cells));
                 m_forceLodUpdate = true;
@@ -1021,132 +1093,187 @@ namespace SR_CORE_NS {
 
                 const int32_t minBlockU = minCellU >> rankLevel;
                 const int32_t minBlockV = minCellV >> rankLevel;
-                const auto blocksU = static_cast<uint64_t>((maxCellU >> rankLevel) - minBlockU + 1);
-                const auto blocksV = static_cast<uint64_t>((maxCellV >> rankLevel) - minBlockV + 1);
-                const uint64_t slots = blocksU * blocksV * candidatesPerCell;
+                const int32_t maxBlockU = maxCellU >> rankLevel;
+                const int32_t maxBlockV = maxCellV >> rankLevel;
+                const auto blocksU = static_cast<uint64_t>(maxBlockU - minBlockU + 1);
+                const auto blocksV = static_cast<uint64_t>(maxBlockV - minBlockV + 1);
                 /// Испорченный треугольник огромного размера
-                if (slots > (1ull << 20)) {
+                if (blocksU * blocksV * candidatesPerCell > (1ull << 20)) {
                     continue;
                 }
 
-                for (uint64_t slot = 0; slot < slots; ++slot) {
-                    const auto candidate = static_cast<uint32_t>(slot % candidatesPerCell);
-                    const uint64_t blockIndex = slot / candidatesPerCell;
+                /// Диапазон по U, где треугольник пересекает полосу [vLow, vHigh] плоскости ячеек
+                const std::array<float_t, 3> cornersU = { aU, bU, cU };
+                const std::array<float_t, 3> cornersV = { aV, bV, cV };
+                const auto clipRow = [&cornersU, &cornersV](float_t vLow, float_t vHigh, float_t& uLow, float_t& uHigh) -> bool {
+                    uLow = SR_FLOAT_MAX;
+                    uHigh = -SR_FLOAT_MAX;
 
-                    /// Спуск от блока к его ячейке уровня >= rankLevel
-                    int32_t cellU = minBlockU + static_cast<int32_t>(blockIndex % blocksU);
-                    int32_t cellV = minBlockV + static_cast<int32_t>(blockIndex / blocksU);
-                    for (uint32_t level = rankLevel; level > 0; --level) {
-                        const uint32_t pick = rankPick(cellU, cellV, level, candidate);
-                        cellU = cellU * 2 + static_cast<int32_t>(pick & 1U);
-                        cellV = cellV * 2 + static_cast<int32_t>(pick >> 1U);
-                    }
+                    for (uint32_t k = 0; k < 3; ++k) {
+                        const float_t u0 = cornersU[k];
+                        const float_t v0 = cornersV[k];
+                        const float_t u1 = cornersU[(k + 1) % 3];
+                        const float_t v1 = cornersV[(k + 1) % 3];
 
-                    if (cellU < minCellU || cellU > maxCellU || cellV < minCellV || cellV > maxCellV) {
-                        continue;
-                    }
+                        if (v0 >= vLow && v0 <= vHigh) {
+                            uLow = std::min(uLow, u0);
+                            uHigh = std::max(uHigh, u0);
+                        }
 
-                    const uint32_t h0 = GrassHash(cellU, cellV, static_cast<int32_t>(candidate), seed);
-                    const uint32_t h1 = GrassHash(h0 ^ 0x68E31DA4U);
-                    const uint32_t h2 = GrassHash(h1 ^ 0xB5297A4DU);
+                        if ((v0 < vLow) != (v1 < vLow)) {
+                            const float_t edgeU = u0 + (u1 - u0) * (vLow - v0) / (v1 - v0);
+                            uLow = std::min(uLow, edgeU);
+                            uHigh = std::max(uHigh, edgeU);
+                        }
 
-                    /// Последний кандидат склона - с долей вероятности
-                    if (static_cast<float_t>(candidate) + 1.f > slopeCandidates
-                        && GrassToFloat(GrassHash(h0 ^ 0xA511E9B3U)) >= slopeCandidates - static_cast<float_t>(candidate))
-                    {
-                        continue;
-                    }
-
-                    const float_t threshold = GrassToFloat(h2);
-                    if (threshold >= maxAccept) {
-                        continue;
-                    }
-
-                    /// ранг считается до позиции: на дальних чанках большая часть кандидатов отбрасывается по нему сразу
-                    const uint32_t h3 = GrassHash(h2 ^ 0x1B56C4E9U);
-                    const uint32_t cellRankLevel = rankLevelOf(cellU, cellV, candidate, rankLevel);
-                    const float_t rankHigh = rankLevelFraction(cellRankLevel);
-                    const float_t rankLow = cellRankLevel < rankLevels ? rankLevelFraction(cellRankLevel + 1) : 0.f;
-                    const float_t rank = rankLow + (rankHigh - rankLow) * GrassToFloat(h3);
-                    if (applyDistanceLod && rank >= triangleKeep) {
-                        continue;
-                    }
-
-                    /// Случайная точка ячейки, спроецированная на треугольник вдоль третьей оси мира
-                    const float_t pointU = (static_cast<float_t>(cellU) + GrassToFloat(h0)) * candidateStep - aU;
-                    const float_t pointV = (static_cast<float_t>(cellV) + GrassToFloat(h1)) * candidateStep - aV;
-                    const float_t u = (pointU * e2V - pointV * e2U) * invProjectedDenominator;
-                    const float_t v = (e1U * pointV - e1V * pointU) * invProjectedDenominator;
-                    const float_t w = 1.f - u - v;
-                    if (u < 0.f || v < 0.f || w < 0.f) {
-                        continue;
-                    }
-
-                    const SR_MATH_NS::FVector3 position = a * w + b * u + c * v;
-
-                    if (hasBounds && (
-                        position.x < mesh.bounds.min.x || position.x > mesh.bounds.max.x ||
-                        position.y < mesh.bounds.min.y || position.y > mesh.bounds.max.y ||
-                        position.z < mesh.bounds.min.z || position.z > mesh.bounds.max.z))
-                    {
-                        continue;
-                    }
-
-                    /// Дальше дальности травы (с запасом generationMargin на движение) травинка никогда не будет видна.
-                    /// Отбор по LOD-кривой здесь не делается: при движении наблюдателя вблизи становилось бы редко,
-                    /// плотность по дистанции применяет рендерер при отрисовке.
-                    if (checkInstanceDistance && (position - localObserver).LengthSq() >= instanceMaxDistanceSq) {
-                        continue;
-                    }
-
-                    if (applyDistanceLod) {
-                        const float_t distance = std::max(0.f, (position - localObserver).Length() - settings.generationMargin);
-                        if (rank >= settings.lod.GetKeepFraction(distance)) {
-                            continue;
+                        if ((v0 < vHigh) != (v1 < vHigh)) {
+                            const float_t edgeU = u0 + (u1 - u0) * (vHigh - v0) / (v1 - v0);
+                            uLow = std::min(uLow, edgeU);
+                            uHigh = std::max(uHigh, edgeU);
                         }
                     }
 
-                    /// вес материала в точке травинки
-                    float_t materialFactor = 1.f;
-                    if (hasMaterials) {
-                        const float_t weight = weightA * w + weightB * u + weightC * v;
-                        if (weight < weightCutoff || weight <= 0.f) {
-                            continue;
-                        }
-                        materialFactor = settings.materialWeightDensity ? weight : 1.f;
-                    }
+                    return uLow <= uHigh;
+                };
 
-                    SR_MATH_NS::FVector3 normal = faceNormal;
-                    if (hasNormals) {
-                        normal = normals[ia] * w + normals[ib] * u + normals[ic] * v;
-                        const float_t lenSq = normal.Dot(normal);
+                /// Блоки, не задевающие треугольник в своей полосе, пропускаются до хешей: в рамке треугольника
+                /// около половины ячеек лежит вне него. Запас больше погрешности float в мировых координатах,
+                /// чтобы не потерять кандидата, который барицентрика признала бы лежащим на ребре
+                const int32_t blockCells = 1 << rankLevel;
+                const float_t rowMargin = candidateStep * 0.5f;
 
-                        if (lenSq > 1e-6f) {
-                            const float_t invLen = 1.f / SR_SQRT(lenSq);
-                            const auto normalized = normal * invLen;
-                            normal = normalized.Dot(faceNormal) > 0.5f ? normalized : faceNormal;
-                        }
-                        else {
-                            normal = faceNormal;
-                        }
-                    }
+                for (int32_t blockV = minBlockV; blockV <= maxBlockV; ++blockV) {
+                    const float_t rowLow = static_cast<float_t>(blockV * blockCells) * candidateStep - rowMargin;
+                    const float_t rowHigh = static_cast<float_t>((blockV + 1) * blockCells) * candidateStep + rowMargin;
 
-                    /// отбор по маске плотности - на склонах и проплешинах травинки исчезают плавно, а не порогом.
-                    /// Для наклона берётся худшая из нормалей, чтобы трава не лезла на стены через сглаживание.
-                    const float_t noise = noiseA * w + noiseB * u + noiseC * v;
-                    if (threshold >= materialFactor * noise * GrassSmoothStep(settings.slopeMin, settings.slopeMax, std::min(normal.Dot(up), faceUp + 0.1f))) {
+                    float_t rowMinU = 0.f;
+                    float_t rowMaxU = 0.f;
+                    if (!clipRow(rowLow, rowHigh, rowMinU, rowMaxU)) {
                         continue;
                     }
 
-                    const auto cellX = std::min(cellsX - 1, static_cast<uint32_t>(std::max(0.f, (position[axisU] - boundsMin[axisU]) / cellSize)));
-                    const auto cellZ = std::min(cellsZ - 1, static_cast<uint32_t>(std::max(0.f, (position[axisV] - boundsMin[axisV]) / cellSize)));
+                    const int32_t firstBlockU = std::max(minBlockU, static_cast<int32_t>(std::floor((rowMinU - rowMargin) * invCandidateStep)) >> rankLevel);
+                    const int32_t lastBlockU = std::min(maxBlockU, static_cast<int32_t>(std::floor((rowMaxU + rowMargin) * invCandidateStep)) >> rankLevel);
 
-                    TerrainGrassThreadLocal::RawInstance& instance = raw.emplace_back();
-                    instance.instance.position = position;
-                    instance.instance.normal = normal;
-                    instance.instance.rank = rank;
-                    instance.instance.random = GrassToFloat(GrassHash(h3 ^ 0x2C1B3C6DU));
-                    instance.cell = cellZ * cellsX + cellX;
+                    for (int32_t blockU = firstBlockU; blockU <= lastBlockU; ++blockU) {
+                        for (uint32_t candidate = 0; candidate < candidatesPerCell; ++candidate) {
+                            /// Спуск от блока к его ячейке уровня >= rankLevel
+                            int32_t cellU = blockU;
+                            int32_t cellV = blockV;
+                            for (uint32_t level = rankLevel; level > 0; --level) {
+                                const uint32_t pick = rankPick(cellU, cellV, level, candidate);
+                                cellU = cellU * 2 + static_cast<int32_t>(pick & 1U);
+                                cellV = cellV * 2 + static_cast<int32_t>(pick >> 1U);
+                            }
+
+                            if (cellU < minCellU || cellU > maxCellU || cellV < minCellV || cellV > maxCellV) {
+                                continue;
+                            }
+
+                            const uint32_t h0 = GrassHash(cellU, cellV, static_cast<int32_t>(candidate), seed);
+                            const uint32_t h1 = GrassHash(h0 ^ 0x68E31DA4U);
+
+                            /// Случайная точка ячейки, спроецированная на треугольник вдоль третьей оси мира.
+                            /// Проверяется первой: отсекает больше всего кандидатов и требует только два хеша
+                            const float_t pointU = (static_cast<float_t>(cellU) + GrassToFloat(h0)) * candidateStep - aU;
+                            const float_t pointV = (static_cast<float_t>(cellV) + GrassToFloat(h1)) * candidateStep - aV;
+                            const float_t u = (pointU * e2V - pointV * e2U) * invProjectedDenominator;
+                            const float_t v = (e1U * pointV - e1V * pointU) * invProjectedDenominator;
+                            const float_t w = 1.f - u - v;
+                            if (u < 0.f || v < 0.f || w < 0.f) {
+                                continue;
+                            }
+
+                            /// Последний кандидат склона - с долей вероятности
+                            if (static_cast<float_t>(candidate) + 1.f > slopeCandidates
+                                && GrassToFloat(GrassHash(h0 ^ 0xA511E9B3U)) >= slopeCandidates - static_cast<float_t>(candidate))
+                            {
+                                continue;
+                            }
+
+                            const uint32_t h2 = GrassHash(h1 ^ 0xB5297A4DU);
+                            const float_t threshold = GrassToFloat(h2);
+                            if (threshold >= maxAccept) {
+                                continue;
+                            }
+
+                            /// ранг считается до позиции: на дальних чанках большая часть кандидатов отбрасывается по нему сразу
+                            const uint32_t h3 = GrassHash(h2 ^ 0x1B56C4E9U);
+                            const uint32_t cellRankLevel = rankLevelOf(cellU, cellV, candidate, rankLevel);
+                            const float_t rankHigh = rankLevelFraction(cellRankLevel);
+                            const float_t rankLow = cellRankLevel < rankLevels ? rankLevelFraction(cellRankLevel + 1) : 0.f;
+                            const float_t rank = rankLow + (rankHigh - rankLow) * GrassToFloat(h3);
+                            if (applyDistanceLod && rank >= triangleKeep) {
+                                continue;
+                            }
+
+                            const SR_MATH_NS::FVector3 position = a * w + b * u + c * v;
+
+                            if (hasBounds && (
+                                position.x < mesh.bounds.min.x || position.x > mesh.bounds.max.x ||
+                                position.y < mesh.bounds.min.y || position.y > mesh.bounds.max.y ||
+                                position.z < mesh.bounds.min.z || position.z > mesh.bounds.max.z))
+                            {
+                                continue;
+                            }
+
+                            /// Дальше дальности травы (с запасом generationMargin на движение) травинка никогда не будет видна.
+                            /// Отбор по LOD-кривой здесь не делается: при движении наблюдателя вблизи становилось бы редко,
+                            /// плотность по дистанции применяет рендерер при отрисовке.
+                            if (checkInstanceDistance && (position - localObserver).LengthSq() >= instanceMaxDistanceSq) {
+                                continue;
+                            }
+
+                            if (applyDistanceLod) {
+                                const float_t distance = std::max(0.f, (position - localObserver).Length() - settings.generationMargin);
+                                if (rank >= settings.lod.GetKeepFraction(distance)) {
+                                    continue;
+                                }
+                            }
+
+                            /// вес материала в точке травинки
+                            float_t materialFactor = 1.f;
+                            if (hasMaterials) {
+                                const float_t weight = weightA * w + weightB * u + weightC * v;
+                                if (weight < weightCutoff || weight <= 0.f) {
+                                    continue;
+                                }
+                                materialFactor = settings.materialWeightDensity ? weight : 1.f;
+                            }
+
+                            SR_MATH_NS::FVector3 normal = faceNormal;
+                            if (hasNormals) {
+                                normal = normals[ia] * w + normals[ib] * u + normals[ic] * v;
+                                const float_t lenSq = normal.Dot(normal);
+
+                                if (lenSq > 1e-6f) {
+                                    const float_t invLen = 1.f / SR_SQRT(lenSq);
+                                    const auto normalized = normal * invLen;
+                                    normal = normalized.Dot(faceNormal) > 0.5f ? normalized : faceNormal;
+                                }
+                                else {
+                                    normal = faceNormal;
+                                }
+                            }
+
+                            /// отбор по маске плотности - на склонах и проплешинах травинки исчезают плавно, а не порогом.
+                            /// Для наклона берётся худшая из нормалей, чтобы трава не лезла на стены через сглаживание.
+                            const float_t noise = noiseA * w + noiseB * u + noiseC * v;
+                            if (threshold >= materialFactor * noise * GrassSmoothStep(settings.slopeMin, settings.slopeMax, std::min(normal.Dot(up), faceUp + 0.1f))) {
+                                continue;
+                            }
+
+                            const auto cellX = std::min(cellsX - 1, static_cast<uint32_t>(std::max(0.f, (position[axisU] - boundsMin[axisU]) / cellSize)));
+                            const auto cellZ = std::min(cellsZ - 1, static_cast<uint32_t>(std::max(0.f, (position[axisV] - boundsMin[axisV]) / cellSize)));
+
+                            TerrainGrassThreadLocal::RawInstance& instance = raw.emplace_back();
+                            instance.instance.position = position;
+                            instance.instance.normal = normal;
+                            instance.instance.rank = rank;
+                            instance.instance.random = GrassToFloat(GrassHash(h3 ^ 0x2C1B3C6DU));
+                            instance.cell = cellZ * cellsX + cellX;
+                        }
+                    }
                 }
             }
         }
@@ -1167,6 +1294,7 @@ namespace SR_CORE_NS {
                 return (left.instance.position - observer).LengthSq() < (right.instance.position - observer).LengthSq();
             });
             raw.resize(settings.maxInstancesPerChunk);
+            result.isTruncated = true;
         }
 
         /// ---- сортировка: ячейка -> корзина rank. Так любой LOD ячейки становится одним непрерывным диапазоном.

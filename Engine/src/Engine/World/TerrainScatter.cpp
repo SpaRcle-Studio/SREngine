@@ -86,6 +86,29 @@ namespace SR_CORE_NS {
         uint32_t hash = 0;
     };
 
+    struct TerrainScatterLayerPass {
+        uint32_t layerIndex = 0;
+        float_t spacing = 1.f;
+        float_t invSpacing = 1.f;
+        uint32_t seed = 0;
+        SR_HTYPES_NS::FlatHashSet<uint64_t> resolvedCells;
+        SR_UTILS_NS::Vector<TerrainScatterCandidate> candidates;
+
+        /// Хеши последнего столбца ячеек: соседние треугольники обычно лежат в одном столбце
+        bool hasColumn = false;
+        int32_t columnU = 0;
+        int32_t columnW = 0;
+        uint32_t columnHash = 0;
+        SR_MATH_NS::FVector3 columnFraction;
+    };
+
+    /// Буферы переиспользуются между задачами: у каждого TerrainScatter свой поток генерации
+    struct TerrainScatterThreadLocal {
+        SR_UTILS_NS::Vector<TerrainScatterLayerPass> passes;
+    };
+
+    static SR_THREAD_LOCAL TerrainScatterThreadLocal gTerrainScatter;
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     TerrainScatterPrototype::TerrainScatterPrototype() { }
@@ -399,8 +422,6 @@ namespace SR_CORE_NS {
         TerrainScatterClearanceGrid clearanceGrid;
         clearanceGrid.cellSize = std::max(1.f, settings.maxClearance * 2.f);
 
-        SR_HTYPES_NS::FlatHashSet<uint64_t> resolvedCells;
-        SR_UTILS_NS::Vector<TerrainScatterCandidate> candidates;
         uint32_t totalInstances = 0;
 
         /// Хеш кандидата не зависит от индекса ячейки вдоль "вверх": у ячеек столбца одна точка по горизонтали.
@@ -414,53 +435,84 @@ namespace SR_CORE_NS {
             verticalAxis = 2;
         }
 
+        const int32_t vertical = static_cast<int32_t>(verticalAxis);
+        const int32_t axisU = vertical == 0 ? 1 : 0;
+        const int32_t axisW = vertical == 2 ? 1 : 2;
+
+        /// Кандидаты всех слоёв собираются за один проход по треугольникам - подготовка треугольника общая.
+        /// Внутри слоя порядок треугольников прежний, поэтому ячейки (resolvedCells) достаются тем же треугольникам
+        auto&& passes = gTerrainScatter.passes;
+        if (passes.size() < settings.layers.size()) {
+            passes.resize(settings.layers.size());
+        }
+
+        uint32_t passesCount = 0;
         for (uint32_t layerIndex = 0; layerIndex < settings.layers.size(); ++layerIndex) {
             auto&& layer = settings.layers[layerIndex];
             if (!layer.enabled || task.lod > layer.maxTerrainLod || layer.prototypes.empty() || layer.totalWeight <= 0.f || layer.density <= 0.f) {
                 continue;
             }
 
-            const float_t spacing = layer.spacing;
-            const float_t invSpacing = 1.f / spacing;
-            const uint32_t seed = TerrainScatterNoise::Hash(layer.seed * 0x632BE5ABU + layerIndex);
+            TerrainScatterLayerPass& pass = passes[passesCount++];
+            pass.layerIndex = layerIndex;
+            pass.spacing = layer.spacing;
+            pass.invSpacing = 1.f / layer.spacing;
+            pass.seed = TerrainScatterNoise::Hash(layer.seed * 0x632BE5ABU + layerIndex);
+            pass.hasColumn = false;
+            pass.resolvedCells.clear();
+            pass.candidates.clear();
+        }
 
-            /// Индекс группы прототипа в result.groups, создаётся по первому объекту
-            SR_UTILS_NS::Vector<int32_t> groupIndices(layer.prototypes.size(), -1);
+        if (passesCount == 0) {
+            result.bounds = SR_MATH_NS::AABB(mesh.origin, mesh.origin);
+            return result;
+        }
 
-            resolvedCells.clear();
-            candidates.clear();
+        for (uint64_t i = 0; i < indicesCount; i += 3) {
+            const uint32_t i0 = mesh.indices[i];
+            const uint32_t i1 = mesh.indices[i + 1];
+            const uint32_t i2 = mesh.indices[i + 2];
+            if (i0 >= mesh.positions.size() || i1 >= mesh.positions.size() || i2 >= mesh.positions.size()) SR_UNLIKELY_ATTRIBUTE {
+                continue;
+            }
 
-            for (uint64_t i = 0; i < indicesCount; i += 3) {
-                const uint32_t i0 = mesh.indices[i];
-                const uint32_t i1 = mesh.indices[i + 1];
-                const uint32_t i2 = mesh.indices[i + 2];
-                if (i0 >= mesh.positions.size() || i1 >= mesh.positions.size() || i2 >= mesh.positions.size()) SR_UNLIKELY_ATTRIBUTE {
-                    continue;
+            const SR_MATH_NS::FVector3 p0 = mesh.origin + mesh.positions[i0];
+            const SR_MATH_NS::FVector3 p1 = mesh.origin + mesh.positions[i1];
+            const SR_MATH_NS::FVector3 p2 = mesh.origin + mesh.positions[i2];
+
+            const SR_MATH_NS::FVector3 e1 = p1 - p0;
+            const SR_MATH_NS::FVector3 e2 = p2 - p0;
+
+            if (mesh.maxEdgeLength > 0.f) {
+                const float_t maxEdgeSq = mesh.maxEdgeLength * mesh.maxEdgeLength;
+                if (e1.Dot(e1) > maxEdgeSq || e2.Dot(e2) > maxEdgeSq || (p2 - p1).Dot(p2 - p1) > maxEdgeSq) {
+                    continue; /// мусорная вершина на стыке чанков
                 }
+            }
 
-                const SR_MATH_NS::FVector3 p0 = mesh.origin + mesh.positions[i0];
-                const SR_MATH_NS::FVector3 p1 = mesh.origin + mesh.positions[i1];
-                const SR_MATH_NS::FVector3 p2 = mesh.origin + mesh.positions[i2];
+            const SR_MATH_NS::FVector3 cross = e1.Cross(e2);
+            const float_t crossLength = cross.Length();
+            if (crossLength < 1e-8f) {
+                continue;
+            }
+            const SR_MATH_NS::FVector3 planeNormal = cross / crossLength;
 
-                const SR_MATH_NS::FVector3 e1 = p1 - p0;
-                const SR_MATH_NS::FVector3 e2 = p2 - p0;
+            const float_t d00 = e1.Dot(e1);
+            const float_t d01 = e1.Dot(e2);
+            const float_t d11 = e2.Dot(e2);
+            const float_t baryDenominator = d00 * d11 - d01 * d01;
+            if (std::abs(baryDenominator) < 1e-12f) {
+                continue;
+            }
 
-                if (mesh.maxEdgeLength > 0.f) {
-                    const float_t maxEdgeSq = mesh.maxEdgeLength * mesh.maxEdgeLength;
-                    if (e1.Dot(e1) > maxEdgeSq || e2.Dot(e2) > maxEdgeSq || (p2 - p1).Dot(p2 - p1) > maxEdgeSq) {
-                        continue; /// мусорная вершина на стыке чанков
-                    }
-                }
+            const SR_MATH_NS::FVector3 triMin(std::min({ p0.x, p1.x, p2.x }), std::min({ p0.y, p1.y, p2.y }), std::min({ p0.z, p1.z, p2.z }));
+            const SR_MATH_NS::FVector3 triMax(std::max({ p0.x, p1.x, p2.x }), std::max({ p0.y, p1.y, p2.y }), std::max({ p0.z, p1.z, p2.z }));
 
-                const SR_MATH_NS::FVector3 cross = e1.Cross(e2);
-                const float_t crossLength = cross.Length();
-                if (crossLength < 1e-8f) {
-                    continue;
-                }
-                const SR_MATH_NS::FVector3 planeNormal = cross / crossLength;
-
-                const SR_MATH_NS::FVector3 triMin(std::min({ p0.x, p1.x, p2.x }), std::min({ p0.y, p1.y, p2.y }), std::min({ p0.z, p1.z, p2.z }));
-                const SR_MATH_NS::FVector3 triMax(std::max({ p0.x, p1.x, p2.x }), std::max({ p0.y, p1.y, p2.y }), std::max({ p0.z, p1.z, p2.z }));
+            for (uint32_t passIndex = 0; passIndex < passesCount; ++passIndex) {
+                TerrainScatterLayerPass& pass = passes[passIndex];
+                auto&& layer = settings.layers[pass.layerIndex];
+                const float_t spacing = pass.spacing;
+                const float_t invSpacing = pass.invSpacing;
 
                 const int32_t minX = static_cast<int32_t>(std::floor(triMin.x * invSpacing));
                 const int32_t minY = static_cast<int32_t>(std::floor(triMin.y * invSpacing));
@@ -474,19 +526,8 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                const float_t d00 = e1.Dot(e1);
-                const float_t d01 = e1.Dot(e2);
-                const float_t d11 = e2.Dot(e2);
-                const float_t baryDenominator = d00 * d11 - d01 * d01;
-                if (std::abs(baryDenominator) < 1e-12f) {
-                    continue;
-                }
-
                 const std::array<int32_t, 3> minCell = { minX, minY, minZ };
                 const std::array<int32_t, 3> maxCell = { maxX, maxY, maxZ };
-                const int32_t vertical = static_cast<int32_t>(verticalAxis);
-                const int32_t axisU = vertical == 0 ? 1 : 0;
-                const int32_t axisW = vertical == 2 ? 1 : 2;
 
                 /// Обход по столбцам ячеек вдоль verticalAxis: у кандидатов столбца общие хеши и горизонтальная точка,
                 /// а точка посадки попадает в свою ячейку лишь у одной-двух ячеек столбца
@@ -497,16 +538,24 @@ namespace SR_CORE_NS {
                         cell[axisW] = cw;
 
                         /// Кандидат ячейки - случайная точка внутри неё, проецируется на треугольник вдоль "вверх"
-                        const uint32_t h0 = TerrainScatterNoise::Hash(cell[0], cell[1], cell[2], seed);
-                        const uint32_t h1 = TerrainScatterNoise::Hash(h0 ^ 0x68E31DA4U);
-                        const uint32_t h2 = TerrainScatterNoise::Hash(h1 ^ 0xB5297A4DU);
-                        const uint32_t h3 = TerrainScatterNoise::Hash(h2 ^ 0x1B873593U);
+                        if (!pass.hasColumn || pass.columnU != cu || pass.columnW != cw) {
+                            const uint32_t h0 = TerrainScatterNoise::Hash(cell[0], cell[1], cell[2], pass.seed);
+                            const uint32_t h1 = TerrainScatterNoise::Hash(h0 ^ 0x68E31DA4U);
+                            const uint32_t h2 = TerrainScatterNoise::Hash(h1 ^ 0xB5297A4DU);
 
-                        const SR_MATH_NS::FVector3 fraction(
-                            TerrainScatterNoise::ToFloat(h0),
-                            TerrainScatterNoise::ToFloat(h1),
-                            TerrainScatterNoise::ToFloat(h2)
-                        );
+                            pass.columnHash = TerrainScatterNoise::Hash(h2 ^ 0x1B873593U);
+                            pass.columnFraction = SR_MATH_NS::FVector3(
+                                TerrainScatterNoise::ToFloat(h0),
+                                TerrainScatterNoise::ToFloat(h1),
+                                TerrainScatterNoise::ToFloat(h2)
+                            );
+                            pass.columnU = cu;
+                            pass.columnW = cw;
+                            pass.hasColumn = true;
+                        }
+
+                        const uint32_t h3 = pass.columnHash;
+                        const SR_MATH_NS::FVector3 fraction = pass.columnFraction;
 
                         const auto candidateAt = [&](int32_t cv) {
                             SR_MATH_NS::FVector3 candidate;
@@ -594,7 +643,7 @@ namespace SR_CORE_NS {
                             /// Поиск после дешёвых проверок: ячейку пересекают десятки мелких треугольников,
                             /// но точка посадки попадает лишь в один
                             const uint64_t cellKey = TerrainScatterCellKey(cell[0], cell[1], cell[2]);
-                            if (!resolvedCells.emplace(cellKey).second) {
+                            if (!pass.resolvedCells.emplace(cellKey).second) {
                                 continue;
                             }
 
@@ -630,7 +679,7 @@ namespace SR_CORE_NS {
                                 continue;
                             }
 
-                            candidates.emplace_back(TerrainScatterCandidate {
+                            pass.candidates.emplace_back(TerrainScatterCandidate {
                                 .hit = hit,
                                 .up = point.up,
                                 .normal = point.normal,
@@ -640,6 +689,16 @@ namespace SR_CORE_NS {
                     }
                 }
             }
+        }
+
+        for (uint32_t passIndex = 0; passIndex < passesCount; ++passIndex) {
+            TerrainScatterLayerPass& pass = passes[passIndex];
+            auto&& layer = settings.layers[pass.layerIndex];
+            const uint32_t layerIndex = pass.layerIndex;
+            auto&& candidates = pass.candidates;
+
+            /// Индекс группы прототипа в result.groups, создаётся по первому объекту
+            SR_UTILS_NS::Vector<int32_t> groupIndices(layer.prototypes.size(), -1);
 
             /// Зазор и лимит жадные: побеждает обработанный раньше. Порядок треугольников у чанков разного LOD разный,
             /// поэтому кандидаты идут по хешу - из двух близких объектов на всех LOD остаётся один и тот же

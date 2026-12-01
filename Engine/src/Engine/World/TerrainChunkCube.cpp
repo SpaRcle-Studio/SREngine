@@ -65,16 +65,26 @@ namespace SR_CORE_NS {
         /// чанков в очереди сотни, и фиксированное число за кадр либо грузит медленно, либо проседает FPS.
         /// Асинхронная дополнительно ограничена числом задач в полёте (loaderFn вернёт false)
         const auto startTime = std::chrono::steady_clock::now();
-        for (uint32_t i = 0; i < m_chunksPerFrame && !m_chunksToLoad.empty(); ++i) {
-            if (i > 0 && m_generationBudgetMs > 0.f) {
+        SelectNearestChunks();
+
+        uint32_t loaded = 0;
+        for (auto&& nearest : m_nearestChunks) {
+            TerrainChunkCube* pChunk = nearest.second;
+            /// При синхронной генерации loaderFn предыдущего чанка мог поменять статус этого
+            if (pChunk->GetStatus() != ITerrainChunk::Status::Created) {
+                continue;
+            }
+            if (loaded > 0 && m_generationBudgetMs > 0.f) {
                 const float_t elapsedMs = std::chrono::duration<float_t, std::milli>(std::chrono::steady_clock::now() - startTime).count();
                 if (elapsedMs >= m_generationBudgetMs) {
                     break;
                 }
             }
-            if (!LoadNearestChunk(loaderFn)) {
+            /// false - нет свободных задач. Загруженный чанк остаётся в очереди до следующего SelectNearestChunks
+            if (!loaderFn(*pChunk)) {
                 break;
             }
+            ++loaded;
         }
 
         /// Отсчёт идёт только пока замена готова и начинается заново, если готовность пропала.
@@ -94,13 +104,14 @@ namespace SR_CORE_NS {
         ReleaseReplacedChunks();
     }
 
-    bool TerrainChunkCubeGenerator::LoadNearestChunk(const SR_HTYPES_NS::Function<bool(ITerrainChunk&)>& loaderFn) {
-        /// Сначала ближайшие к наблюдателю, при равном расстоянии - более детальные.
-        /// Освобождённые чанки (статус не Created) из очереди не удаляются сразу (ReleaseChunk), а выбрасываются здесь
-        uint32_t index = 0;
-        float_t bestScore = SR_FLOAT_MAX;
+    void TerrainChunkCubeGenerator::SelectNearestChunks() {
+        /// Сначала ближайшие к наблюдателю, при равном расстоянии - более детальные. Один проход по очереди за кадр,
+        /// а не на каждый загружаемый чанк: в очереди тысячи записей.
+        /// Записи со статусом не Created (освобождённые в ReleaseChunk и уже загруженные) выбрасываются здесь
+        m_nearestChunks.clear();
+
         for (uint32_t i = 0; i < m_chunksToLoad.size();) {
-            auto&& pChunk = m_chunksToLoad[i];
+            TerrainChunkCube* pChunk = m_chunksToLoad[i].Get();
             if (pChunk->GetStatus() != ITerrainChunk::Status::Created) {
                 pChunk->SetInLoadQueue(false);
                 m_chunksToLoad[i] = m_chunksToLoad.back();
@@ -108,35 +119,27 @@ namespace SR_CORE_NS {
                 continue;
             }
 
-            const float_t score = pChunk->GetNode().DistanceTo(m_observerNodePosition) + static_cast<float_t>(pChunk->GetLod()) * 0.01f;
-            if (score < bestScore) {
-                bestScore = score;
-                index = i;
-            }
-
             ++i;
-        }
 
-        if (m_chunksToLoad.empty()) {
-            return false;
-        }
-
-        TerrainChunkCube::Ptr pChunk = m_chunksToLoad[index];
-        if (!loaderFn(*pChunk)) {
-            return false;
-        }
-
-        /// Ищем заново: при синхронной генерации loaderFn уже мог поменять очередь (OnChunkLoaded)
-        for (uint32_t i = 0; i < m_chunksToLoad.size(); ++i) {
-            if (m_chunksToLoad[i] == pChunk) {
-                pChunk->SetInLoadQueue(false);
-                m_chunksToLoad[i] = m_chunksToLoad.back();
-                m_chunksToLoad.pop_back();
-                break;
+            const float_t score = pChunk->GetNode().DistanceTo(m_observerNodePosition) + static_cast<float_t>(pChunk->GetLod()) * 0.01f;
+            const bool isFull = m_nearestChunks.size() >= m_chunksPerFrame;
+            if (isFull && (m_nearestChunks.empty() || score >= m_nearestChunks.back().first)) {
+                continue;
             }
-        }
 
-        return true;
+            if (isFull) {
+                m_nearestChunks.pop_back();
+            }
+
+            /// Вставка с сохранением порядка: chunksPerFrame мал, сдвиг дешевле сортировки всей очереди
+            uint64_t position = m_nearestChunks.size();
+            m_nearestChunks.emplace_back(score, pChunk);
+            while (position > 0 && m_nearestChunks[position - 1].first > score) {
+                m_nearestChunks[position] = m_nearestChunks[position - 1];
+                --position;
+            }
+            m_nearestChunks[position] = SR_UTILS_NS::Pair<float_t, TerrainChunkCube*>(score, pChunk);
+        }
     }
 
     void TerrainChunkCubeGenerator::OnChunkLoaded(ITerrainChunk& chunk) {
@@ -156,8 +159,9 @@ namespace SR_CORE_NS {
                 pObject->SetEnabled(false);
                 pChunk->SetHidden(true);
             }
-            const bool isGrassCovered = isCovered && m_grassReplacedSet.Intersects(pChunk->GetNode(), GetMaxLevel());
-            SetSurfaceSuppressed(*pChunk, isGrassCovered, isCovered);
+            /// Только что загруженному чанку в области заменяемых показывать пока нечего. Запрет снимет
+            /// UpdateSurfaceSuppression, когда его трава и объекты будут готовы
+            SetSurfaceSuppressed(*pChunk, isCovered, isCovered);
         }
 
         m_physicsDirty = true;
@@ -186,49 +190,131 @@ namespace SR_CORE_NS {
         return pGrass && chunk.GetLod() <= pGrass->GetMaxTerrainLod();
     }
 
-    void TerrainChunkCubeGenerator::UpdateSurfaceSuppression() {
+    bool TerrainChunkCubeGenerator::IsSurfaceVisible(const TerrainChunkCube& chunk) const {
+        /// SetEnabled применяется не сразу: показанный скрытый чанк, забравший место в этом же кадре, рисовался бы
+        /// со следующего, и трава моргала бы на кадр
+        return chunk.GetObject() && !chunk.IsHidden() && chunk.GetData() && chunk.GetData()->IsRenderReady();
+    }
+
+    bool TerrainChunkCubeGenerator::CanShowGrass(const TerrainChunkCube& chunk) const {
+        return HasGrassAt(chunk) && IsSurfaceVisible(chunk) && chunk.IsGrassReady();
+    }
+
+    bool TerrainChunkCubeGenerator::CanShowScatter(const TerrainChunkCube& chunk) const {
+        /// На LOD без слоёв объектов нет - такой чанк не должен прятать объекты вложенных
+        auto&& pScatter = m_terrain ? m_terrain->GetScatter() : nullptr;
+        return pScatter && pScatter->IsLodUsed(static_cast<uint8_t>(chunk.GetLod())) && IsSurfaceVisible(chunk) && chunk.IsScatterReady();
+    }
+
+    const SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId>& TerrainChunkCubeGenerator::GetReplacedAreaNodes() {
         auto&& replacedSet = GetReplacedSet();
 
-        if (m_surfaceSuppressionVersion == m_replacedSetVersion) {
+        if (m_isReplacedAreaDirty || m_replacedAreaVersion != m_replacedSetVersion) {
+            const uint8_t maxLevel = GetMaxLevel();
+            m_replacedAreaNodes.clear();
+            for (auto&& [node, pChunk] : m_chunks) {
+                if (replacedSet.Intersects(node, maxLevel)) {
+                    m_replacedAreaNodes.emplace_back(node);
+                }
+            }
+            m_replacedAreaVersion = m_replacedSetVersion;
+            m_isReplacedAreaDirty = false;
+            ++m_replacedAreaRevision;
+        }
+
+        return m_replacedAreaNodes;
+    }
+
+    void TerrainChunkCubeGenerator::UpdateSurfaceSuppression() {
+        auto&& replacedSet = GetReplacedSet();
+        auto&& areaNodes = GetReplacedAreaNodes();
+
+        /// Готовность и видимость чанков меняются без изменения множеств. У чанка они не пропадают (трава и объекты
+        /// уже применены, скрытый показывается один раз), поэтому при тех же множествах изменение видно по счётчикам
+        uint32_t grassShowable = 0;
+        uint32_t scatterShowable = 0;
+        const auto countShowable = [&](const TerrainChunkCube& chunk) {
+            grassShowable += CanShowGrass(chunk) ? 1 : 0;
+            scatterShowable += CanShowScatter(chunk) ? 1 : 0;
+        };
+        for (auto&& pReplaced : m_replacedChunks) {
+            countShowable(*pReplaced);
+        }
+        for (auto&& node : areaNodes) {
+            if (auto&& pIt = m_chunks.find(node); pIt != m_chunks.end()) {
+                countShowable(*pIt->second);
+            }
+        }
+
+        const bool isAreaChanged = m_surfaceSuppressionVersion != m_replacedSetVersion || m_surfaceAreaRevision != m_replacedAreaRevision;
+        if (!isAreaChanged && m_surfaceGrassShowable == grassShowable && m_surfaceScatterShowable == scatterShowable) {
             return;
         }
 
         SR_TRACY_ZONE;
 
         m_surfaceSuppressionVersion = m_replacedSetVersion;
+        m_surfaceAreaRevision = m_replacedAreaRevision;
+        m_surfaceGrassShowable = grassShowable;
+        m_surfaceScatterShowable = scatterShowable;
 
-        /// Трава и объекты замены готовы раньше, чем освобождается заменяемый чанк (он ждёт готовности всей области) -
-        /// до этого видны оба LOD. Освобождение сразу убирает траву и объекты заменяемого, а запрет снимается в этом же кадре
-        /// Трава прячется только под заменяемыми с травой: у дальнего LOD её нет, и замена без своей травы оставляла бы
-        /// место голым, пока трава не готова во всей области (у крупного узла - секунды)
         const uint8_t maxLevel = GetMaxLevel();
-        for (auto&& [node, pChunk] : m_chunks) {
-            SetSurfaceSuppressed(*pChunk, m_grassReplacedSet.Intersects(node, maxLevel), replacedSet.Intersects(node, maxLevel));
-        }
 
-        /// Цепочка замен: чанк ушёл в заменяемые, пока его собственный заменяемый ещё не освобождён (при движении часто -
-        /// у соседей меняются границы LOD). Показывает только самый старый: иначе траву показывал бы средний, и после его
-        /// освобождения место оставалось бы пустым, пока новый ждёт старейшего
-        m_replacedByOrder.clear();
-        for (auto&& pReplaced : m_replacedChunks) {
-            if (pReplaced->GetObject()) {
-                m_replacedByOrder.emplace_back(pReplaced.Get());
+        /// Чанки вне области заменяемых показывают всё. Их состав меняется только вместе с областью
+        if (isAreaChanged) {
+            for (auto&& [node, pChunk] : m_chunks) {
+                if (!replacedSet.Intersects(node, maxLevel)) {
+                    SetSurfaceSuppressed(*pChunk, false, false);
+                }
             }
         }
-        std::sort(m_replacedByOrder.begin(), m_replacedByOrder.end(), [](const TerrainChunkCube* pLeft, const TerrainChunkCube* pRight) {
-            return pLeft->GetReplaceOrder() < pRight->GetReplaceOrder();
+
+        /// В области заменяемых одно место могут покрывать несколько вложенных чанков: заменяемые (в том числе цепочкой -
+        /// чанк ушёл в заменяемые, пока не освобождён его собственный) и лист. Траву и объекты показывает самый крупный
+        /// из тех, кому есть что показать, при равном узле - заменяемый, затем более старый; вложенные в него прячутся.
+        /// Так показывающие чанки не пересекаются (нет двойной травы, пока заменяемый ждёт всей области), а место голое,
+        /// только если не готов ни один покрывающий его чанк. Правило "показывает самый старый заменяемый" оставляло
+        /// голым остаток крупного заменяемого, если старым был вложенный в него, а запрет от неготового заменяемого -
+        /// место ожившего листа (разворот при полёте)
+        m_surfaceCandidates.clear();
+        for (auto&& pReplaced : m_replacedChunks) {
+            if (pReplaced->GetObject()) {
+                m_surfaceCandidates.emplace_back(pReplaced.Get(), true);
+            }
+        }
+        for (auto&& node : areaNodes) {
+            if (auto&& pIt = m_chunks.find(node); pIt != m_chunks.end() && pIt->second->GetObject()) {
+                m_surfaceCandidates.emplace_back(pIt->second.Get(), false);
+            }
+        }
+
+        std::sort(m_surfaceCandidates.begin(), m_surfaceCandidates.end(), [](const SR_UTILS_NS::Pair<TerrainChunkCube*, bool>& left, const SR_UTILS_NS::Pair<TerrainChunkCube*, bool>& right) {
+            if (left.first->GetNode().level != right.first->GetNode().level) {
+                return left.first->GetNode().level > right.first->GetNode().level;
+            }
+            if (left.second != right.second) {
+                return left.second;
+            }
+            return left.second && left.first->GetReplaceOrder() < right.first->GetReplaceOrder();
         });
 
-        m_olderReplacedSet.Clear();
-        m_olderGrassReplacedSet.Clear();
-        for (auto&& pReplaced : m_replacedByOrder) {
-            SetSurfaceSuppressed(*pReplaced,
-                m_olderGrassReplacedSet.Intersects(pReplaced->GetNode(), maxLevel),
-                m_olderReplacedSet.Intersects(pReplaced->GetNode(), maxLevel)
-            );
-            m_olderReplacedSet.Add(pReplaced->GetNode(), maxLevel);
-            if (HasGrassAt(*pReplaced)) {
-                m_olderGrassReplacedSet.Add(pReplaced->GetNode(), maxLevel);
+        m_shownScatterSet.Clear();
+        m_shownGrassSet.Clear();
+        /// Кандидат, которому пока нечего показать (или объект ещё не в рендере), тоже прячет своё: став видимым между
+        /// пересчётами, крупный чанк рисовал бы траву поверх показывающих вложенных. Готовность вызовет пересчёт
+        for (auto&& candidate : m_surfaceCandidates) {
+            TerrainChunkCube& chunk = *candidate.first;
+            const SR_MATH_NS::OctreeNodeId& node = chunk.GetNode();
+            const bool canShowGrass = CanShowGrass(chunk);
+            const bool canShowScatter = CanShowScatter(chunk);
+            const bool isGrassCovered = m_shownGrassSet.ContainsSelfOrAncestor(node, maxLevel);
+            const bool isScatterCovered = m_shownScatterSet.ContainsSelfOrAncestor(node, maxLevel);
+            SetSurfaceSuppressed(chunk, isGrassCovered || !canShowGrass, isScatterCovered || !canShowScatter);
+            if (canShowGrass && !isGrassCovered) {
+                m_shownGrassSet.Add(node, maxLevel);
+            }
+            if (canShowScatter && !isScatterCovered) {
+                m_shownScatterSet.Add(node, maxLevel);
             }
         }
     }
@@ -382,6 +468,7 @@ namespace SR_CORE_NS {
 
         m_chunks = std::move(chunks);
         m_activeChunksCount = static_cast<uint32_t>(m_chunks.size());
+        m_isReplacedAreaDirty = true;
 
         {
             SR_TRACY_ZONE_N("Update LOD borders");
@@ -519,12 +606,14 @@ namespace SR_CORE_NS {
 
         const uint8_t maxLevel = GetMaxLevel();
         const bool isPhysicsSimulating = IsPhysicsSimulating();
-        auto&& replacedSet = GetReplacedSet();
 
-        for (auto&& [node, pChunk] : m_chunks) {
-            if (!replacedSet.Intersects(node, maxLevel)) {
+        for (auto&& node : GetReplacedAreaNodes()) {
+            /// Узлы те же, что в m_chunks, но чанк под узлом мог смениться (RegenerateChunk)
+            auto&& pIt = m_chunks.find(node);
+            if (pIt == m_chunks.end()) {
                 continue;
             }
+            auto&& pChunk = pIt->second;
 
             const bool isLoaded = pChunk->GetStatus() == ITerrainChunk::Status::Loaded;
             if (!isLoaded) {
@@ -749,7 +838,7 @@ namespace SR_CORE_NS {
         SR_TRACY_ZONE;
 
         /// Из очереди загрузки не удаляем: поиск на каждый чанк - O(чанки x очередь) при перестройке дерева.
-        /// Запись выбросит LoadNearestChunk, а если чанк снова возьмут из пула - она станет валидной
+        /// Запись выбросит SelectNearestChunks, а если чанк снова возьмут из пула - она станет валидной
 
         /// Чанк уйдёт в пул и может достаться другому узлу - результат его генерации применять нельзя
         if (pChunk->GetStatus() == ITerrainChunk::Status::Generating && m_terrain) {

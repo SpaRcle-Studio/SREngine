@@ -114,6 +114,8 @@ namespace SR_CORE_NS {
             bool isPending = false;
             /// Результат хотя бы одной генерации уже применён к рендереру
             bool isApplied = false;
+            /// Последний результат обрезан maxInstancesPerChunk по дистанции - он зависит от точки генерации целиком
+            bool isTruncated = false;
         };
 
         struct Result {
@@ -121,6 +123,7 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Ref<TerrainGrassRenderer> pRenderer;
             SR_UTILS_NS::Vector<TerrainGrassInstance> instances;
             SR_UTILS_NS::Vector<TerrainGrassCell> cells;
+            bool isTruncated = false;
         };
 
         struct Settings {
@@ -157,6 +160,12 @@ namespace SR_CORE_NS {
         void UpdateBenders(float_t dt, const SR_MATH_NS::FVector3& terrainOrigin);
         void QueueGeneration(const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver);
         SR_NODISCARD static float_t DistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax);
+        SR_NODISCARD static float_t FarthestDistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax);
+        /// Верхняя оценка max по точкам p области (|p - from| - |p - to|): насколько наблюдатель, перейдя из from в to,
+        /// мог приблизиться к какой-либо точке области
+        SR_NODISCARD static float_t MaxApproachToBounds(const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax);
+        /// Перегенерация изменит видимую траву чанка. Для неизменного результата переносит точку генерации в observer
+        SR_NODISCARD static bool IsRegenerationNeeded(Source& source, const SR_MATH_NS::FVector3& observer, float_t threshold, float_t instanceMaxDistance);
         void UpdateRegeneration(const SR_MATH_NS::FVector3& observer);
 
         SR_NODISCARD SR_HTYPES_NS::Ref<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
@@ -190,7 +199,7 @@ namespace SR_CORE_NS {
         uint32_t m_maxInstancesPerChunk = 2000000;
         /// @property @group(Placement) @tooltip(Запас дистанции в метрах: травинки генерируются с плотностью LOD на (дистанция - запас). Больше - реже перегенерация, больше памяти)
         float_t m_generationMargin = 24.f;
-        /// @property @group(Placement) @tooltip(Перегенерировать траву чанка, когда наблюдатель сместился от точки генерации дальше этого (метры). Должно быть меньше generationMargin)
+        /// @property @group(Placement) @tooltip(Перегенерировать траву чанка, когда наблюдатель относительно точки генерации мог приблизиться к какой-либо части чанка на это расстояние (метры). Должно быть меньше generationMargin)
         float_t m_regenerateDistance = 16.f;
         /// @property @group(Placement)
         int64_t m_seed = 1337;

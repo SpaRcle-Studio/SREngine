@@ -77,8 +77,8 @@ namespace SR_CORE_NS {
         void SetupChunkObject(ITerrainChunk& chunk, SR_UTILS_NS::SceneObject& object) override;
 
     private:
-        /// false - генерацию начать нельзя (нет свободных задач)
-        bool LoadNearestChunk(const SR_HTYPES_NS::Function<bool(ITerrainChunk&)>& loaderFn);
+        /// До chunksPerFrame ближайших чанков очереди в m_nearestChunks, по возрастанию расстояния
+        void SelectNearestChunks();
         void RebuildTree();
         void UpdatePhysics();
         /// Множества неготовых/незагруженных должны быть актуальны (UpdateChunkSets в этом кадре)
@@ -100,8 +100,14 @@ namespace SR_CORE_NS {
         void ReleaseChunk(const TerrainChunkCube::Ptr& pChunk);
         SR_NODISCARD TerrainChunkCube::Ptr CreateChunk(const SR_MATH_NS::OctreeNodeId& node);
         void QueueChunkLoad(const TerrainChunkCube::Ptr& pChunk);
-        /// Трава и объекты на поверхности чанка не показываются, пока он пересекает заменяемый. Пересчёт - при изменении множества заменяемых
+        /// В области заменяемых траву и объекты показывает самый крупный готовый из вложенных чанков, остальные их прячут.
+        /// Пересчёт - при изменении области заменяемых или готовности/видимости чанков в ней
         void UpdateSurfaceSuppression();
+        SR_NODISCARD bool IsSurfaceVisible(const TerrainChunkCube& chunk) const;
+        SR_NODISCARD bool CanShowGrass(const TerrainChunkCube& chunk) const;
+        SR_NODISCARD bool CanShowScatter(const TerrainChunkCube& chunk) const;
+        /// Узлы чанков, пересекающих заменяемые. Пересобираются при смене множества заменяемых или дерева
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId>& GetReplacedAreaNodes();
         void SetSurfaceSuppressed(TerrainChunkCube& chunk, bool grassSuppressed, bool scatterSuppressed);
         /// Трава бывает у чанков до TerrainGrass::maxTerrainLod. Замена чанка без травы её не ждёт и не прячет
         SR_NODISCARD bool HasGrassAt(const TerrainChunkCube& chunk) const;
@@ -173,23 +179,34 @@ namespace SR_CORE_NS {
         SR_MATH_NS::OctreeNodeSet m_notReadySet;
         /// Чанки без готовой травы в области заменяемых с травой (HasGrassAt)
         SR_MATH_NS::OctreeNodeSet m_grassNotReadySet;
+        SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_replacedAreaNodes;
+        uint64_t m_replacedAreaVersion = 0;
+        /// Растёт при каждой пересборке m_replacedAreaNodes
+        uint64_t m_replacedAreaRevision = 0;
+        bool m_isReplacedAreaDirty = true;
         /// Заменяемые чанки (все и только с травой). Пересобираются лениво, когда m_replacedChunks изменился
         mutable SR_MATH_NS::OctreeNodeSet m_replacedSet;
         mutable SR_MATH_NS::OctreeNodeSet m_grassReplacedSet;
         mutable bool m_isReplacedSetDirty = true;
         mutable uint64_t m_replacedSetVersion = 0;
         uint64_t m_surfaceSuppressionVersion = 0;
+        uint64_t m_surfaceAreaRevision = 0;
+        uint32_t m_surfaceGrassShowable = 0;
+        uint32_t m_surfaceScatterShowable = 0;
         uint64_t m_replaceOrderCounter = 0;
-        /// Рабочие буферы UpdateSurfaceSuppression
-        SR_UTILS_NS::Vector<TerrainChunkCube*> m_replacedByOrder;
-        SR_MATH_NS::OctreeNodeSet m_olderReplacedSet;
-        SR_MATH_NS::OctreeNodeSet m_olderGrassReplacedSet;
+        /// Рабочий буфер UpdateSurfaceSuppression: чанк и признак заменяемого
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<TerrainChunkCube*, bool>> m_surfaceCandidates;
+        /// Чанки области заменяемых, которые сейчас показывают объекты / траву. Вложенные в них прячут свои
+        SR_MATH_NS::OctreeNodeSet m_shownScatterSet;
+        SR_MATH_NS::OctreeNodeSet m_shownGrassSet;
         /// Заменяемые чанки, чья замена ещё не загружена целиком (RevealHiddenChunks)
         SR_MATH_NS::OctreeNodeSet m_unrevealableSet;
         /// Чанки, которые остаются видимыми, пока не загрузятся заменяющие их узлы (без дыр при смене LOD)
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_replacedChunks;
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_freeChunks;
         SR_UTILS_NS::Vector<TerrainChunkCube::Ptr> m_chunksToLoad;
+        /// Чанки живут, пока их держат записи m_chunksToLoad, а записи удаляются только в SelectNearestChunks
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<float_t, TerrainChunkCube*>> m_nearestChunks;
         SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_newLeaves;
 
     };
