@@ -232,8 +232,22 @@ namespace SR_CORE_GUI_NS {
 
             /// До первого и после последнего ключа кривая постоянна (ParticleCurve::Evaluate)
             SR_MATH_NS::FVector2 previous = ToScreen(0.f, keys.front().value);
-            for (auto&& key : keys) {
-                const SR_MATH_NS::FVector2 point = ToScreen(key.time, key.value);
+            for (uint64_t i = 0; i < keys.size(); ++i) {
+                /// Гладкий участок между ключами рисуется ломаной по значениям кривой
+                if (pCurves[curve]->smooth && i > 0) {
+                    static constexpr uint32_t smoothSegments = 16;
+                    const float_t from = keys[i - 1].time;
+                    const float_t to = keys[i].time;
+
+                    for (uint32_t segment = 1; segment < smoothSegments; ++segment) {
+                        const float_t time = from + (to - from) * static_cast<float_t>(segment) / static_cast<float_t>(smoothSegments);
+                        const SR_MATH_NS::FVector2 point = ToScreen(time, pCurves[curve]->Evaluate(time));
+                        SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, previous, point, lineColor, 2.f);
+                        previous = point;
+                    }
+                }
+
+                const SR_MATH_NS::FVector2 point = ToScreen(keys[i].time, keys[i].value);
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, previous, point, lineColor, 2.f);
                 previous = point;
             }
@@ -281,6 +295,14 @@ namespace SR_CORE_GUI_NS {
             result.isChanged = true;
         }
         SR_IMMEDIATE_GUI_NS::EndDisabled();
+
+        if (SR_IMMEDIATE_GUI_NS::MenuItem("Smooth", nullptr, curve.smooth)) {
+            if (onBeforeChange) {
+                onBeforeChange(false);
+            }
+            curve.smooth = !curve.smooth;
+            result.isChanged = true;
+        }
 
         SR_IMMEDIATE_GUI_NS::Separator();
 

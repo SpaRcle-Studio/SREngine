@@ -4,6 +4,7 @@
 
 #include <Engine/States/PrepareState.h>
 #include <Engine/World/EngineScene.h>
+#include <Engine/World/PhysicsParticleCollider.h>
 #include <Engine/Engine.h>
 
 #include <Physics/3D/Raycast3D.h>
@@ -48,8 +49,14 @@ namespace SR_CORE_NS {
             }
         }
 
+        static PhysicsParticleCollider particleCollider;
+
         if (auto&& pPhysicsScene = pEngine->GetPhysicsScene()) {
             SR_PHYSICS_NS::RayCast3D::Instance().SwitchPhysics(pPhysicsScene->Get3DWorld());
+            SR_GRAPH_NS::ParticleWorldCollider::SetInstance(&particleCollider);
+        }
+        else {
+            SR_GRAPH_NS::ParticleWorldCollider::SetInstance(nullptr);
         }
 
         if (auto&& pCommandManager = pEngine->GetCmdManager()) {

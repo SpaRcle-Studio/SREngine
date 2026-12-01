@@ -19,6 +19,7 @@ namespace SR_PHYSICS_NS {
         virtual ~RayCast() = default;
 
         void SwitchPhysics(SR_PHYSICS_NS::PhysicsWorld* pWorld) { m_world = pWorld; }
+        SR_NODISCARD SR_PHYSICS_NS::PhysicsWorld* GetWorld() const noexcept { return m_world; }
 
     protected:
         SR_PHYSICS_NS::PhysicsWorld* m_world = nullptr;

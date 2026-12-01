@@ -26,6 +26,12 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestChain() const;
         SR_NODISCARD bool TestOrbital() const;
         SR_NODISCARD bool TestRibbon() const;
+        SR_NODISCARD bool TestSmoothCurve() const;
+        SR_NODISCARD bool TestRingBuffer() const;
+        SR_NODISCARD bool TestExternalForces() const;
+        SR_NODISCARD bool TestWorldCollision() const;
+        SR_NODISCARD bool TestSubEmitterInheritance() const;
+        SR_NODISCARD bool TestManualEvents() const;
 
     };
 }

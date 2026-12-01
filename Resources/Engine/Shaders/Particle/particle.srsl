@@ -92,6 +92,21 @@ vec3 particleLighting(vec3 normal, vec3 worldPosition) {
     return ambient + SUN_COLOR * SUN_INTENSITY * diffuseLight;
 }
 
+// Поворот меша: вокруг Z, затем X, затем Y (углы в радианах)
+vec3 particleRotateMesh(vec3 v, vec3 angles) {
+    float cz = cos(angles.z);
+    float sz = sin(angles.z);
+    vec3 r = vec3(v.x * cz - v.y * sz, v.x * sz + v.y * cz, v.z);
+
+    float cx = cos(angles.x);
+    float sx = sin(angles.x);
+    r = vec3(r.x, r.y * cx - r.z * sx, r.y * sx + r.z * cx);
+
+    float cy = cos(angles.y);
+    float sy = sin(angles.y);
+    return vec3(r.x * cy - r.z * sy, r.y, r.x * sy + r.z * cy);
+}
+
 // Interleaved gradient noise: непрозрачная частица исчезает выбрасыванием пикселей, а не прозрачностью
 float particleDither(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -136,15 +151,16 @@ void vertex() {
         }
     }
     else if (PARTICLE_RENDER_MODE == 4) {
-        float c = cos(angle);
-        float s = sin(angle);
-        vec3 local = VERTEX * sizeX;
-        vec3 rotated = vec3(local.x * c - local.z * s, local.y, local.x * s + local.z * c);
+        // Мешу скорость не нужна: CUSTOM1.xy - поворот вокруг X и Z (градусы), CUSTOM1.z - размер по Z
+        vec3 meshScale = vec3(sizeX, sizeY, CUSTOM1.z);
+        vec3 meshAngles = vec3(CUSTOM1.x * 0.0174532925, angle, CUSTOM1.y * 0.0174532925);
+        vec3 rotated = particleRotateMesh(VERTEX * meshScale, meshAngles);
         vec3 worldOffset = (MODEL_MATRIX * vec4(rotated, 0.0)).xyz;
         VERTEX = center + worldOffset;
         uv = UV;
 
-        vec3 rotatedNormal = vec3(NORMAL.x * c - NORMAL.z * s, NORMAL.y, NORMAL.x * s + NORMAL.z * c);
+        // Нормаль при неравномерном масштабе делится на него, а не умножается
+        vec3 rotatedNormal = particleRotateMesh(NORMAL / max(meshScale, vec3(0.0001)), meshAngles);
         vec3 worldNormal = (MODEL_MATRIX * vec4(rotatedNormal, 0.0)).xyz;
         if (dot(worldNormal, worldNormal) > 0.000001) {
             normal = normalize(worldNormal);

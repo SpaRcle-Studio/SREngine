@@ -22,6 +22,12 @@ namespace SR_CORE_NS::Tests {
         if (!TestChain())                { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestOrbital())              { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestRibbon())               { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestSmoothCurve())          { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestRingBuffer())           { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestExternalForces())       { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestWorldCollision())       { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestSubEmitterInheritance()) { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestManualEvents())         { return SR_UTILS_NS::TestExecutionResult::Error; }
 
         return SR_UTILS_NS::TestExecutionResult::Success;
     }
@@ -397,6 +403,293 @@ namespace SR_CORE_NS::Tests {
 
         if (!SR_EQUALS(pPoints[3].tangent.x, 1.f) || !SR_EQUALS(pPoints[0].tangent.y, 1.f)) {
             SR_ERROR("ParticleTest::TestRibbon() : wrong tangents!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestSmoothCurve() const {
+        SR_GRAPH_NS::ParticleCurve curve;
+        curve.smooth = true;
+        curve.keys.emplace_back(0.f, 0.f);
+        curve.keys.emplace_back(0.5f, 1.f);
+        curve.keys.emplace_back(1.f, 0.f);
+
+        if (!SR_EQUALS(curve.Evaluate(0.5f), 1.f) || !SR_EQUALS(curve.Evaluate(0.f), 0.f) || !SR_EQUALS(curve.Evaluate(1.f), 0.f)) {
+            SR_ERROR("ParticleTest::TestSmoothCurve() : smooth curve must pass through its keys!");
+            return false;
+        }
+
+        /// Гладкая кривая выше отрезка у вершины и нигде не выходит за значения ключей
+        if (curve.Evaluate(0.25f) <= 0.5f + 1e-3f) {
+            SR_ERROR("ParticleTest::TestSmoothCurve() : smooth curve is not smooth: {}", curve.Evaluate(0.25f));
+            return false;
+        }
+
+        for (uint32_t i = 0; i <= 100; ++i) {
+            const float_t value = curve.Evaluate(static_cast<float_t>(i) / 100.f);
+            if (value > 1.f + 1e-4f || value < -1e-4f) {
+                SR_ERROR("ParticleTest::TestSmoothCurve() : smooth curve overshoots: {} at {}", value, i);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestRingBuffer() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 13;
+        pEffect->main.maxParticles = 5;
+        pEffect->main.startLifetime = SR_GRAPH_NS::ParticleMinMaxCurve(0.1f);
+        pEffect->main.ringBufferMode = SR_GRAPH_NS::ParticleRingBufferMode::PauseUntilReplaced;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.deltaTime = 0.05f;
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 5);
+
+        for (uint32_t i = 0; i < 20; ++i) {
+            simulation.Simulate(*pEffect, context);
+        }
+
+        if (simulation.GetParticles().count != 5) {
+            SR_ERROR("ParticleTest::TestRingBuffer() : particles must stay alive until replaced, got {}!", simulation.GetParticles().count);
+            return false;
+        }
+
+        simulation.Emit(*pEffect, context, 3);
+
+        auto&& particles = simulation.GetParticles();
+        uint32_t newParticles = 0;
+        for (uint32_t i = 0; i < particles.count; ++i) {
+            if (SR_EQUALS(particles.ages[i], 0.f)) {
+                ++newParticles;
+            }
+        }
+
+        if (particles.count != 5 || newParticles != 3) {
+            SR_ERROR("ParticleTest::TestRingBuffer() : new particles must replace the oldest! Count: {}, new: {}", particles.count, newParticles);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestExternalForces() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 17;
+        pEffect->main.startSpeed = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Point;
+        pEffect->shape.position = SR_MATH_NS::FVector3(2.f, 0.f, 0.f);
+        pEffect->externalForces.enabled = true;
+
+        /// Поле притягивает к началу координат; второе поле вне досягаемости не действует
+        SR_UTILS_NS::Vector<SR_GRAPH_NS::ParticleForceFieldData> fields;
+        fields.resize(2);
+        fields[0].extents = SR_MATH_NS::FVector3(10.f, 10.f, 10.f);
+        fields[0].gravity = 5.f;
+        fields[1].center = SR_MATH_NS::FVector3(100.f, 0.f, 0.f);
+        fields[1].inverseMatrix = SR_MATH_NS::Matrix4x4::FromTranslate(SR_MATH_NS::FVector3(-100.f, 0.f, 0.f));
+        fields[1].extents = SR_MATH_NS::FVector3(1.f, 1.f, 1.f);
+        fields[1].directional = SR_MATH_NS::FVector3(0.f, 100.f, 0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.deltaTime = 0.1f;
+        context.pForceFields = &fields;
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 1);
+        simulation.Simulate(*pEffect, context);
+
+        auto&& velocity = simulation.GetParticles().velocities[0];
+        if (!SR_EQUALS_T(velocity.x, -0.5f, 1e-3f) || !SR_EQUALS_T(velocity.y, 0.f, 1e-3f)) {
+            SR_ERROR("ParticleTest::TestExternalForces() : expected velocity (-0.5, 0, 0), got ({}, {}, {})!", velocity.x, velocity.y, velocity.z);
+            return false;
+        }
+
+        /// Вихрь раскручивает неподвижную частицу и удерживает её на орбите, а не выбрасывает из поля
+        SR_UTILS_NS::Vector<SR_GRAPH_NS::ParticleForceFieldData> vortex;
+        vortex.resize(1);
+        vortex[0].extents = SR_MATH_NS::FVector3(10.f, 10.f, 10.f);
+        vortex[0].rotationSpeed = static_cast<float_t>(SR_PI / 2.0);
+        vortex[0].rotationAttraction = 3.f;
+
+        pEffect->main.startLifetime = SR_GRAPH_NS::ParticleMinMaxCurve(10.f);
+        context.deltaTime = 1.f / 60.f;
+        context.pForceFields = &vortex;
+
+        SR_GRAPH_NS::ParticleSimulation vortexSimulation;
+        vortexSimulation.Play(*pEffect, context);
+        vortexSimulation.Emit(*pEffect, context, 1);
+
+        for (uint32_t i = 0; i < 300; ++i) {
+            vortexSimulation.Simulate(*pEffect, context);
+        }
+
+        auto&& orbitPosition = vortexSimulation.GetParticles().positions[0];
+        auto&& orbitVelocity = vortexSimulation.GetParticles().velocities[0];
+        const float_t orbitRadius = SR_MATH_NS::FVector3(orbitPosition.x, 0.f, orbitPosition.z).Length();
+
+        /// Пока частица раскручивается, орбита немного сжимается; целевая скорость на радиусе 2 - π м/с
+        if (orbitRadius < 1.4f || orbitRadius > 2.5f || orbitVelocity.Length() < 2.f) {
+            SR_ERROR("ParticleTest::TestExternalForces() : vortex lost the particle! Radius: {}, speed: {}", orbitRadius, orbitVelocity.Length());
+            return false;
+        }
+
+        return true;
+    }
+
+    /// Пол y = 0 вместо физики сцены
+    class ParticleTestGroundCollider final : public SR_GRAPH_NS::ParticleWorldCollider {
+    public:
+        bool Raycast(const SR_MATH_NS::FVector3& origin, const SR_MATH_NS::FVector3& direction, float_t distance,
+            const SR_UTILS_NS::LayerMask&, SR_MATH_NS::FVector3& hitPosition, SR_MATH_NS::FVector3& hitNormal
+        ) override {
+            if (origin.y < 0.f || direction.y > -1e-6f) {
+                return false;
+            }
+
+            const float_t hitDistance = origin.y / -direction.y;
+            if (hitDistance > distance) {
+                return false;
+            }
+
+            hitPosition = origin + direction * hitDistance;
+            hitNormal = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+            return true;
+        }
+    };
+
+    bool ParticleTest::TestWorldCollision() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 19;
+        pEffect->main.startSpeed = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->main.startSize = SR_GRAPH_NS::ParticleMinMaxCurve(0.2f);
+        pEffect->main.gravityModifier = 1.f;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+        pEffect->shape.shapeType = SR_GRAPH_NS::ParticleShapeType::Point;
+        pEffect->shape.position = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+
+        pEffect->collision.enabled = true;
+        pEffect->collision.type = SR_GRAPH_NS::ParticleCollisionType::World;
+        pEffect->collision.bounce = 0.f;
+        pEffect->collision.radiusScale = 0.5f;
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.gravity = SR_MATH_NS::FVector3(0.f, -9.81f, 0.f);
+        context.deltaTime = 1.f / 60.f;
+        context.eventsMask = 1U << static_cast<uint32_t>(SR_GRAPH_NS::ParticleSubEmitterEvent::Collision);
+
+        /// Глобальный коллайдер подменяется на время теста и возвращается обратно
+        ParticleTestGroundCollider collider;
+        auto&& pPreviousCollider = SR_GRAPH_NS::ParticleWorldCollider::GetInstance();
+        SR_GRAPH_NS::ParticleWorldCollider::SetInstance(&collider);
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 1);
+
+        uint32_t collisions = 0;
+        for (uint32_t i = 0; i < 120; ++i) {
+            simulation.Simulate(*pEffect, context);
+            collisions += simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Collision).GetCount();
+        }
+
+        SR_GRAPH_NS::ParticleWorldCollider::SetInstance(pPreviousCollider);
+
+        auto&& particles = simulation.GetParticles();
+        if (particles.count != 1 || collisions == 0) {
+            SR_ERROR("ParticleTest::TestWorldCollision() : particle must hit the ground! Count: {}, collisions: {}", particles.count, collisions);
+            return false;
+        }
+
+        if (particles.positions[0].y < 0.1f - 1e-3f) {
+            SR_ERROR("ParticleTest::TestWorldCollision() : particle fell through the ground! y = {}", particles.positions[0].y);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestSubEmitterInheritance() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 23;
+        pEffect->main.startLifetime = SR_GRAPH_NS::ParticleMinMaxCurve(2.f);
+        pEffect->main.startSize = SR_GRAPH_NS::ParticleMinMaxCurve(1.f);
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+
+        SR_GRAPH_NS::ParticleSpawnOrigin origin;
+        origin.attributes.color = SR_MATH_NS::FVector4(1.f, 0.f, 0.f, 0.5f);
+        origin.attributes.size = 3.f;
+        origin.attributes.lifetime01 = 0.25f;
+        origin.inheritColor = true;
+        origin.inheritSize = true;
+        origin.inheritLifetime = true;
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.EmitAt(*pEffect, context, origin, 1);
+
+        auto&& particles = simulation.GetParticles();
+        if (particles.count != 1) {
+            SR_ERROR("ParticleTest::TestSubEmitterInheritance() : expected one particle!");
+            return false;
+        }
+
+        auto&& color = particles.startColors[0];
+        if (!SR_EQUALS(color.x, 1.f) || !SR_EQUALS(color.y, 0.f) || !SR_EQUALS(color.w, 0.5f)) {
+            SR_ERROR("ParticleTest::TestSubEmitterInheritance() : color is not inherited!");
+            return false;
+        }
+
+        if (!SR_EQUALS(particles.startSizes[0], 3.f) || !SR_EQUALS(particles.startSizesYZ[0].y, 3.f) || !SR_EQUALS(particles.lifetimes[0], 0.5f)) {
+            SR_ERROR("ParticleTest::TestSubEmitterInheritance() : size or lifetime is not inherited! Size: {}, lifetime: {}", particles.startSizes[0], particles.lifetimes[0]);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ParticleTest::TestManualEvents() const {
+        SR_GRAPH_NS::ParticleEffect::Ptr pEffect = SRNew<SR_GRAPH_NS::ParticleEffect>();
+
+        pEffect->main.randomSeed = 29;
+        pEffect->emission.rateOverTime = SR_GRAPH_NS::ParticleMinMaxCurve(0.f);
+
+        SR_GRAPH_NS::ParticleSimulationContext context;
+        context.deltaTime = 1.f / 60.f;
+
+        SR_GRAPH_NS::ParticleSimulation simulation;
+        simulation.Play(*pEffect, context);
+        simulation.Emit(*pEffect, context, 2);
+        simulation.AddManualEvent(*pEffect, context, 1);
+        simulation.AddManualEvent(*pEffect, context, 5);
+
+        /// Шаг симуляции очищает события кадра, но не Manual: их ещё не прочитали дочерние эмиттеры
+        simulation.Simulate(*pEffect, context);
+
+        if (simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Manual).GetCount() != 1) {
+            SR_ERROR("ParticleTest::TestManualEvents() : expected one manual event!");
+            return false;
+        }
+
+        simulation.ClearManualEvents();
+
+        if (simulation.GetEvents(SR_GRAPH_NS::ParticleSubEmitterEvent::Manual).GetCount() != 0) {
+            SR_ERROR("ParticleTest::TestManualEvents() : manual events must be cleared!");
             return false;
         }
 
