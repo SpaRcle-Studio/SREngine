@@ -1,6 +1,12 @@
 /// Трипланарный материал террейна marching cubes: три материала (MATERIAL_WEIGHTS.xyz - почва, камень, песок),
 /// у каждого альбедо, опционально нормаль (HAS_NORMAL, OpenGL-формат) и ARM (HAS_ORM: r - AO, g - roughness, b - metallic).
 /// Против повторяемости: два масштаба текстур (ближний и дальний, плавно по дистанции) и макровариация яркости.
+///
+/// Покров поверх материалов - в шейдере, который подключает этот файл: он объявляет TRIPLANAR_CUSTOM_SURFACE
+/// и функции, получающие итоговые значения материалов:
+///     vec4 triplanarSurfaceColor(vec4 color);
+///     vec3 triplanarSurfaceNormal(vec3 worldNormal);
+///     vec3 triplanarSurfaceOrm(vec3 orm);
 
 [[uniform], [public]] float textureScale = 0.25; // повторений текстуры на метр вблизи
 [[uniform], [public]] sampler2D soilTex;
@@ -216,6 +222,10 @@ vec4 fragment_diffuse(vec2 tiledUV) {
         terrainColor.rgb = terrainColor.rgb * (1.0 + (macro - 0.5) * 2.0 * macroVariation);
     }
 
+#ifdef TRIPLANAR_CUSTOM_SURFACE
+    terrainColor = triplanarSurfaceColor(terrainColor);
+#endif
+
     return terrainColor;
 }
 
@@ -225,7 +235,7 @@ vec2 fragment_normal(vec2 uv) {
 
 /// Нормали и ARM смешиваются по весам вершин с тем же порогом blendSharpness (без рельефа альбедо -
 /// иначе пришлось бы читать альбедо всех материалов ещё раз)
-vec3 fragment_world_normal(vec2 uv) {
+vec3 triplanarMaterialNormal() {
 #ifdef HAS_NORMAL
     vec3 position = triplanarPosition();
     vec3 axis = triplanarAxisWeights();
@@ -251,7 +261,15 @@ vec3 fragment_world_normal(vec2 uv) {
 #endif
 }
 
-vec3 fragment_orm(vec2 uv) {
+vec3 fragment_world_normal(vec2 uv) {
+#ifdef TRIPLANAR_CUSTOM_SURFACE
+    return triplanarSurfaceNormal(triplanarMaterialNormal());
+#else
+    return triplanarMaterialNormal();
+#endif
+}
+
+vec3 triplanarMaterialOrm() {
 #ifdef HAS_ORM
     vec3 position = triplanarPosition();
     vec3 axis = triplanarAxisWeights();
@@ -274,6 +292,14 @@ vec3 fragment_orm(vec2 uv) {
     return result;
 #else
     return vec3(1.0, 1.0, 0.0);
+#endif
+}
+
+vec3 fragment_orm(vec2 uv) {
+#ifdef TRIPLANAR_CUSTOM_SURFACE
+    return triplanarSurfaceOrm(triplanarMaterialOrm());
+#else
+    return triplanarMaterialOrm();
 #endif
 }
 

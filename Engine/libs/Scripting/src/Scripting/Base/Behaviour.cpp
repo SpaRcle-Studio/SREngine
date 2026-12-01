@@ -108,6 +108,7 @@ namespace SR_SCRIPTING_NS {
     void Behaviour::Update(float_t dt) {
         if (m_behaviourInstance) {
             SR_TRACY_ZONE;
+            SR_TRACY_ZONE_TEXT_VIEW(m_behaviourName.ToStringView());
             m_behaviourInstance->SetSceneObject(GetSceneObject());
             m_behaviourInstance->Update(dt);
         }
@@ -117,6 +118,7 @@ namespace SR_SCRIPTING_NS {
     void Behaviour::FixedUpdate() {
         if (m_behaviourInstance) {
             SR_TRACY_ZONE;
+            SR_TRACY_ZONE_TEXT_VIEW(m_behaviourName.ToStringView());
             m_behaviourInstance->FixedUpdate();
         }
         Super::FixedUpdate();

@@ -30,6 +30,7 @@ namespace SR_CORE_NS {
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_MAX_DISTANCE = "grassMaxDistance";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FALLOFF = "grassFalloff";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_MIN_KEEP = "grassMinKeep";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_DENSITY_SCALE = "grassDensityScale";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_SEGMENTS = "grassSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_LOW_SEGMENTS = "grassLowSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FAR_SEGMENTS = "grassFarSegments";
@@ -159,7 +160,7 @@ namespace SR_CORE_NS {
                 m_cellDistances[i] = distance;
 
                 uint32_t buckets = 0;
-                const float_t keep = params.GetKeepFraction(distance);
+                const float_t keep = params.GetDrawKeepFraction(distance);
                 if (keep > 0.f) {
                     buckets = static_cast<uint32_t>(std::ceil(keep * static_cast<float_t>(SR_TERRAIN_GRASS_RANK_BUCKETS)));
                     buckets = ((buckets + SR_TERRAIN_GRASS_LOD_STEP - 1) / SR_TERRAIN_GRASS_LOD_STEP) * SR_TERRAIN_GRASS_LOD_STEP;
@@ -463,6 +464,7 @@ namespace SR_CORE_NS {
         shader.SetFloat(SHADER_GRASS_MAX_DISTANCE, params.maxDistance);
         shader.SetFloat(SHADER_GRASS_FALLOFF, params.falloff);
         shader.SetFloat(SHADER_GRASS_MIN_KEEP, params.minKeep);
+        shader.SetFloat(SHADER_GRASS_DENSITY_SCALE, params.densityScale);
         shader.SetInt(SHADER_GRASS_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(0)));
         shader.SetInt(SHADER_GRASS_LOW_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(1)));
         shader.SetInt(SHADER_GRASS_FAR_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(2)));

@@ -296,11 +296,13 @@ namespace SR_SCRIPTING_NS {
     bool AngelScriptRuntime::Execute(asIScriptContext* pContext) const {
         SR_TRACY_ZONE;
     #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
-        /// без подключаемого отладчика блокировка рантайма на время выполнения скрипта не нужна
+        /// без подключенного отладчика блокировка рантайма на время выполнения скрипта не нужна
         std::unique_lock lock(m_mutex, std::defer_lock);
 
         if (m_pDebugger->IsListening()) {
-            lock.lock();
+            if (m_pDebugger->IsActive()) {
+                lock.lock();
+            }
             m_pDebugger->PrepareContext(pContext);
         }
     #endif

@@ -73,6 +73,15 @@ namespace SR_SCRIPTING_NS {
         if (!m_listening) {
             return;
         }
+
+        /// Контексты переиспользуются: после отключения клиента callback с них нужно снять, иначе
+        /// построчный вызов остается на каждой строке каждого скрипта
+        if (!m_active) {
+            pContext->ClearLineCallback();
+            pContext->ClearExceptionCallback();
+            return;
+        }
+
         pContext->SetLineCallback(asFUNCTION(AngelScriptDebugger::LineCallback), this, asCALL_CDECL);
         pContext->SetExceptionCallback(asFUNCTION(AngelScriptDebugger::ExceptionCallback), this, asCALL_CDECL);
     }

@@ -62,8 +62,14 @@ namespace SR_CORE_NS {
         uint32_t segments = 5;              /// сегментов у ближней травинки (1..7)
         uint32_t lowSegments = 2;           /// сегментов у средней травинки (1..segments)
         uint32_t farSegments = 1;           /// сегментов у дальней травинки (1..lowSegments)
+        /// Доля рисуемых травинок поверх дистанционного LOD. Только при отрисовке (префикс по rank):
+        /// генерация не зависит от неё, поэтому смена не требует перегенерации
+        float_t densityScale = 1.f;
 
+        /// Доля травинок на дистанции без densityScale - столько генерируется
         SR_NODISCARD float_t GetKeepFraction(float_t distance) const noexcept;
+        /// Доля рисуемых травинок на дистанции
+        SR_NODISCARD float_t GetDrawKeepFraction(float_t distance) const noexcept { return GetKeepFraction(distance) * densityScale; }
         /// Ступень детализации ячейки на дистанции (0 - ближняя)
         SR_NODISCARD uint32_t GetSegmentsTier(float_t distance) const noexcept;
         SR_NODISCARD uint32_t GetTierSegments(uint32_t tier) const noexcept;

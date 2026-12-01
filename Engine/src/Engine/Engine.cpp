@@ -33,6 +33,7 @@
 #include <Utils/Common/CLIManager.h>
 #include <Utils/Common/StoreUtils.h>
 #include <Utils/Platform/Platform.h>
+#include <Utils/Types/GameClock.h>
 
 #include <Codegen/Engine.generated.hpp>
 
@@ -321,6 +322,9 @@ namespace SR_CORE_NS {
         }
 
         m_isActive = isActive;
+
+        /// Каждый запуск симуляции - новая игра: время из сохранения восстанавливает сама игра
+        SR_HTYPES_NS::GameClock::Instance().Reset();
 
         if (m_engineScene) {
             m_engineScene->SetActive(isActive);

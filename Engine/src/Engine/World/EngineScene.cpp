@@ -19,6 +19,7 @@
 #include <Utils/World/FloatingOrigin.h>
 #include <Utils/World/CelestialSystem.h>
 #include <Utils/Events/Broadcaster.h>
+#include <Utils/Types/GameClock.h>
 
 namespace SR_CORE_NS {
     EngineScene::EngineScene(const EngineScene::ScenePtr& pScene, Engine* pEngine)
@@ -253,6 +254,10 @@ namespace SR_CORE_NS {
         }
 
         pSceneUpdater->LateUpdate(isPaused);
+
+        if (!isPaused) {
+            SR_HTYPES_NS::GameClock::Instance().Advance(dt * m_speed);
+        }
 
         /// После физики и LateUpdate, до подготовки рендера: кадр рисуется уже в сдвинутых координатах
         UpdateFloatingOrigin(isPaused);

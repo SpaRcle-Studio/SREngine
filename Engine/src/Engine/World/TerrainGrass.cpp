@@ -131,6 +131,7 @@ namespace SR_CORE_NS {
         params.segments = std::clamp<uint32_t>(m_segments, 1, SR_TERRAIN_GRASS_MAX_SEGMENTS);
         params.lowSegments = std::clamp<uint32_t>(m_lowSegments, 1, params.segments);
         params.farSegments = std::clamp<uint32_t>(m_farSegments, 1, params.lowSegments);
+        params.densityScale = std::clamp(m_densityScale, 0.f, 1.f);
         return params;
     }
 

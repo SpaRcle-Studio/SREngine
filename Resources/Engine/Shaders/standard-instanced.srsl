@@ -1,14 +1,22 @@
 /// Стандартный материал для инстансированных мешей (TerrainScatterRenderer: деревья, камни, кусты).
 /// Матрица инстанса - из атрибутов CUSTOM0..2 (см. Common/standard-vertex.srsl).
 /// Листва: HAS_ALPHA + DISABLE_BLENDING (альфа-тест по alphaThreshold), DISABLE_CULLING для двусторонних карточек.
+/// Шейдер со своим fragment_diffuse (STANDARD_SHADER_CUSTOM_FRAGMENT), меняющим альфу, объявляет и
+/// STANDARD_SHADER_CUSTOM_SHADOW_ALPHA с float fragment_shadow_alpha(vec2 uv): тело fragment() в проходе теней не выполняется.
 
 #define SR_STANDARD_VERTEX_INSTANCED
 
 void fragment_depth_buffer_discard() {
 #ifdef HAS_ALPHA
+    #ifdef STANDARD_SHADER_CUSTOM_SHADOW_ALPHA
+    if (fragment_shadow_alpha(UV) * color.a <= alphaThreshold) {
+        discard;
+    }
+    #else
     if ((texture(diffuse, UV) * color).a <= alphaThreshold) {
         discard;
     }
+    #endif
 #endif
 }
 

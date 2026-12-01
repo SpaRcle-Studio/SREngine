@@ -4,6 +4,7 @@
 
 #include <Engine/UI/UIControl.h>
 #include <Engine/UI/UIButton.h>
+#include <Engine/UI/UIInputField.h>
 #include <Engine/UI/UIScrollBar.h>
 #include <Engine/UI/UIScrollRect.h>
 #include <Engine/UI/UISlider.h>
@@ -31,7 +32,8 @@ namespace SR_CORE_UI_NS {
         auto&& pMeta = GetMeta();
         return pMeta != UIControl::GetMetaStatic() && pMeta != UIButton::GetMetaStatic()
             && pMeta != UIScrollBar::GetMetaStatic() && pMeta != UIScrollRect::GetMetaStatic()
-            && pMeta != UISlider::GetMetaStatic() && pMeta != UIToggle::GetMetaStatic();
+            && pMeta != UISlider::GetMetaStatic() && pMeta != UIToggle::GetMetaStatic()
+            && pMeta != UIInputField::GetMetaStatic();
     }
 
     void UIControl::Focus() {

@@ -218,6 +218,9 @@ namespace SR_CORE_NS {
         float_t m_falloff = 1.6f;
         /// @property @group(LOD)
         float_t m_minKeep = 0.04f;
+        /// @property @group(LOD) @drag(0.01f) @range(0.f, 1.f)
+        /// @tooltip(Доля рисуемых травинок (по rank, как LOD по дистанции). Меняется без перегенерации: генерируется полная плотность)
+        float_t m_densityScale = 1.f;
         /// @property @group(LOD) @tooltip(Ячейки дальше этой дистанции рисуются травинками из lowSegments сегментов. 0 - всегда segments)
         float_t m_segmentsLodDistance = 25.f;
         /// @property @group(LOD) @tooltip(Ячейки дальше этой дистанции рисуются травинками из farSegments сегментов. 0 - без дальней ступени)

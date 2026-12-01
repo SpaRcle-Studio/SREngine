@@ -27,6 +27,10 @@ namespace SR_SCRIPTING_NS {
         bool IsListening() const {
             return m_listening;
         }
+        /// Клиент подключен и настроен: только тогда выполнение скриптов отслеживается
+        bool IsActive() const {
+            return m_active;
+        }
 
         static asIScriptContext* RequestContext(asIScriptEngine* pEngine, void* pUser);
         static void ReturnContext(asIScriptEngine* pEngine, asIScriptContext* pContext, void* pUser);

@@ -120,9 +120,35 @@ float cloudsRayLayer(float h0, vec3 rd, float targetHeight) {
     return tMax > 0.0 ? tMax : -1.0;
 }
 
+// Форма облаков в точке с учетом зон погоды (VolumetricClouds::SetZone): x - покрытие, y - множитель
+// плотности, z - тип. Зоны крупнее шага марша к свету, поэтому форма считается один раз на выборку луча.
+// Граница цикла - константа (размер массивов CLOUDS_ZONE_*), счетчик - только break: мусор в незаполненном
+// UBO не должен растянуть цикл
+vec3 cloudsLocalShape(vec3 proceduralPos) {
+    vec3 shape = vec3(clamp(cloudsShapeParams.x, 0.0, 1.0), 1.0, cloudsShapeParams.z);
+    int count = CLOUDS_ZONE_COUNT;
+
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) {
+            break;
+        }
+
+        vec4 zone = CLOUDS_ZONES[i];
+        vec4 zoneShape = CLOUDS_ZONE_SHAPES[i];
+        float distanceToZone = length(proceduralPos - zone.xyz);
+        if (distanceToZone >= zone.w) {
+            continue;
+        }
+
+        float weight = 1.0 - smoothstep(zone.w * (1.0 - zoneShape.w), zone.w, distanceToZone);
+        shape = mix(shape, zoneShape.xyz, weight);
+    }
+
+    return shape;
+}
+
 // профиль по высоте: от слоистых (0) до кучевых (1)
-float cloudsHeightGradient(float h) {
-    float type = cloudsShapeParams.z;
+float cloudsHeightGradient(float h, float type) {
     float top = mix(0.3, 1.0, type);
     float bottom = mix(0.12, 0.04, type);
     return smoothstep(0.0, bottom, h) * (1.0 - smoothstep(top * 0.55, top, h));
@@ -139,8 +165,8 @@ vec3 cloudsWrap(vec3 p, float period) {
     return p - floor(p / period) * period;
 }
 
-// дешевая плотность: погодная карта + базовая форма, без эрозии
-float cloudsBaseDensity(vec3 worldPos, float h) {
+// дешевая плотность: погодная карта + базовая форма, без эрозии. localShape - cloudsLocalShape
+float cloudsBaseDensity(vec3 worldPos, float h, vec3 localShape) {
     vec3 wind = cloudsWindOffset();
     // шум - в координатах, не зависящих от сдвига начала (FloatingOrigin), иначе облака прыгают при сдвиге
     vec3 p = worldProceduralPosition(worldPos) + wind;
@@ -162,8 +188,8 @@ float cloudsBaseDensity(vec3 worldPos, float h) {
     vec3 shapeP = cloudsWrap((p + wind * h * 0.5) * 0.00045 * scale, CLOUDS_NOISE_PERIOD);
     float shape = cloudsNoise3D(shapeP) * 0.625 + cloudsNoise3D(shapeP * 2.0 + 17.0) * 0.25 + cloudsNoise3D(shapeP * 4.0 + 41.0) * 0.125;
 
-    float coverage = clamp(cloudsShapeParams.x, 0.0, 1.0);
-    float base = shape * cloudsHeightGradient(h);
+    float coverage = localShape.x;
+    float base = shape * cloudsHeightGradient(h, localShape.z);
     base = cloudsRemap(base, 1.0 - coverage * mix(0.6, 1.25, weather), 1.0, 0.0, 1.0);
 
     return clamp(base, 0.0, 1.0);
@@ -190,7 +216,7 @@ float cloudsPhase(float cosTheta) {
 
 // оптическая толщина до источника света (короткий марш с растущим шагом)
 // offset - позиция относительно камеры, worldPos - для шума
-float cloudsLightMarch(vec3 offset, vec3 worldPos, float cameraHeight, vec3 toLight) {
+float cloudsLightMarch(vec3 offset, vec3 worldPos, float cameraHeight, vec3 toLight, vec3 localShape) {
     int steps = int(cloudsDetailParams.w);
     float stepSize = cloudsLayerParams.y * 0.06;
     float od = 0.0;
@@ -205,11 +231,11 @@ float cloudsLightMarch(vec3 offset, vec3 worldPos, float cameraHeight, vec3 toLi
         if (h >= 1.0) {
             break;
         }
-        od += cloudsBaseDensity(worldPos, h) * stepSize;
+        od += cloudsBaseDensity(worldPos, h, localShape) * stepSize;
         stepSize *= 1.6;
     }
 
-    return od * cloudsShapeParams.y;
+    return od * cloudsShapeParams.y * localShape.y;
 }
 
 // approximate multiple scattering (Wrenninge et al.)
@@ -326,7 +352,8 @@ vec4 renderClouds(vec3 rayOrigin, vec3 rayDir, float sceneDistance, float jitter
         vec3 offset = rayDir * t;
         vec3 p = rayOrigin + offset;
         float h = cloudsHeightFraction(cloudsHeight(offset, cameraHeight));
-        float base = cloudsBaseDensity(p, h);
+        vec3 localShape = cloudsLocalShape(worldProceduralPosition(p));
+        float base = cloudsBaseDensity(p, h, localShape);
 
         if (base <= 0.001) {
             // пустота - шагаем крупно
@@ -338,12 +365,12 @@ vec4 renderClouds(vec3 rayOrigin, vec3 rayDir, float sceneDistance, float jitter
         emptySteps = 0;
 
         float lod = smoothstep(maxDistance * 0.15, maxDistance * 0.6, t);
-        float density = cloudsDetailDensity(p, base, h, lod) * cloudsShapeParams.y;
+        float density = cloudsDetailDensity(p, base, h, lod) * cloudsShapeParams.y * localShape.y;
         // плавно растворяем облака к краю дальности, без резкого обреза
         density *= 1.0 - smoothstep(maxDistance * 0.6, maxDistance, t);
 
         if (density > 0.0001) {
-            float od = cloudsLightMarch(offset, p, cameraHeight, toPrimary);
+            float od = cloudsLightMarch(offset, p, cameraHeight, toPrimary, localShape);
 
             vec3 light = primaryRadiance * cloudsLightEnergy(od, cosPrimary, density);
 
