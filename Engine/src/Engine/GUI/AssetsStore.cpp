@@ -242,7 +242,12 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_UTILS_NS::Path packagesFolder = m_packagesPath;
-        SR_UTILS_NS::VFS::Instance().ResolvePath(packagesFolder, SR_UTILS_NS::FileMode::Write);
+        if (!SR_UTILS_NS::VFS::Instance().CreateDirectories(packagesFolder.ToStringView()) ||
+            !SR_UTILS_NS::VFS::Instance().ResolvePath(packagesFolder, SR_UTILS_NS::FileMode::Write)
+        ) {
+            SR_ERROR("AssetsStore::InstallPackage() : failed to resolve packages folder \"{}\"!", m_packagesPath);
+            return;
+        }
 
         InstallInfo& info = m_installQueue.emplace_back();
 
