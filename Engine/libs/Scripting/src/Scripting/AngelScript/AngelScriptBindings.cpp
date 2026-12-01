@@ -51,7 +51,13 @@ namespace SR_SCRIPTING_NS {
             }
 
             value = {};
-            delete pAllocation;
+            /// objects with a control block may live in a pool, only the block knows how to free them
+            if (auto&& pRefObject = dynamic_cast<SR_HTYPES_NS::RefObjectBase*>(pAllocation)) {
+                pRefObject->GetRefControlBlock()->DestroyObject();
+            }
+            else {
+                delete pAllocation;
+            }
             pAllocation = nullptr;
 
             pSharedControl = nullptr;

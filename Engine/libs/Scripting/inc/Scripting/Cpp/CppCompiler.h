@@ -42,7 +42,7 @@ namespace SR_SCRIPTING_NS {
         SR_UTILS_NS::Path compilerPath;
     };
 
-    class SR_SCRIPTING_DLL_API CppCompiler : public SR_HTYPES_NS::RefObject<CppCompiler> {
+    class SR_SCRIPTING_DLL_API CppCompiler final : public SR_HTYPES_NS::RefObject<CppCompiler> {
         using Super = SR_HTYPES_NS::RefObject<CppCompiler>;
     public:
         using Ptr = SR_HTYPES_NS::Ref<CppCompiler>;
@@ -52,7 +52,7 @@ namespace SR_SCRIPTING_NS {
             : m_pCppScriptSystem(pCppScriptSystem)
         { }
 
-        ~CppCompiler() override;
+        ~CppCompiler();
 
     public:
         SR_NODISCARD bool Init();

@@ -193,14 +193,14 @@ namespace SR_SCRIPTING_NS {
     };
 
 
-    class SR_SCRIPTING_DLL_API ModuleManager : public SR_HTYPES_NS::RefObject<ModuleManager> {
+    class SR_SCRIPTING_DLL_API ModuleManager final : public SR_HTYPES_NS::RefObject<ModuleManager> {
         using Super = SR_HTYPES_NS::RefObject<ModuleManager>;
     public:
         ModuleManager(CppScriptSystem* pScriptSystem)
             : m_pScriptSystem(pScriptSystem)
         { }
 
-        ~ModuleManager() override;
+        ~ModuleManager();
 
     public:
         bool Init();

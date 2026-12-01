@@ -37,7 +37,7 @@ namespace SpaRcle::AI {
 
     };
 
-    class NeuralNetwork : public SR_HTYPES_NS::RefObject<NeuralNetwork> {
+    class NeuralNetwork final : public SR_HTYPES_NS::RefObject<NeuralNetwork> {
         using Super = SR_HTYPES_NS::RefObject<NeuralNetwork>;
     public:
         using Ptr = SR_HTYPES_NS::Ref<NeuralNetwork>;

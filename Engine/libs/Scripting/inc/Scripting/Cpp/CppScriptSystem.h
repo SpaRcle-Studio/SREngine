@@ -14,7 +14,7 @@
 #include <Utils/Types/RefObject.h>
 
 namespace SR_SCRIPTING_NS {
-    class SR_SCRIPTING_DLL_API CppScriptSystem : public SR_HTYPES_NS::RefObject<CppScriptSystem> {
+    class SR_SCRIPTING_DLL_API CppScriptSystem final : public SR_HTYPES_NS::RefObject<CppScriptSystem> {
     public:
         const static inline SR_UTILS_NS::Set<SR_UTILS_NS::StringView> ALLOWED_CPP_EXTENSIONS = { "cpp", "h", "hpp", "cxx" };
         const static inline SR_UTILS_NS::Set<SR_UTILS_NS::StringView> ALLOWED_CPP_MODULE_EXTENSIONS = { "dll", "so" };
@@ -23,7 +23,7 @@ namespace SR_SCRIPTING_NS {
     public:
         CppScriptSystem() { }
 
-        ~CppScriptSystem() override;
+        ~CppScriptSystem();
 
     public:
         SR_NODISCARD bool IsInitialized() const {

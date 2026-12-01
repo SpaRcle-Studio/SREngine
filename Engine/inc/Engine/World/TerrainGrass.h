@@ -41,7 +41,7 @@ namespace SR_CORE_NS {
 
     /// Меш поверхности чанка, общий для травы и объектов на поверхности. Его читают их фоновые потоки,
     /// поэтому после передачи не меняется. Копии указателя делает только поток сцены
-    class TerrainGrassSourceMeshData : public SR_HTYPES_NS::RefObject<TerrainGrassSourceMeshData> {
+    class TerrainGrassSourceMeshData final : public SR_HTYPES_NS::RefObject<TerrainGrassSourceMeshData> {
         using Super = SR_HTYPES_NS::RefObject<TerrainGrassSourceMeshData>;
     public:
         TerrainGrassSourceMeshData() { }

@@ -41,7 +41,7 @@ namespace SR_SCRIPTING_NS {
 
     };
 
-    class SR_SCRIPTING_DLL_API CppCodeGenerator : public SR_HTYPES_NS::RefObject<CppCodeGenerator> {
+    class SR_SCRIPTING_DLL_API CppCodeGenerator final : public SR_HTYPES_NS::RefObject<CppCodeGenerator> {
         using Super = SR_HTYPES_NS::RefObject<CppCodeGenerator>;
         constexpr static uint32_t MAX_INCLUDE_DEPTH = 64;
     public:

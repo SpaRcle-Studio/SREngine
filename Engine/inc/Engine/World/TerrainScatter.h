@@ -203,7 +203,7 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<PrototypeSnapshot> prototypes;
         };
 
-        struct Settings : public SR_HTYPES_NS::RefObject<Settings> {
+        struct Settings final : public SR_HTYPES_NS::RefObject<Settings> {
             using Super = SR_HTYPES_NS::RefObject<Settings>;
             Settings() { }
 
