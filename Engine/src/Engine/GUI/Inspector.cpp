@@ -290,7 +290,7 @@ namespace SR_CORE_GUI_NS {
         SR_UTILS_NS::FormatTo(m_tmpBuffer, "{}", pComponent->GetEntityId());
         SR_IMMEDIATE_GUI_NS::PushID(m_tmpBuffer.c_str());
 
-        SRAssert1Once(pComponent->Valid());
+        SRAssert1Once(pComponent->GetRefControlBlock()->IsAlive());
 
         ++index;
 
@@ -366,10 +366,10 @@ namespace SR_CORE_GUI_NS {
 
             SR_UTILS_NS::SceneObject::Ptr pStrongPrefabOwner;
             if (auto&& pComponentSceneObject = dynamic_cast<SR_UTILS_NS::SceneObject*>(pComponent->GetParent()); pComponentSceneObject && pComponentSceneObject->IsPrefab()) {
-                pStrongPrefabOwner = SR_HTYPES_NS::SharedPtr(pComponentSceneObject->GetPrefabOwner());
+                pStrongPrefabOwner = SR_HTYPES_NS::Ref(pComponentSceneObject->GetPrefabOwner());
             }
 
-            m_onBeforeChangeCallback = [this, pStrongComponent = SR_HTYPES_NS::SharedPtr(pComponent), pStrongPrefabOwner](bool drag) {
+            m_onBeforeChangeCallback = [this, pStrongComponent = SR_HTYPES_NS::Ref(pComponent), pStrongPrefabOwner](bool drag) {
                 if (!m_pComponentSerializer) {
                     m_isDragMode = drag;
                     m_editableComponent = pStrongComponent;
@@ -456,7 +456,7 @@ namespace SR_CORE_GUI_NS {
 
             if (SR_IMMEDIATE_GUI_NS::MenuItem("Copy")) {
                 SR_UTILS_NS::SRASerializer serializer;
-                SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::SharedPtr(pComponent), serializeId);
+                SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::Ref(pComponent), serializeId);
                 SR_UTILS_NS::String encoded;
                 SR_UTILS_NS::StringUtils::Instance().Base64Encode(serializer.ToString(), encoded);
                 SR_PLATFORM_NS::TextToClipboard(serializeId.GetName() + encoded);
@@ -464,7 +464,7 @@ namespace SR_CORE_GUI_NS {
 
             if (SR_IMMEDIATE_GUI_NS::MenuItem("Cut")) {
                 SR_UTILS_NS::SRASerializer serializer;
-                SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::SharedPtr(pComponent), serializeId);
+                SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::Ref(pComponent), serializeId);
                 SR_UTILS_NS::String encoded;
                 SR_UTILS_NS::StringUtils::Instance().Base64Encode(serializer.ToString(), encoded);
                 SR_PLATFORM_NS::TextToClipboard(serializeId.GetName() + encoded);

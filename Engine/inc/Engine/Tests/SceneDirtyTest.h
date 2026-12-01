@@ -68,11 +68,11 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestDestroyChild();
         SR_NODISCARD bool TestUnpause();
 
-        SR_NODISCARD static SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene> CreateScene();
-        static void DestroyScene(SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>& pScene);
-        static void Step(const SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>& pScene, bool isPaused = false);
-        SR_NODISCARD static SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent> AddProbe(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>& pObject, bool executeInEditMode = true);
-        SR_NODISCARD static bool IsProbeRunning(const SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>& pProbe);
+        SR_NODISCARD static SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene> CreateScene();
+        static void DestroyScene(SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>& pScene);
+        static void Step(const SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>& pScene, bool isPaused = false);
+        SR_NODISCARD static SR_HTYPES_NS::Ref<SceneDirtyTestComponent> AddProbe(const SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>& pObject, bool executeInEditMode = true);
+        SR_NODISCARD static bool IsProbeRunning(const SR_HTYPES_NS::Ref<SceneDirtyTestComponent>& pProbe);
         SR_NODISCARD static bool IsTreeClean(const SR_UTILS_NS::SceneObject& object);
 
     };

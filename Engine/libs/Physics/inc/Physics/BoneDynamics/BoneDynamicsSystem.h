@@ -36,7 +36,7 @@ namespace SR_PHYSICS_NS {
         SR_CLASS()
         using Super = SR_ANIMATIONS_NS::PosePostProcessor;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BoneDynamicsSystem>;
+        using Ptr = SR_HTYPES_NS::Ref<BoneDynamicsSystem>;
 
         struct Bone {
             SR_UTILS_NS::GameObject::Ptr pGameObject;

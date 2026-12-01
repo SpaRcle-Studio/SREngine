@@ -114,7 +114,7 @@ namespace SR_CORE_GUI_NS {
         if (!m_pProjectSettings->SaveAsset()) {
             SR_WARN("GameBuildExporter::Build() : failed to save project settings.");
         }
-        SR_HTYPES_NS::SharedPtr<GameBuildJob> job = new GameBuildJob(m_pProjectSettings);
+        SR_HTYPES_NS::Ref<GameBuildJob> job = new GameBuildJob(m_pProjectSettings);
         job->onStatus = [this](SR_UTILS_NS::String text, bool error) {
             m_runtime.Report(std::move(text), error);
         };

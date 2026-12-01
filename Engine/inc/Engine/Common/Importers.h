@@ -5,7 +5,7 @@
 #ifndef SR_ENGINE_IMPORTERS_H
 #define SR_ENGINE_IMPORTERS_H
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_CORE_NS::Importers {
 }

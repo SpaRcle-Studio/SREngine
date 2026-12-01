@@ -677,11 +677,11 @@ namespace SR_CORE_NS {
         if (pGrass && !isGrassMeshNeeded) {
             /// Объект мог прийти из пула с травой и источником прошлого чанка - их нужно сбросить,
             /// иначе перегенерация нарисует траву старого меша на новом месте (двойная трава)
-            pGrass->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>());
+            pGrass->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>());
         }
 
         if (pScatter && !isScatterMeshNeeded) {
-            pScatter->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>(), pCubeChunk->GetLod());
+            pScatter->OnChunkGenerated(terrain, chunk, SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>(), pCubeChunk->GetLod());
         }
 
         if (isGrassMeshNeeded || isScatterMeshNeeded) {
@@ -774,17 +774,17 @@ namespace SR_CORE_NS {
         pChunkData->SetCollisionSettings(pCubeChunk->GetLod() == 0, m_geometryScale, m_collisionSimplifyRatio, m_collisionSimplifyError, surfaceIndicesCount);
     }
 
-    SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> TerrainChunkDataMarchingCubesGenerator::AcquireSurfaceMesh() {
+    SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData> TerrainChunkDataMarchingCubesGenerator::AcquireSurfaceMesh() {
         SR_TRACY_ZONE;
 
         /// Копии указателя делает только этот поток, фоновые только отпускают: единственная ссылка - пул, и её никто не перехватит
         for (auto&& pMesh : m_surfaceMeshPool) {
-            if (pMesh.GetPtrData()->GetStrongCount() == 1) {
+            if (pMesh.GetStrongCount() == 1) {
                 return pMesh;
             }
         }
 
-        auto&& pMesh = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>::MakeShared();
+        auto&& pMesh = SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>::MakeShared();
 
         /// Больше - меш не возвращается в пул и освобождается как обычно
         static constexpr uint32_t maxPooledMeshes = 2048;

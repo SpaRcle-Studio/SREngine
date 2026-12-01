@@ -13,7 +13,7 @@ namespace SR_CORE_GUI_NS {
     class PointerPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<PointerPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<PointerPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
@@ -28,7 +28,7 @@ namespace SR_CORE_GUI_NS {
         bool m_comboOpened = false;
         bool m_isOpened = false;
         bool m_openedByDefault = false;
-        SR_HTYPES_NS::SharedPtr<ObjectPropertyDrawer> m_objectDrawer;
+        SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_objectDrawer;
         std::vector<SR_UTILS_NS::StringAtom> m_typeNames;
 
     };

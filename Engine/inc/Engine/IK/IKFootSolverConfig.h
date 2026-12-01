@@ -17,7 +17,7 @@ namespace SR_CORE_NS {
         using Super = Component;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IKFootSolverConfig>;
+        using Ptr = SR_HTYPES_NS::Ref<IKFootSolverConfig>;
 
     public:
         /// @property

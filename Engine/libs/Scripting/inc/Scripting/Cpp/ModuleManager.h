@@ -8,7 +8,7 @@
 #include <Scripting/macros.h>
 #include <Scripting/Base/BehaviourInstance.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Common/PassKey.h>
 #include <Utils/ECS/SceneObject.h>
 
@@ -181,7 +181,7 @@ namespace SR_SCRIPTING_NS {
 
         SR_NODISCARD bool ExecuteInEditMode() const override;
 
-        void SetInstance(const SR_HTYPES_NS::SharedPtr<CppBehaviour>& pBehaviour, SR_UTILS_NS::PassKey<ModuleManager>) {
+        void SetInstance(const SR_HTYPES_NS::Ref<CppBehaviour>& pBehaviour, SR_UTILS_NS::PassKey<ModuleManager>) {
             m_pBehaviour = pBehaviour;
         }
 
@@ -193,12 +193,11 @@ namespace SR_SCRIPTING_NS {
     };
 
 
-    class SR_SCRIPTING_DLL_API ModuleManager : public SR_HTYPES_NS::SharedPtr<ModuleManager> {
-        using Super = SR_HTYPES_NS::SharedPtr<ModuleManager>;
+    class SR_SCRIPTING_DLL_API ModuleManager : public SR_HTYPES_NS::RefObject<ModuleManager> {
+        using Super = SR_HTYPES_NS::RefObject<ModuleManager>;
     public:
         ModuleManager(CppScriptSystem* pScriptSystem)
-            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-            , m_pScriptSystem(pScriptSystem)
+            : m_pScriptSystem(pScriptSystem)
         { }
 
         ~ModuleManager() override;

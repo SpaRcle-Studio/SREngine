@@ -15,7 +15,7 @@ namespace SR_CORE_GUI_NS {
     class AssetSlotPropertyDrawer : public ObjectPropertyDrawer {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AssetSlotPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<AssetSlotPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;

@@ -44,7 +44,7 @@ namespace SR_CORE_UI_NS {
         void SetSize(float_t size);
         void SetNumberOfSteps(uint32_t steps);
         void SetDirection(ScrollBarDirection direction) { m_direction = direction; }
-        void SetHandle(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::SceneObject>& pHandle);
+        void SetHandle(const SR_HTYPES_NS::Ref<SR_UTILS_NS::SceneObject>& pHandle);
 
         /// @method @evaluate
         SR_NODISCARD float_t GetValue() const noexcept;
@@ -60,8 +60,8 @@ namespace SR_CORE_UI_NS {
     private:
         float_t m_dragOffset = 0.f;
 
-        SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::TransformRect> m_handleRect;
-        SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::TransformRect> m_containerRect;
+        SR_HTYPES_NS::Ref<SR_UTILS_NS::TransformRect> m_handleRect;
+        SR_HTYPES_NS::Ref<SR_UTILS_NS::TransformRect> m_containerRect;
 
     private:
         /// @property

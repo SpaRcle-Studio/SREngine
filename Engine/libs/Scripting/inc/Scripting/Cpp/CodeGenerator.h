@@ -7,7 +7,7 @@
 
 #include <Scripting/Cpp/ScriptModuleInfo.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/FileSystem/Path.h>
 
 namespace SR_SCRIPTING_NS {
@@ -41,17 +41,16 @@ namespace SR_SCRIPTING_NS {
 
     };
 
-    class SR_SCRIPTING_DLL_API CppCodeGenerator : public SR_HTYPES_NS::SharedPtr<CppCodeGenerator> {
-        using Super = SR_HTYPES_NS::SharedPtr<CppCodeGenerator>;
+    class SR_SCRIPTING_DLL_API CppCodeGenerator : public SR_HTYPES_NS::RefObject<CppCodeGenerator> {
+        using Super = SR_HTYPES_NS::RefObject<CppCodeGenerator>;
         constexpr static uint32_t MAX_INCLUDE_DEPTH = 64;
     public:
         explicit CppCodeGenerator(CppScriptSystem* pCppScriptSystem)
-            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-            , m_pCppScriptSystem(pCppScriptSystem)
+            : m_pCppScriptSystem(pCppScriptSystem)
         { }
 
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<CppCodeGenerator>;
+        using Ptr = SR_HTYPES_NS::Ref<CppCodeGenerator>;
 
     public:
         bool Init();

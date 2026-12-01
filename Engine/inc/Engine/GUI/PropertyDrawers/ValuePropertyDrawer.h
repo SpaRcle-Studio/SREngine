@@ -16,7 +16,7 @@ namespace SR_CORE_GUI_NS {
     class ValuePropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ValuePropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<ValuePropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
@@ -33,9 +33,9 @@ namespace SR_CORE_GUI_NS {
         bool m_isOpened = false;
         bool m_openedByDefault = false;
         SR_UTILS_NS::SRHashType m_lastTypeInfoHash = 0;
-        SR_HTYPES_NS::SharedPtr<PropertyDrawerBase> m_drawer;
+        SR_HTYPES_NS::Ref<PropertyDrawerBase> m_drawer;
 
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<EnumPropertyDrawer>> m_enumDrawers;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<EnumPropertyDrawer>> m_enumDrawers;
         SR_UTILS_NS::Vector<bool> m_comboTypeOpenedStack;
         SR_UTILS_NS::Vector<bool> m_comboSizeOpenedStack;
 

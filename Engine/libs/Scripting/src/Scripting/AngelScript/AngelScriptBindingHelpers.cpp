@@ -228,9 +228,9 @@ namespace SR_SCRIPTING_NS {
         }
 
         SR_UTILS_NS::Reflection::Value ShareObject(SR_UTILS_NS::SRClass* pObject) {
-            auto&& pPointer = dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pObject);
+            auto&& pRefObject = dynamic_cast<SR_HTYPES_NS::RefObjectBase*>(pObject);
 
-            if (!pPointer || !pPointer->Valid()) {
+            if (!pRefObject || !pRefObject->GetRefControlBlock()->IsAlive()) {
                 return {};
             }
 
@@ -251,13 +251,11 @@ namespace SR_SCRIPTING_NS {
             }
 
             auto result = SR_UTILS_NS::Reflection::Value::CreateDefault(pPointerType);
-            auto&& pDestination = result.GetSharedPtrBase();
+            auto&& destination = result.GetRefAccessor();
 
-            if (!pDestination) {
+            if (!destination || !destination.AssignSRClass(pObject)) {
                 return {};
             }
-
-            pDestination->SetPointerFromBase(pPointer);
 
             return result;
         }
@@ -271,7 +269,7 @@ namespace SR_SCRIPTING_NS {
                 pAllocation = SR_UTILS_NS::Factory::Instance().CreateBase(pBinding->pOwner->pMeta->GetFactoryName());
 
                 if (pAllocation) {
-                    if (dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pAllocation)) {
+                    if (dynamic_cast<SR_HTYPES_NS::RefObjectBase*>(pAllocation)) {
                         value = ShareObject(pAllocation);
 
                         if (value) {
@@ -293,8 +291,8 @@ namespace SR_SCRIPTING_NS {
                 pObject->pAllocation = pAllocation;
             }
             else {
-                if (auto&& pShared = dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pAllocation)) {
-                    pShared->DecrementPointer();
+                if (auto&& pRefObject = dynamic_cast<SR_HTYPES_NS::RefObjectBase*>(pAllocation)) {
+                    pRefObject->GetRefControlBlock()->DestroyObject();
                 }
                 else {
                     delete pAllocation;

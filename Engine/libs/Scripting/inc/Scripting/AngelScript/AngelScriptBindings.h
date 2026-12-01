@@ -15,7 +15,7 @@
 #include <Utils/Reflection/Property.h>
 #include <Utils/Types/FlatHashMap.h>
 #include <Utils/Types/Set.h>
-#include <Utils/Types/SharedPtrDynamicData.h>
+#include <Utils/Types/RefControlBlock.h>
 #include <Utils/Memory/Allocator.h>
 
 #include <angelscript.h>
@@ -27,7 +27,7 @@ namespace SR_SCRIPTING_NS {
         AngelScriptNativeObject* pAnchor = nullptr;
         SR_UTILS_NS::SRClass* pAllocation = nullptr;
         SR_UTILS_NS::Reflection::Value value;
-        const SR_HTYPES_NS::SharedPtrDynamicData* pSharedControl = nullptr;
+        const SR_HTYPES_NS::RefControlBlock* pSharedControl = nullptr;
         const SR_UTILS_NS::SRClass* pIdentity = nullptr;
         uint32_t references = 1;
 
@@ -200,7 +200,7 @@ namespace SR_SCRIPTING_NS {
         SR_HTYPES_NS::FlatHashMap<int32_t, Type*> m_typesById;
         SR_HTYPES_NS::FlatHashMap<const SR_UTILS_NS::Reflection::TypeInfo*, Type*> m_typesByInfo;
         bool m_hasNameConflicts = false;
-        mutable SR_HTYPES_NS::FlatHashMap<const SR_HTYPES_NS::SharedPtrDynamicData*, AngelScriptNativeObject*> m_sharedObjects;
+        mutable SR_HTYPES_NS::FlatHashMap<const SR_HTYPES_NS::RefControlBlock*, AngelScriptNativeObject*> m_sharedObjects;
         mutable SR_HTYPES_NS::FlatHashMap<const SR_UTILS_NS::SRClass*, AngelScriptNativeObject*> m_nativeObjects;
         SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::MonotonicAllocator> m_nativeObjectPoolAllocator;
         mutable SR_UTILS_NS::Vector<AngelScriptNativeObject*> m_freeNativeObjectPool;

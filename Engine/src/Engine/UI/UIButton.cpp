@@ -6,7 +6,7 @@
 #include <Codegen/UIButton.generated.hpp>
 
 namespace SR_CORE_UI_NS {
-    void UIButton::SetClickReceiver(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::Component>& pReceiver, SR_UTILS_NS::StringAtom method) {
+    void UIButton::SetClickReceiver(const SR_HTYPES_NS::Ref<SR_UTILS_NS::Component>& pReceiver, SR_UTILS_NS::StringAtom method) {
         m_onClickEvents.clear();
         if (pReceiver) {
             auto&& event = m_onClickEvents.emplace_back();

@@ -88,9 +88,7 @@ namespace SR_CORE_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    TerrainScatterPrototype::TerrainScatterPrototype()
-        : SR_HTYPES_NS::SharedPtr<TerrainScatterPrototype>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainScatterPrototype::TerrainScatterPrototype() { }
 
     float_t TerrainScatterPrototype::GetMaxDistance() const noexcept {
         float_t distance = 0.f;
@@ -100,15 +98,11 @@ namespace SR_CORE_NS {
         return distance;
     }
 
-    TerrainScatterLayer::TerrainScatterLayer()
-        : SR_HTYPES_NS::SharedPtr<TerrainScatterLayer>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainScatterLayer::TerrainScatterLayer() { }
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    TerrainScatter::TerrainScatter()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainScatter::TerrainScatter() { }
 
     TerrainScatter::~TerrainScatter() {
         StopWorker();

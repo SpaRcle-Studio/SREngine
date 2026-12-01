@@ -10,7 +10,7 @@
 #include <Utils/TypeTraits/SRClass.h>
 #include <Utils/TypeTraits/SRClassMeta.h>
 #include <Utils/Types/Optional.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Profile/TracyContext.h>
 #include <Utils/Reflection/TypeInfoSerialization.h>
@@ -24,7 +24,7 @@ namespace SR_SCRIPTING_NS::AngelScriptDebugNativeValues {
         if (info.vtable.pIsNull && info.vtable.pIsNull(info, value.Data())) {
             return "null";
         }
-        if (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid()) {
+        if (value.IsSharedPtr() && !value.GetRefAccessor().Valid()) {
             return "null";
         }
         if (info.IsArithmetic()) {
@@ -80,7 +80,7 @@ namespace SR_SCRIPTING_NS::AngelScriptDebugNativeValues {
     }
 
     bool HasChildren(SR_UTILS_NS::Reflection::Value& value) {
-        if (!value || (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid())) {
+        if (!value || (value.IsSharedPtr() && !value.GetRefAccessor().Valid())) {
             return false;
         }
         auto&& info = value.GetTypeInfo();
@@ -108,7 +108,7 @@ namespace SR_SCRIPTING_NS::AngelScriptDebugNativeValues {
     SR_UTILS_NS::Vector<Child> Children(SR_UTILS_NS::Reflection::Value& value) {
         SR_TRACY_ZONE;
         SR_UTILS_NS::Vector<Child> result;
-        if (!value || (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid())) {
+        if (!value || (value.IsSharedPtr() && !value.GetRefAccessor().Valid())) {
             return result;
         }
         auto&& info = value.GetTypeInfo();

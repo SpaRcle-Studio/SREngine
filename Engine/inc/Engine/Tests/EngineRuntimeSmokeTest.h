@@ -26,7 +26,7 @@ namespace SR_CORE_NS::Tests {
         SR_UTILS_NS::TestExecutionResult Run() override;
 
     private:
-        SR_HTYPES_NS::SharedPtr<DelayedActionsState> GetDelayedActionState(Launcher* pLauncher);
+        SR_HTYPES_NS::Ref<DelayedActionsState> GetDelayedActionState(Launcher* pLauncher);
 
     private:
         std::atomic<bool> m_hasErrors = false;

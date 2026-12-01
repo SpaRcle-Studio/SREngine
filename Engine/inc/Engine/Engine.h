@@ -7,7 +7,7 @@
 
 #include <Engine/stdInclude.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/SafeQueue.h>
 
 namespace SR_GRAPH_NS {
@@ -50,18 +50,18 @@ namespace SR_CORE_NS {
     class Application;
 
     /// @noCopyable @noMovable
-    class Engine : public SR_HTYPES_NS::SharedPtr<Engine>, public SR_UTILS_NS::Serializable {
+    class Engine : public SR_HTYPES_NS::RefObject<Engine>, public SR_UTILS_NS::Serializable {
         SR_CLASS()
-        using Super = SR_HTYPES_NS::SharedPtr<Engine>;
-        using WindowPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Window>;
-        using RenderContextPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderContext>;
+        using Super = SR_HTYPES_NS::RefObject<Engine>;
+        using WindowPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::Window>;
+        using RenderContextPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext>;
         using CameraPtr = SR_GTYPES_NS::Camera*;
         using Clock = std::chrono::high_resolution_clock;
-        using PhysicsScenePtr = SR_HTYPES_NS::SharedPtr<SR_PHYSICS_NS::PhysicsScene>;
-        using ScenePtr = SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderScene>;
+        using PhysicsScenePtr = SR_HTYPES_NS::Ref<SR_PHYSICS_NS::PhysicsScene>;
+        using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderScene>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Engine>;
+        using Ptr = SR_HTYPES_NS::Ref<Engine>;
 
     public:
         Engine();
@@ -95,9 +95,9 @@ namespace SR_CORE_NS {
         SR_NODISCARD const ScenePtr& GetScene() const;
         SR_NODISCARD const RenderContextPtr& GetRenderContext() const { return m_renderContext; }
         SR_NODISCARD const RenderScenePtr& GetRenderScene() const;
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::ThreadsWorker>& GetThreadsWorker() const;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<SR_UTILS_NS::ThreadsWorker>& GetThreadsWorker() const;
         SR_NODISCARD const PhysicsScenePtr& GetPhysicsScene() const;
-        SR_NODISCARD WindowPtr GetMainWindow() const { return m_windows.empty() ? SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Window>() : m_windows.front(); }
+        SR_NODISCARD WindowPtr GetMainWindow() const { return m_windows.empty() ? SR_HTYPES_NS::Ref<SR_GRAPH_NS::Window>() : m_windows.front(); }
         SR_NODISCARD WindowPtr GetFocusedWindow() const;
         SR_NODISCARD SR_WORLD_NS::SceneUpdater* GetSceneBuilder() const;
         SR_NODISCARD bool IsActive() const { return m_isActive; }
@@ -149,7 +149,7 @@ namespace SR_CORE_NS {
         float_t m_speed = 1.f;
         SR_UTILS_NS::TimePointType m_timeStart;
 
-        SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::ThreadsWorker> m_threadsWorker;
+        SR_HTYPES_NS::Ref<SR_UTILS_NS::ThreadsWorker> m_threadsWorker;
 
         SR_UTILS_NS::CmdManager* m_cmdManager  = nullptr;
         SR_UTILS_NS::InputDispatcher* m_input = nullptr;

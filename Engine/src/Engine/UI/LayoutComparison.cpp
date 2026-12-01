@@ -25,7 +25,7 @@
 #include <Codegen/LayoutComparison.generated.hpp>
 
 namespace SR_CORE_UI_NS::LayoutComparisonTools {
-    SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject> CreateSchedulingFixture(SR_UTILS_NS::GameObject& host) {
+    SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject> CreateSchedulingFixture(SR_UTILS_NS::GameObject& host) {
         auto pRoot = host.CreateChild("LayoutDirtyFixture");
         pRoot->SetTransform(SR_UTILS_NS::TransformRect::MakeShared<SR_UTILS_NS::TransformRect, SR_UTILS_NS::Transform>());
         auto pGroup = pRoot->AddComponent<SR_UTILS_NS::LayoutGroup>();
@@ -293,7 +293,7 @@ namespace SR_CORE_UI_NS {
             SR_UTILS_NS::String id;
             input.ReadString(id, SR_UTILS_NS::SerializationId::Create("id"));
             const uint64_t count = input.BeginArray(nodesId);
-            SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>> nodes;
+            SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>> nodes;
             bool valid = count > 0;
             for (uint64_t n = 0; valid && n < count; ++n) {
                 valid = input.BeginItem(nodesId, static_cast<uint32_t>(n));

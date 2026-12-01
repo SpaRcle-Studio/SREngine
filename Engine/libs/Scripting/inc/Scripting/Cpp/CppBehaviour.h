@@ -14,11 +14,11 @@
 
 namespace SR_SCRIPTING_NS {
     /// @noCopyable @noMovable
-    class SR_SCRIPTING_DLL_API CppBehaviour : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<CppBehaviour>, public SR_UTILS_NS::NonCopyable {
+    class SR_SCRIPTING_DLL_API CppBehaviour : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<CppBehaviour>, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
-        using Super = SR_HTYPES_NS::SharedPtr<CppBehaviour>;
+        using Super = SR_HTYPES_NS::RefObject<CppBehaviour>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<CppBehaviour>;
+        using Ptr = SR_HTYPES_NS::Ref<CppBehaviour>;
 
     public:
         CppBehaviour();

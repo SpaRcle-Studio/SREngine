@@ -35,7 +35,7 @@ namespace SR_CORE_GUI_NS {
         SR_NODISCARD PropertyDrawerContext CreateDrawerContext(SR_UTILS_NS::Reflection::Value* pValue);
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Texture> m_texture;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Texture> m_texture;
         SR_GRAPH_NS::ImageMetaInfo m_imageMetaInfo;
         SR_GRAPH_NS::ImageMetaInfo m_originalImageMetaInfo;
 

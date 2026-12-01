@@ -61,8 +61,8 @@ namespace SR_PTYPES_NS {
             bool isDirty = true;
         };
     public:
-        using PhysicsScenePtr = SR_HTYPES_NS::SharedPtr<PhysicsScene>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<CollisionShape>;
+        using PhysicsScenePtr = SR_HTYPES_NS::Ref<PhysicsScene>;
+        using Ptr = SR_HTYPES_NS::Ref<CollisionShape>;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
 
     public:

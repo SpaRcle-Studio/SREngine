@@ -7,7 +7,7 @@
 #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
 #include <Scripting/AngelScript/AngelScriptBindings.h>
 #include <Utils/FileSystem/VFS.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_SCRIPTING_NS {
     AngelScriptDebugInspector::~AngelScriptDebugInspector() {
@@ -239,7 +239,7 @@ namespace SR_SCRIPTING_NS {
         if (pReference->pAnchor && !pReference->pAnchor->IsAlive()) {
             return false;
         }
-        return !pReference->value.IsSharedPtr() || pReference->value.GetSharedPtrBase()->Valid();
+        return !pReference->value.IsSharedPtr() || pReference->value.GetRefAccessor().Valid();
     }
 
     SR_UTILS_NS::SerializationNode AngelScriptDebugInspector::Variables(int64_t reference, int64_t start, int64_t count) {

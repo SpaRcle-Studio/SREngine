@@ -9,7 +9,7 @@
 
 #include <Graphics/Animations/AnimationGraph.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_ANIMATIONS_NS {
     class Animator;
@@ -17,7 +17,7 @@ namespace SR_ANIMATIONS_NS {
 
 namespace SR_CORE_GUI_NS {
     struct AnimatorEditorContext {
-        using GraphPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Animations::AnimationGraph>;
+        using GraphPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::Animations::AnimationGraph>;
 
         uint64_t openedStateMachineNodeIndex = SR_ID_INVALID;
         GraphPtr pGraph;

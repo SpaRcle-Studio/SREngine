@@ -17,7 +17,7 @@ namespace SR_SCRIPTING_NS {
             return SR_UTILS_NS::EntityRefExtractTypeName<T>();
         }
 
-        SR_NODISCARD bool IsApplicable(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::Entity>& pEntity) const noexcept override {
+        SR_NODISCARD bool IsApplicable(const SR_HTYPES_NS::Ref<SR_UTILS_NS::Entity>& pEntity) const noexcept override {
             if (!pEntity) {
                 SRHalt("BehaviourRef::IsApplicable() : entity is null!");
                 return false;
@@ -46,7 +46,7 @@ namespace SR_SCRIPTING_NS {
             // return false;
         }
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<T> GetBehaviour() const {
+        SR_NODISCARD SR_HTYPES_NS::Ref<T> GetBehaviour() const {
             SR_TRACY_ZONE;
             auto&& pEntity = GetEntity();
             static const auto&& meta = Behaviour::GetClassStaticName();

@@ -11,7 +11,7 @@ namespace SR_CORE_GUI_NS {
     class ResourceRefPropertyDrawer : public ObjectPropertyDrawer {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ResourceRefPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<ResourceRefPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;

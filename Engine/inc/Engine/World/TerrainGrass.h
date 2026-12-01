@@ -11,7 +11,7 @@
 #include <Utils/Math/AABB.h>
 #include <Utils/Types/FlatHashMap.h>
 #include <Utils/Types/Thread.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_CORE_NS {
     class Terrain;
@@ -41,12 +41,10 @@ namespace SR_CORE_NS {
 
     /// Меш поверхности чанка, общий для травы и объектов на поверхности. Его читают их фоновые потоки,
     /// поэтому после передачи не меняется. Копии указателя делает только поток сцены
-    class TerrainGrassSourceMeshData : public SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> {
-        using Super = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
+    class TerrainGrassSourceMeshData : public SR_HTYPES_NS::RefObject<TerrainGrassSourceMeshData> {
+        using Super = SR_HTYPES_NS::RefObject<TerrainGrassSourceMeshData>;
     public:
-        TerrainGrassSourceMeshData()
-            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        TerrainGrassSourceMeshData() { }
 
         TerrainGrassSourceMesh data;
     };
@@ -59,12 +57,12 @@ namespace SR_CORE_NS {
     /// Генерация идёт в фоновом потоке, рендер - см. TerrainGrassRenderer.
 
     /// @noCopyable @noMovable
-    class TerrainGrass : public SR_HTYPES_NS::SharedPtr<TerrainGrass>, public SR_UTILS_NS::Serializable {
+    class TerrainGrass : public SR_HTYPES_NS::RefObject<TerrainGrass>, public SR_UTILS_NS::Serializable {
         friend TerrainGrassThreadLocal;
-        using Super = SR_HTYPES_NS::SharedPtr<TerrainGrass>;
+        using Super = SR_HTYPES_NS::RefObject<TerrainGrass>;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainGrass>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainGrass>;
 
     public:
         TerrainGrass();
@@ -76,7 +74,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD uint32_t GetMaxTerrainLod() const noexcept { return m_maxTerrainLod; }
 
         /// Поток сцены. Генерация пойдёт в фоне. Пустой меш (или nullptr) - травы у чанка нет
-        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>& pMesh);
+        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>& pMesh);
         void OnChunkDeactivated(ITerrainChunk& chunk);
         /// Первичная генерация травы чанка завершена (результат применён) или травы у чанка нет
         SR_NODISCARD bool IsChunkReady(const ITerrainChunk& chunk) const;
@@ -91,11 +89,11 @@ namespace SR_CORE_NS {
 
     private:
         /// Исходный меш чанка, общий для задачи генерации и для последующих перегенераций
-        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
+        using SourceMeshPtr = SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>;
 
         struct Task {
             uint64_t generation = 0;
-            SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer> pRenderer;
+            SR_HTYPES_NS::Ref<TerrainGrassRenderer> pRenderer;
             SourceMeshPtr pMesh;
             /// Позиция наблюдателя, от которой отбираются травинки по LOD (дальние не генерируются)
             SR_MATH_NS::FVector3 observer;
@@ -120,7 +118,7 @@ namespace SR_CORE_NS {
 
         struct Result {
             uint64_t generation = 0;
-            SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer> pRenderer;
+            SR_HTYPES_NS::Ref<TerrainGrassRenderer> pRenderer;
             SR_UTILS_NS::Vector<TerrainGrassInstance> instances;
             SR_UTILS_NS::Vector<TerrainGrassCell> cells;
         };
@@ -157,11 +155,11 @@ namespace SR_CORE_NS {
 
         /// Приминатели и следы - в мировых координатах, наблюдатель травы - в координатах террейна
         void UpdateBenders(float_t dt, const SR_MATH_NS::FVector3& terrainOrigin);
-        void QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver);
+        void QueueGeneration(const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver);
         SR_NODISCARD static float_t DistanceToBounds(const SR_MATH_NS::FVector3& point, const SR_MATH_NS::FVector3& boundsMin, const SR_MATH_NS::FVector3& boundsMax);
         void UpdateRegeneration(const SR_MATH_NS::FVector3& observer);
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
+        SR_NODISCARD SR_HTYPES_NS::Ref<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
         SR_NODISCARD uint64_t NextGeneration(TerrainGrassRenderer* pRenderer);
 
     private:
@@ -249,9 +247,9 @@ namespace SR_CORE_NS {
         uint32_t m_drawnInstances = 0;
 
     private:
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>> m_renderers;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainGrassRenderer>> m_renderers;
         /// Отключённые рендереры, у которых ещё живы старые буферы инстансов (ждут смены кадров свапчейна)
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>> m_retiredRenderers;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainGrassRenderer>> m_retiredRenderers;
         SR_HTYPES_NS::FlatHashMap<TerrainGrassRenderer*, uint64_t> m_generations;
         /// Исходный меш чанка - для перегенерации при смещении наблюдателя
         SR_HTYPES_NS::FlatHashMap<TerrainGrassRenderer*, Source> m_sources;

@@ -820,8 +820,8 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
         f.write(f'\t' * (tabs + 1) + f'}}\n\n')
 
     f.write(f'\t' * (tabs + 1) + f'if (meta.pDefaultInstance) {{' + '\n')
-    f.write(f'\t' * (tabs + 2) + f'if constexpr (std::is_base_of_v<SpaRcle::Utils::Types::SharedPtrBase, {class_name}>) {{' + '\n')
-    f.write(f'\t' * (tabs + 3) + f'const auto count = dynamic_cast<SpaRcle::Utils::Types::SharedPtrBase*>(meta.pDefaultInstance)->GetStrongCount();' + '\n')
+    f.write(f'\t' * (tabs + 2) + f'if constexpr (std::is_base_of_v<SpaRcle::Utils::Types::RefObjectBase, {class_name}>) {{' + '\n')
+    f.write(f'\t' * (tabs + 3) + f'const auto count = dynamic_cast<SpaRcle::Utils::Types::RefObjectBase*>(meta.pDefaultInstance)->GetStrongCount();' + '\n')
     f.write(f'\t' * (tabs + 3) + f'if (count != 0) {{\n')
     f.write(f'\t' * (tabs + 4) + f'SpaRcle::Utils::Breakpoint();\n')
     f.write(f'\t' * (tabs + 4) + f'std::cerr << "Warning: Deleting default instance of shared pointer type {class_name} with zero strong references!" << std::endl;\n')

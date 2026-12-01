@@ -8,7 +8,7 @@
 #include <Engine/macros.h>
 
 #include <Utils/Types/ObjectPool.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SpaRcle::AI {
     using NeuronId = uint64_t;
@@ -37,10 +37,10 @@ namespace SpaRcle::AI {
 
     };
 
-    class NeuralNetwork : public SR_HTYPES_NS::SharedPtr<NeuralNetwork> {
-        using Super = SR_HTYPES_NS::SharedPtr<NeuralNetwork>;
+    class NeuralNetwork : public SR_HTYPES_NS::RefObject<NeuralNetwork> {
+        using Super = SR_HTYPES_NS::RefObject<NeuralNetwork>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<NeuralNetwork>;
+        using Ptr = SR_HTYPES_NS::Ref<NeuralNetwork>;
 
     public:
         NeuralNetwork();

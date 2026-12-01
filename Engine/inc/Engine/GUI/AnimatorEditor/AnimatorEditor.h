@@ -11,7 +11,7 @@
 #include <Graphics/Animations/AnimationGraphNode.h>
 
 #include <Utils/Resources/Asset.h>
-#include <Utils/Types/WeakPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_CORE_GUI_NS {
     class ObjectPropertyDrawer;
@@ -47,10 +47,10 @@ namespace SR_CORE_GUI_NS {
 
     protected:
         SR_ANIMATIONS_NS::AnimationGraph::Ptr m_pActiveGraph;
-        SR_HTYPES_NS::SharedPtr<SR_ANIMATIONS_NS::Animator> m_animator;
-        SR_HTYPES_NS::WeakPtr<SR_ANIMATIONS_NS::AnimationGraphNodeStateMachine> m_pActiveStateMachine;
+        SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
+        SR_HTYPES_NS::WeakRef<SR_ANIMATIONS_NS::AnimationGraphNodeStateMachine> m_pActiveStateMachine;
 
-        SR_HTYPES_NS::SharedPtr<ObjectPropertyDrawer> m_propertyDrawer;
+        SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Subscription m_doInspectEntitySubscription;
         SR_UTILS_NS::Subscription m_onCommandUndoSubscription;
         SR_UTILS_NS::Subscription m_onCommandRedoSubscription;

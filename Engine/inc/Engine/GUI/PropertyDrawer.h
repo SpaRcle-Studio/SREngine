@@ -78,7 +78,7 @@ namespace SR_CORE_GUI_NS {
         SR_HTYPES_NS::Function<void(SR_UTILS_NS::SRClass*, const SR_UTILS_NS::Reflection::Property&, const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>&)> revertPropertyCallback;
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> propertyPath;
         SR_UTILS_NS::Reflection::EditorPropertyParams editorPropertyParams;
-        SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::Component> pComponent;
+        SR_HTYPES_NS::Ref<SR_UTILS_NS::Component> pComponent;
         uint64_t propertyIndex = 0;
         SR_UTILS_NS::StringAtom customDisplayName;
         SR_UTILS_NS::Reflection::Value* pValue = nullptr;
@@ -95,14 +95,12 @@ namespace SR_CORE_GUI_NS {
     };
 
     /// @abstract @noCopyable @noMovable @dontScript
-    class PropertyDrawerBase : public SR_UTILS_NS::SRClass, public SR_HTYPES_NS::SharedPtr<PropertyDrawerBase> {
+    class PropertyDrawerBase : public SR_UTILS_NS::SRClass, public SR_HTYPES_NS::RefObject<PropertyDrawerBase> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<PropertyDrawerBase>;
+        using Ptr = SR_HTYPES_NS::Ref<PropertyDrawerBase>;
 
-        PropertyDrawerBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        PropertyDrawerBase() { }
 
         virtual PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) { return {}; }
 
@@ -115,7 +113,7 @@ namespace SR_CORE_GUI_NS {
         void DrawTitleContextMenu(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback);
         virtual void CustomTitleContextMenu(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback) { }
 
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderContext>& GetRenderContext() const;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext>& GetRenderContext() const;
 
         SR_UTILS_NS::Optional<uint64_t> SearchComboBox(const PropertyDrawerContext& context,
                             const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>& types,
@@ -124,7 +122,7 @@ namespace SR_CORE_GUI_NS {
                             SR_UTILS_NS::StringView defaultValue);
 
     private:
-        mutable SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderContext> m_context;
+        mutable SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext> m_context;
         SR_UTILS_NS::String m_searchBuffer;
 
     };
@@ -156,7 +154,7 @@ namespace SR_CORE_GUI_NS {
     class BoolPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BoolPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<BoolPropertyDrawer>;
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
     };
@@ -164,7 +162,7 @@ namespace SR_CORE_GUI_NS {
     class NumericPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<NumericPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<NumericPropertyDrawer>;
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
     };
@@ -172,7 +170,7 @@ namespace SR_CORE_GUI_NS {
     class AABBPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AABBPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<AABBPropertyDrawer>;
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
 
@@ -184,7 +182,7 @@ namespace SR_CORE_GUI_NS {
     class FColorPropertyDrawer : public PropertyDrawerBase {
     SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FColorPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<FColorPropertyDrawer>;
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
 
@@ -193,7 +191,7 @@ namespace SR_CORE_GUI_NS {
     class OptionalPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<OptionalPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<OptionalPropertyDrawer>;
     public:
         ~OptionalPropertyDrawer() override;
 

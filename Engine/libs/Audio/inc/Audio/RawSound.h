@@ -16,7 +16,7 @@ namespace SR_AUDIO_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::IResource;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RawSound>;
+        using Ptr = SR_HTYPES_NS::Ref<RawSound>;
 
     public:
         RawSound();

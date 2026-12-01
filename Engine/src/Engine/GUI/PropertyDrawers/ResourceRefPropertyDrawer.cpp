@@ -151,7 +151,7 @@ namespace SR_CORE_GUI_NS {
                     SR_IMMEDIATE_GUI_NS::SameLine();
                 }
 
-                SR_UTILS_NS::SRClass* pClassValue = pResource->GetSRClass();
+                SR_UTILS_NS::SRClass* pClassValue = pResource.GetSRClass();
                 PropertyDrawerContext propertyContext = context;
                 auto&& valueRef = SR_UTILS_NS::Reflection::Value::CreateRef(*pClassValue);
                 propertyContext.pValue = &valueRef;

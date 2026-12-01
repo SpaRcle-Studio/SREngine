@@ -11,7 +11,7 @@
 #include <Physics/Rigidbody.h>
 #include <Physics/3D/Rigidbody3D.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_PHYSICS_NS {
     class LibraryImpl;
@@ -22,8 +22,8 @@ namespace SR_PHYSICS_NS {
     public:
         using Super = SR_UTILS_NS::NonCopyable;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
-        using RigidbodyPtr = SR_HTYPES_NS::SharedPtr<SR_PTYPES_NS::Rigidbody>;
-        using CharacterControllerPtr = SR_HTYPES_NS::SharedPtr<SR_PHYSICS_NS::CharacterController>;
+        using RigidbodyPtr = SR_HTYPES_NS::Ref<SR_PTYPES_NS::Rigidbody>;
+        using CharacterControllerPtr = SR_HTYPES_NS::Ref<SR_PHYSICS_NS::CharacterController>;
         using Space = SR_UTILS_NS::Measurement;
     public:
         explicit PhysicsWorld(LibraryPtr pLibrary, Space space);

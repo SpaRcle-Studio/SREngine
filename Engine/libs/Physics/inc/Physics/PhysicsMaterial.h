@@ -29,7 +29,7 @@ namespace SR_PTYPES_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Asset;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<PhysicsMaterial>;
+        using Ptr = SR_HTYPES_NS::Ref<PhysicsMaterial>;
 
     public:
         PhysicsMaterial();

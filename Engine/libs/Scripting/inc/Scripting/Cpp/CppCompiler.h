@@ -8,7 +8,7 @@
 #include <Scripting/macros.h>
 
 #include <Utils/Serialization/Serializable.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/FileSystem/Path.h>
 
 namespace SR_SCRIPTING_NS {
@@ -42,15 +42,14 @@ namespace SR_SCRIPTING_NS {
         SR_UTILS_NS::Path compilerPath;
     };
 
-    class SR_SCRIPTING_DLL_API CppCompiler : public SR_HTYPES_NS::SharedPtr<CppCompiler> {
-        using Super = SR_HTYPES_NS::SharedPtr<CppCompiler>;
+    class SR_SCRIPTING_DLL_API CppCompiler : public SR_HTYPES_NS::RefObject<CppCompiler> {
+        using Super = SR_HTYPES_NS::RefObject<CppCompiler>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<CppCompiler>;
+        using Ptr = SR_HTYPES_NS::Ref<CppCompiler>;
 
     public:
         CppCompiler(CppScriptSystem* pCppScriptSystem)
-            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-            , m_pCppScriptSystem(pCppScriptSystem)
+            : m_pCppScriptSystem(pCppScriptSystem)
         { }
 
         ~CppCompiler() override;

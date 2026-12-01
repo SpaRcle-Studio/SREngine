@@ -86,7 +86,7 @@ namespace SR_CORE_GUI_NS {
             array.Resize(array.Size() + 1);
             if (context.GetEditorParams().IsNotNull()) {
                 if (const auto newElementValue = array.Back(); newElementValue.GetTypeInfo().kind == SR_UTILS_NS::Reflection::TypeKind::SharedPtr) {
-                    if (auto&& pSharedPtrBase = newElementValue.GetSharedPtrBase()) {
+                    if (auto&& refAccessor = newElementValue.GetRefAccessor()) {
                         SR_UTILS_NS::StringAtom typeName = newElementValue.GetTypeInfo().pNext[0]->name;
                         if (SR_UTILS_NS::Factory::Instance().IsAbstract(typeName)) {
                             auto&& inheritances = SR_UTILS_NS::Factory::Instance().GetInheritances(typeName);
@@ -103,7 +103,7 @@ namespace SR_CORE_GUI_NS {
                         }
                         else {
                             if (auto&& pInstance = SR_UTILS_NS::Factory::Instance().CreateBase(typeName)) {
-                                pSharedPtrBase->SetPointerFromBase(dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pInstance));
+                                refAccessor.AssignSRClass(pInstance);
                             }
                             else {
                                 SRHalt("VectorPropertyDrawer::Draw() : failed to create instance of type {}!", typeName);
@@ -111,7 +111,7 @@ namespace SR_CORE_GUI_NS {
                         }
                     }
                     else {
-                        SRHalt("VectorPropertyDrawer::Draw() : new element is smart pointer, but GetSharedPtrBase() returned nullptr!");
+                        SRHalt("VectorPropertyDrawer::Draw() : new element is smart pointer, but GetRefAccessor() returned an empty accessor!");
                     }
                 }
             }
@@ -160,7 +160,7 @@ namespace SR_CORE_GUI_NS {
 
                     if (copy || cut) {
                         //SR_UTILS_NS::SRASerializer serializer;
-                        //SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::SharedPtr(pComponent), serializeId);
+                        //SR_UTILS_NS::Serialization::Save(serializer, SR_HTYPES_NS::Ref(pComponent), serializeId);
                         //std::string encoded = SR_UTILS_NS::StringUtils::Base64Encode(serializer.ToString());
                         //SR_PLATFORM_NS::TextToClipboard(serializeId.GetName() + encoded);
                     }

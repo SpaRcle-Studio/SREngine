@@ -72,7 +72,7 @@ namespace SR_CORE_NS {
     class EditorSettings : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<EditorSettings>;
+        using Ptr = SR_HTYPES_NS::Ref<EditorSettings>;
         using Theme = SR_UTILS_NS::ResourceRef<SR_IMMEDIATE_GUI_NS::ImGUITheme>;
 
     public:

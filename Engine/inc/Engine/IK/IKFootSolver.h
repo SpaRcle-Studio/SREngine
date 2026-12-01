@@ -19,7 +19,7 @@ namespace SR_CORE_NS {
         using Super = Component;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IKFootSolver>;
+        using Ptr = SR_HTYPES_NS::Ref<IKFootSolver>;
 
     public:
         void OnDisable() override;

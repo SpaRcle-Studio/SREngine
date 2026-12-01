@@ -14,7 +14,7 @@ namespace SR_CORE_GUI_NS {
         SR_CLASS()
         using Super = ObjectPropertyDrawer;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TransformRectPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<TransformRectPropertyDrawer>;
 
     public:
         TransformRectPropertyDrawer();

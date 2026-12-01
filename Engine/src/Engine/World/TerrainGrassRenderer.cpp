@@ -533,9 +533,7 @@ namespace SR_CORE_NS {
         MarkUniformsDirty();
     }
 
-    TerrainGrassBenders::TerrainGrassBenders()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainGrassBenders::TerrainGrassBenders() { }
 
     void TerrainGrassBenders::SetBenders(const SR_UTILS_NS::Vector<TerrainGrassBenderGPU>& benders) {
         std::lock_guard lock(m_mutex);

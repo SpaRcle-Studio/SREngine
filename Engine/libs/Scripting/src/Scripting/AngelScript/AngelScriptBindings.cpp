@@ -68,7 +68,7 @@ namespace SR_SCRIPTING_NS {
         if (pAnchor && !pAnchor->IsAlive()) {
             return false;
         }
-        if (auto&& pPointer = value.GetSharedPtrBase(); pPointer && !pPointer->Valid()) {
+        if (auto&& accessor = value.GetRefAccessor(); accessor && !accessor.Valid()) {
             return false;
         }
         return true;
@@ -1155,7 +1155,7 @@ namespace SR_SCRIPTING_NS {
             return pObject->IsAlive() ? Convert(pObject->value, expected) : SR_UTILS_NS::Reflection::Value();
         }
         if (expected.kind == SR_UTILS_NS::Reflection::TypeKind::NativeHandle) {
-            if (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid()) {
+            if (value.IsSharedPtr() && !value.GetRefAccessor().Valid()) {
                 return SR_UTILS_NS::Reflection::Value::CreateDefault(&expected);
             }
             auto payload = expected.detailedSize ? value.Ref() : CopyValue(Convert(value, *expected.pNext[0]));
@@ -1244,7 +1244,7 @@ namespace SR_SCRIPTING_NS {
             *result.Cast<int32_t>() = static_cast<int32_t>(pReflector->ReadEnumValueFromPointerInternal(value.Data()));
             return result;
         }
-        if (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid()) {
+        if (value.IsSharedPtr() && !value.GetRefAccessor().Valid()) {
             return expected.kind == SR_UTILS_NS::Reflection::TypeKind::SharedPtr ? SR_UTILS_NS::Reflection::Value::CreateDefault(&expected) : SR_UTILS_NS::Reflection::Value();
         }
 
@@ -1265,7 +1265,7 @@ namespace SR_SCRIPTING_NS {
 
             auto&& pObject = value.GetSRClass();
 
-            if (!pObject || !dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pObject)) {
+            if (!pObject || !dynamic_cast<SR_HTYPES_NS::RefObjectBase*>(pObject)) {
                 return {};
             }
 
@@ -1368,7 +1368,7 @@ namespace SR_SCRIPTING_NS {
             return SR_UTILS_NS::Reflection::Value::Create(CopyValue(*source.Cast<SR_UTILS_NS::Reflection::Value>()));
         }
 
-        if (source.IsSharedPtr() && !source.GetSharedPtrBase()->Valid()) {
+        if (source.IsSharedPtr() && !source.GetRefAccessor().Valid()) {
             return SR_UTILS_NS::Reflection::Value::CreateDefault(&info);
         }
 
@@ -1484,16 +1484,16 @@ namespace SR_SCRIPTING_NS {
             return nullptr;
         }
 
-        const SR_HTYPES_NS::SharedPtrDynamicData* pSharedControl = nullptr;
+        const SR_HTYPES_NS::RefControlBlock* pSharedControl = nullptr;
         const SR_UTILS_NS::SRClass* pIdentity = nullptr;
 
         if (value.IsSharedPtr()) {
-            auto&& pPointer = value.GetSharedPtrBase();
-            if (!pPointer || !pPointer->Valid()) {
+            auto&& accessor = value.GetRefAccessor();
+            if (!accessor.Valid()) {
                 return nullptr;
             }
 
-            pSharedControl = pPointer->GetPtrData();
+            pSharedControl = accessor.GetControlBlock();
 
             if (auto existing = m_sharedObjects.find(pSharedControl); existing != m_sharedObjects.end()) {
                 existing->second->AddRef();
@@ -1745,7 +1745,7 @@ namespace SR_SCRIPTING_NS {
                 return CopyTo(value, destination);
             }
 
-            if (value.IsSharedPtr() && !value.GetSharedPtrBase()->Valid()) {
+            if (value.IsSharedPtr() && !value.GetRefAccessor().Valid()) {
                 if (!(id & asTYPEID_OBJHANDLE)) {
                     return false;
                 }

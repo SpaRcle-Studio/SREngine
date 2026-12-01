@@ -24,8 +24,8 @@ namespace SR_CORE_NS {
     class ITerrainChunk;
 
     /// @abstract
-    class ITerrainChunkData : public SR_HTYPES_NS::SharedPtr<ITerrainChunkData>, public SR_UTILS_NS::Serializable {
-        using Super = SR_HTYPES_NS::SharedPtr<ITerrainChunkData>;
+    class ITerrainChunkData : public SR_HTYPES_NS::RefObject<ITerrainChunkData>, public SR_UTILS_NS::Serializable {
+        using Super = SR_HTYPES_NS::RefObject<ITerrainChunkData>;
         SR_CLASS()
     public:
         ITerrainChunkData();
@@ -47,8 +47,8 @@ namespace SR_CORE_NS {
     };
 
     /// @abstract
-    class ITerrainChunk : public SR_HTYPES_NS::SharedPtr<ITerrainChunk>, public SR_UTILS_NS::Serializable {
-        using Super = SR_HTYPES_NS::SharedPtr<ITerrainChunk>;
+    class ITerrainChunk : public SR_HTYPES_NS::RefObject<ITerrainChunk>, public SR_UTILS_NS::Serializable {
+        using Super = SR_HTYPES_NS::RefObject<ITerrainChunk>;
         SR_CLASS()
     public:
         /// Generating - данные генерируются асинхронно (см. ITerrainChunkDataGenerator::BeginChunkData)
@@ -93,8 +93,8 @@ namespace SR_CORE_NS {
     };
 
     /// @abstract
-    class ITerrainChunkDataGenerator : public SR_HTYPES_NS::SharedPtr<ITerrainChunkDataGenerator>, public SR_UTILS_NS::Serializable {
-        using Super = SR_HTYPES_NS::SharedPtr<ITerrainChunkDataGenerator>;
+    class ITerrainChunkDataGenerator : public SR_HTYPES_NS::RefObject<ITerrainChunkDataGenerator>, public SR_UTILS_NS::Serializable {
+        using Super = SR_HTYPES_NS::RefObject<ITerrainChunkDataGenerator>;
         SR_CLASS()
     public:
         ITerrainChunkDataGenerator();
@@ -121,8 +121,8 @@ namespace SR_CORE_NS {
     };
 
     /// @abstract
-    class ITerrainChunkGenerator : public SR_HTYPES_NS::SharedPtr<ITerrainChunkGenerator>, public SR_UTILS_NS::Serializable {
-        using Super = SR_HTYPES_NS::SharedPtr<ITerrainChunkGenerator>;
+    class ITerrainChunkGenerator : public SR_HTYPES_NS::RefObject<ITerrainChunkGenerator>, public SR_UTILS_NS::Serializable {
+        using Super = SR_HTYPES_NS::RefObject<ITerrainChunkGenerator>;
         SR_CLASS()
     public:
         ITerrainChunkGenerator();

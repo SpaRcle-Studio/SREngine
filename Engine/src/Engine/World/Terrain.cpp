@@ -12,13 +12,9 @@
 #include <Codegen/Terrain.generated.hpp>
 
 namespace SR_CORE_NS {
-    ITerrainChunkData::ITerrainChunkData()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    ITerrainChunkData::ITerrainChunkData() { }
 
-    ITerrainChunk::ITerrainChunk()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    ITerrainChunk::ITerrainChunk() { }
 
     bool ITerrainChunk::IsGrassReady() const {
         return !m_grass || m_grass->IsChunkReady(*this);
@@ -111,13 +107,9 @@ namespace SR_CORE_NS {
         m_freeObjects.pop_back();
     }
 
-    ITerrainChunkGenerator::ITerrainChunkGenerator()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    ITerrainChunkGenerator::ITerrainChunkGenerator() { }
 
-    ITerrainChunkDataGenerator::ITerrainChunkDataGenerator()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    ITerrainChunkDataGenerator::ITerrainChunkDataGenerator() { }
 
     void Terrain::Update(float_t dt) {
         Super::Update(dt);

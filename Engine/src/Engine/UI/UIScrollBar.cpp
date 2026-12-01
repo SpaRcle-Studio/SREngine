@@ -71,7 +71,7 @@ namespace SR_CORE_UI_NS {
         RefreshHandleLayout();
     }
 
-    void UIScrollBar::SetHandle(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::SceneObject>& pHandle) {
+    void UIScrollBar::SetHandle(const SR_HTYPES_NS::Ref<SR_UTILS_NS::SceneObject>& pHandle) {
         m_handle.SetEntityId(pHandle->GetEntityId());
         RefreshHandleLayout();
     }

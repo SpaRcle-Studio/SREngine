@@ -5,9 +5,7 @@
 #include <Engine/AI/Network.h>
 
 namespace SpaRcle::AI {
-    NeuralNetwork::NeuralNetwork()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    NeuralNetwork::NeuralNetwork() { }
 
     NeuronId NeuralNetwork::AddNeuron() {
         SR_TRACY_ZONE;

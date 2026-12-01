@@ -11,7 +11,7 @@ namespace SR_CORE_GUI_NS {
     class RectPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RectPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<RectPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
@@ -21,7 +21,7 @@ namespace SR_CORE_GUI_NS {
     class MarginPropertyDrawer : public PropertyDrawerBase {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<MarginPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<MarginPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;

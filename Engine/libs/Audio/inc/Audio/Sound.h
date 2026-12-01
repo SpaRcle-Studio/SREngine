@@ -19,7 +19,7 @@ namespace SR_AUDIO_NS {
         using Handle = void*;
         using Super = SR_UTILS_NS::IResource;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Sound>;
+        using Ptr = SR_HTYPES_NS::Ref<Sound>;
 
     public:
         Sound();
@@ -45,10 +45,10 @@ namespace SR_AUDIO_NS {
         bool Unload() override;
 
     private:
-        void SetRawSound(const SR_HTYPES_NS::SharedPtr<RawSound>& pRawSound);
+        void SetRawSound(const SR_HTYPES_NS::Ref<RawSound>& pRawSound);
 
     private:
-        SR_HTYPES_NS::SharedPtr<RawSound> m_rawSound;
+        SR_HTYPES_NS::Ref<RawSound> m_rawSound;
         SoundData* m_data = nullptr;
 
     };

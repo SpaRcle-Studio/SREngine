@@ -10,7 +10,7 @@
 #include <Utils/Common/Measurement.h>
 #include <Utils/Common/Singleton.h>
 #include <Utils/Math/Vector3.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_PTYPES_NS {
     class PhysicsMaterial;
@@ -33,7 +33,7 @@ namespace SR_PHYSICS_NS {
         SR_NODISCARD LibraryImpl* GetActiveLibrary(Space space);
         SR_NODISCARD LibraryTypes GetSupportedLibraries() const;
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<SR_PTYPES_NS::PhysicsMaterial> GetDefaultMaterial() const noexcept { return m_defaultMaterial; }
+        SR_NODISCARD SR_HTYPES_NS::Ref<SR_PTYPES_NS::PhysicsMaterial> GetDefaultMaterial() const noexcept { return m_defaultMaterial; }
 
     protected:
         void InitSingleton() override;
@@ -44,7 +44,7 @@ namespace SR_PHYSICS_NS {
         SR_UTILS_NS::Map<Space, LibraryType> m_activeLibs;
         SR_UTILS_NS::Set<LibraryType> m_supportedLibs;
 
-        SR_HTYPES_NS::SharedPtr<SR_PTYPES_NS::PhysicsMaterial> m_defaultMaterial;
+        SR_HTYPES_NS::Ref<SR_PTYPES_NS::PhysicsMaterial> m_defaultMaterial;
     };
 }
 

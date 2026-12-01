@@ -7,7 +7,6 @@
 
 #include <Engine/Engine.h>
 
-#include <Utils/Types/SharedPtrBaseHolder.h>
 #include <Utils/CommandManager/CmdManager.h>
 #include <Utils/ECS/EntityController.h>
 #include <Utils/ECS/GameObject.h>
@@ -38,7 +37,7 @@ namespace SR_CORE_NS::Commands {
 
     class IEngineReversibleCommand : public SR_UTILS_NS::ReversibleCommand {
     public:
-        using EnginePtr = SR_HTYPES_NS::SharedPtr<Engine>;
+        using EnginePtr = SR_HTYPES_NS::Ref<Engine>;
     public:
         explicit IEngineReversibleCommand(EnginePtr pEngine)
             : m_engine(std::move(pEngine))
@@ -46,8 +45,8 @@ namespace SR_CORE_NS::Commands {
         { }
 
     protected:
-        SR_HTYPES_NS::SharedPtr<Engine> m_engine;
-        SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene> m_scene;
+        SR_HTYPES_NS::Ref<Engine> m_engine;
+        SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene> m_scene;
 
     };
 
@@ -194,9 +193,9 @@ namespace SR_CORE_NS::Commands {
 
     class SerializableChange : public IEngineReversibleCommand {
         using Super = IEngineReversibleCommand;
-        using SerializablePtr = SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::SRClass>;
+        using SerializablePtr = SR_HTYPES_NS::Ref<SR_UTILS_NS::SRClass>;
     public:
-        SerializableChange(const EnginePtr& pEngine, SR_UTILS_NS::SharedPtrBaseHolder pSerializable, SR_UTILS_NS::ISerializer::UniquePtr pOld)
+        SerializableChange(const EnginePtr& pEngine, SerializablePtr pSerializable, SR_UTILS_NS::ISerializer::UniquePtr pOld)
             : Super(pEngine)
             , m_pSerializable(std::move(pSerializable))
             , m_pOld(std::move(pOld))
@@ -210,7 +209,7 @@ namespace SR_CORE_NS::Commands {
         bool Undo() override;
 
     private:
-        SR_UTILS_NS::SharedPtrBaseHolder m_pSerializable;
+        SerializablePtr m_pSerializable;
         SR_UTILS_NS::ISerializer::UniquePtr m_pNew;
         SR_UTILS_NS::ISerializer::UniquePtr m_pOld;
 

@@ -80,7 +80,7 @@ namespace SR_CORE_NS {
     class ProjectSettings : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ProjectSettings>;
+        using Ptr = SR_HTYPES_NS::Ref<ProjectSettings>;
 
     public:
         const GameBuildProfile& GetActiveProfile() const;

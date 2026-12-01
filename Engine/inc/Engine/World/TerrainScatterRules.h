@@ -8,7 +8,7 @@
 #include <Engine/stdInclude.h>
 
 #include <Utils/Serialization/Serializable.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Math/Vector3.h>
 
 namespace SR_CORE_NS {
@@ -64,10 +64,10 @@ namespace SR_CORE_NS {
     /// Слой перемножает результаты всех своих правил. Вызывается из фонового потока -
     /// Evaluate не должен менять состояние правила.
     /// @abstract
-    class TerrainScatterRule : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<TerrainScatterRule> {
+    class TerrainScatterRule : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<TerrainScatterRule> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainScatterRule>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainScatterRule>;
 
     public:
         TerrainScatterRule();

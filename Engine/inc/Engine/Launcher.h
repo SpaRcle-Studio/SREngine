@@ -5,7 +5,7 @@
 #ifndef SR_ENGINE_CORE_LAUNCHER_H
 #define SR_ENGINE_CORE_LAUNCHER_H
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Engine/Application.h>
 
 namespace SR_CORE_NS {
@@ -17,7 +17,7 @@ namespace SR_CORE_NS {
     class Launcher : public SR_CORE_NS::Application {
         using Super = SR_CORE_NS::Application;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Launcher>;
+        using Ptr = SR_HTYPES_NS::Ref<Launcher>;
 
     public:
         LauncherInitStatus InitLauncher();

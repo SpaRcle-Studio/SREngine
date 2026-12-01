@@ -143,7 +143,7 @@ namespace SR_CORE_NS {
         void ReleaseSlot(GenerationSlot& slot);
         void BuildChunk(Terrain& terrain, TerrainChunkCube& chunk, GenerationSlot& slot);
         /// Свободный меш поверхности из пула (его больше никто не держит) или новый
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData> AcquireSurfaceMesh();
+        SR_NODISCARD SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData> AcquireSurfaceMesh();
 
     private:
         /// @property
@@ -201,7 +201,7 @@ namespace SR_CORE_NS {
 
         /// Меши поверхности держат трава и объекты на поверхности, пока чанк жив. Освобождение больших векторов
         /// при деактивации сотен чанков стоило десятки мс в кадре, поэтому буферы переиспользуются
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>> m_surfaceMeshPool;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>> m_surfaceMeshPool;
 
     };
 }

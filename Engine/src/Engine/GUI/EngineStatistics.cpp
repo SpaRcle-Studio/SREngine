@@ -657,7 +657,7 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::Separator();
 
-        SR_IMMEDIATE_GUI_NS::Text(SR_FORMAT_C("Pipeline use count: {}", pPipeline->GetPtrData()->strongCount.load()));
+        SR_IMMEDIATE_GUI_NS::Text(SR_FORMAT_C("Pipeline use count: {}", pPipeline->GetStrongCount()));
 
         if (auto&& pDebugRenderer = pRenderScene->GetRenderer<SR_GRAPH_NS::DebugRenderer>()) {
             SR_IMMEDIATE_GUI_NS::Text(SR_FORMAT_C("Timed objects pool size: {}", pDebugRenderer->GetTimedObjectPoolSize()));

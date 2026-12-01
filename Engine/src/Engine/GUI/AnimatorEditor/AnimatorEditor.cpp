@@ -163,7 +163,7 @@ namespace SR_CORE_GUI_NS {
 
         if (m_serializer && !SR_UTILS_NS::Input::Instance().GetKey(SR_UTILS_NS::KeyCode::MouseLeft)) {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
-            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, SR_UTILS_NS::SharedPtrBaseHolder(&m_pActiveGraph), std::move(m_serializer));
+            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, m_pActiveGraph.DynamicCast<SR_UTILS_NS::SRClass>(), std::move(m_serializer));
             pEngine->GetCmdManager()->Store(cmd);
         }
     }
@@ -323,21 +323,21 @@ namespace SR_CORE_GUI_NS {
                 if (auto&& pNode = m_nodeGraphEditor->CreateNode()) {
                     node.SetUserData(pNode);
                     pNode->SetUserData(&node);
-                    pNode->SetPosition(node->GetEditorPosition());
+                    pNode->SetPosition(node.GetEditorPosition());
                     pNode->SetTitle(node.GetMeta()->GetDisplayName());
-                    for (auto&& inputLink : node->GetInputLinks()) {
+                    for (auto&& inputLink : node.GetInputLinks()) {
                         pNode->AddInputPin(inputLink.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
                     }
-                    for (auto&& outputLink : node->GetOutputLinks()) {
+                    for (auto&& outputLink : node.GetOutputLinks()) {
                         pNode->AddOutputPin(outputLink.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
                     }
                 }
             });
 
             m_pActiveGraph->ForEachNode([this](SR_ANIMATIONS_NS::AnimationGraphNode& node) {
-                if (auto&& pNode = node->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
+                if (auto&& pNode = node.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
                     uint32_t inputIndex = 0;
-                    for (auto&& inputLink : node->GetInputLinks()) {
+                    for (auto&& inputLink : node.GetInputLinks()) {
                         inputIndex++;
                         if (inputLink.IsConnected()) {
                             auto&& pTargetNode = m_pActiveGraph->GetNode(inputLink.GetTargetNodeIndex());
@@ -365,15 +365,15 @@ namespace SR_CORE_GUI_NS {
 
         if (IsStateMachineActive()) {
             m_pActiveStateMachine.Lock()->GetMachine()->ForEachState([](SR_ANIMATIONS_NS::AnimationState& state) {
-                if (auto&& pNode = state->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                    state->SetEditorPosition(pNode->GetPosition());
+                if (auto&& pNode = state.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
+                    state.SetEditorPosition(pNode->GetPosition());
                 }
             });
         }
         else {
             m_pActiveGraph->ForEachNode([](SR_ANIMATIONS_NS::AnimationGraphNode& node) {
-                if (auto&& pNode = node->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                    node->SetEditorPosition(pNode->GetPosition());
+                if (auto&& pNode = node.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
+                    node.SetEditorPosition(pNode->GetPosition());
                 }
             });
         }

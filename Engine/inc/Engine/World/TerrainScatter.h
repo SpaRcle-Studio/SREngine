@@ -41,10 +41,10 @@ namespace SR_CORE_NS {
 
     /// Вариант объекта слоя: модель, её части и LOD
     /// @noCopyable
-    class TerrainScatterPrototype : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<TerrainScatterPrototype> {
+    class TerrainScatterPrototype : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<TerrainScatterPrototype> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainScatterPrototype>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainScatterPrototype>;
 
     public:
         TerrainScatterPrototype();
@@ -84,10 +84,10 @@ namespace SR_CORE_NS {
     /// вдоль "вверх" формы мира. Поэтому набор объектов не зависит от чанка и его LOD: дальний чанк даёт
     /// те же объекты, что и детальный, меняется только высота посадки.
     /// @noCopyable
-    class TerrainScatterLayer : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<TerrainScatterLayer> {
+    class TerrainScatterLayer : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<TerrainScatterLayer> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainScatterLayer>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainScatterLayer>;
 
     public:
         TerrainScatterLayer();
@@ -147,11 +147,11 @@ namespace SR_CORE_NS {
     /// Что, где и по каким правилам ставить - решает игра: слои, прототипы и правила лежат в сцене игры.
     /// Объекты не сохраняются: каждый раз выводятся из сида и поверхности.
     /// @noCopyable @noMovable
-    class TerrainScatter : public SR_HTYPES_NS::SharedPtr<TerrainScatter>, public SR_UTILS_NS::Serializable {
-        using Super = SR_HTYPES_NS::SharedPtr<TerrainScatter>;
+    class TerrainScatter : public SR_HTYPES_NS::RefObject<TerrainScatter>, public SR_UTILS_NS::Serializable {
+        using Super = SR_HTYPES_NS::RefObject<TerrainScatter>;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainScatter>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainScatter>;
 
     public:
         TerrainScatter();
@@ -161,7 +161,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool IsEnabled() const noexcept { return m_enabled; }
 
         /// Поток сцены. Меш поверхности чанка (до юбок) - для чанков любого LOD. Пустой меш (или nullptr) - объектов нет
-        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>& pMesh, uint8_t lod);
+        void OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>& pMesh, uint8_t lod);
         void OnChunkDeactivated(ITerrainChunk& chunk);
         /// Поток сцены. Объекты чанка не показываются, оставаясь готовыми: место ещё закрывает заменяемый чанк со своими
         void SetChunkSuppressed(const ITerrainChunk& chunk, bool suppressed);
@@ -203,9 +203,9 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<PrototypeSnapshot> prototypes;
         };
 
-        struct Settings : public SR_HTYPES_NS::SharedPtr<Settings> {
-            using Super = SR_HTYPES_NS::SharedPtr<Settings>;
-            Settings() : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic) { }
+        struct Settings : public SR_HTYPES_NS::RefObject<Settings> {
+            using Super = SR_HTYPES_NS::RefObject<Settings>;
+            Settings() { }
 
             SR_UTILS_NS::Vector<LayerSnapshot> layers;
             bool isSphere = false;
@@ -213,9 +213,9 @@ namespace SR_CORE_NS {
             uint32_t maxInstancesPerChunk = 0;
             float_t maxClearance = 0.f;
         };
-        using SettingsPtr = SR_HTYPES_NS::SharedPtr<Settings>;
+        using SettingsPtr = SR_HTYPES_NS::Ref<Settings>;
 
-        using SourceMeshPtr = SR_HTYPES_NS::SharedPtr<TerrainGrassSourceMeshData>;
+        using SourceMeshPtr = SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData>;
 
         /// Инстансы одного прототипа слоя в чанке (координаты террейна)
         struct Group {
@@ -256,7 +256,7 @@ namespace SR_CORE_NS {
         struct PrototypeSlot {
             float_t maxDistance = 0.f;
             SR_UTILS_NS::Vector<float_t> lodDistances;
-            SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<TerrainScatterRenderer>>> renderers;
+            SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainScatterRenderer>>> renderers;
             /// Видимые инстансы по LOD, собираются в RebuildVisible
             SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<TerrainScatterInstanceGPU>> lists;
         };

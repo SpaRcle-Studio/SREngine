@@ -167,7 +167,7 @@ namespace SR_CORE_GUI_NS {
 
         if (m_serializer && !SR_UTILS_NS::Input::Instance().GetKey(SR_UTILS_NS::KeyCode::MouseLeft)) {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
-            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, SR_UTILS_NS::SharedPtrBaseHolder(m_graphAsset.Get()), std::move(m_serializer));
+            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, m_graphAsset.DynamicCast<SR_UTILS_NS::SRClass>(), std::move(m_serializer));
             pEngine->GetCmdManager()->Store(cmd);
         }
     }
@@ -346,7 +346,7 @@ namespace SR_CORE_GUI_NS {
         m_droppedLinkPin.isInput = pin.IsInput();
         m_droppedLinkPin.isFlow = pin.GetType().isFlow;
 
-        /// класс объекта известен по типу выходного пина: сам объект либо SharedPtr на него
+        /// класс объекта известен по типу выходного пина: сам объект либо Ref на него
         if (auto&& pType = pin.GetType().pType; pType && !pin.IsInput()) {
             if (pType->kind == SR_UTILS_NS::Reflection::TypeKind::Object) {
                 m_droppedLinkPin.className = pType->name;

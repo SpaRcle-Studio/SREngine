@@ -37,7 +37,7 @@ void ShutdownApplication() {
     }
 
     SR_UTILS_NS::VFS::Instance().DeInitialize();
-    SR_HTYPES_NS::SharedPtrDynamicDataCounter::CheckMemoryLeaks();
+    SR_HTYPES_NS::RefControlBlock::CheckMemoryLeaks();
     SR_UTILS_NS::ShutdownEngineProfiler();
     SR_PLATFORM_NS::DeInitializePlatform();
 }

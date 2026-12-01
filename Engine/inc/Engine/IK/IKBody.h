@@ -19,7 +19,7 @@ namespace SR_CORE_NS {
         using Super = Component;
     SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IKBody>;
+        using Ptr = SR_HTYPES_NS::Ref<IKBody>;
 
     public:
         void Update(float_t dt) override;

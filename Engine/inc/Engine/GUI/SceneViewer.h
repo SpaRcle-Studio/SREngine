@@ -34,8 +34,8 @@ namespace SR_CORE_GUI_NS {
         SR_CLASS()
         using Super = SR_GRAPH_GUI_NS::Widget;
         using GameObjectPtr = SR_UTILS_NS::GameObject::Ptr;
-        using WindowPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Window>;
-        using EnginePtr = SR_HTYPES_NS::SharedPtr<Engine>;
+        using WindowPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::Window>;
+        using EnginePtr = SR_HTYPES_NS::Ref<Engine>;
     public:
         SceneViewer();
         ~SceneViewer() override;

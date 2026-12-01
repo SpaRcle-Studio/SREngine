@@ -678,7 +678,7 @@ namespace SR_CORE_GUI_NS {
 
         auto&& pViewer = context.pEditor->GetWidget<SceneViewer>();
         auto&& pGizmoObject = pViewer ? pViewer->GetGizmo() : SR_UTILS_NS::GameObject::Ptr();
-        auto&& pGizmo = pGizmoObject ? pGizmoObject->GetComponent<EditorGizmo>() : SR_HTYPES_NS::SharedPtr<EditorGizmo>();
+        auto&& pGizmo = pGizmoObject ? pGizmoObject->GetComponent<EditorGizmo>() : SR_HTYPES_NS::Ref<EditorGizmo>();
         if (!pGizmo) {
             return;
         }

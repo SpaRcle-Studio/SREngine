@@ -16,7 +16,7 @@ namespace SR_CORE_NS {
         using Super = ITerrainChunk;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainChunkCube>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainChunkCube>;
 
     public:
         SR_NODISCARD const SR_MATH_NS::IVector3& GetPosition() const noexcept { return m_node.position; }

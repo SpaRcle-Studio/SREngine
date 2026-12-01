@@ -3,7 +3,7 @@
 //
 
 //namespace SR_CORE_NS::Resources {
-//    bool RegisterResources(const SR_HTYPES_NS::SharedPtr<Engine>& pEngine) {
+//    bool RegisterResources(const SR_HTYPES_NS::Ref<Engine>& pEngine) {
 //        auto&& resourcesManager = SR_UTILS_NS::ResourceManager::Instance();
 //
 //        const auto contextGetter = [pEngine]() -> SR_GRAPH_NS::RenderContext::Ptr {

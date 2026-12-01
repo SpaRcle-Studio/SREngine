@@ -347,7 +347,7 @@ namespace SR_PTYPES_NS {
         }
     }
 
-    SR_HTYPES_NS::SharedPtr<CollisionShape> Rigidbody::AddCollider(ShapeType type) {
+    SR_HTYPES_NS::Ref<CollisionShape> Rigidbody::AddCollider(ShapeType type) {
         auto&& pSceneObject = GetSceneObject();
         if (!pSceneObject) {
             SRHalt("Rigidbody::AddCollider() : scene object is nullptr!");

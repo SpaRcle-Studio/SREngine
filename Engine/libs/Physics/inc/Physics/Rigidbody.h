@@ -38,7 +38,7 @@ namespace SR_PTYPES_NS {
     protected:
         using Super = SR_UTILS_NS::NonCopyable;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
-        using PhysicsScenePtr = SR_HTYPES_NS::SharedPtr<PhysicsScene>;
+        using PhysicsScenePtr = SR_HTYPES_NS::Ref<PhysicsScene>;
     public:
         SR_NODISCARD virtual void* GetHandle() const noexcept = 0;
 
@@ -87,10 +87,10 @@ namespace SR_PTYPES_NS {
     protected:
         using Super = SR_UTILS_NS::Component;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
-        using PhysicsScenePtr = SR_HTYPES_NS::SharedPtr<PhysicsScene>;
+        using PhysicsScenePtr = SR_HTYPES_NS::Ref<PhysicsScene>;
 
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Rigidbody>;
+        using Ptr = SR_HTYPES_NS::Ref<Rigidbody>;
 
     public:
         Rigidbody();
@@ -128,7 +128,7 @@ namespace SR_PTYPES_NS {
         SR_NODISCARD RBUpdShapeRes UpdateShape();
         SR_NODISCARD bool IsShapeSupported(ShapeType type) const;
 
-        SR_HTYPES_NS::SharedPtr<CollisionShape> AddCollider(ShapeType type);
+        SR_HTYPES_NS::Ref<CollisionShape> AddCollider(ShapeType type);
 
         void SetMatrixDirty(const bool value = true) { m_isMatrixDirty = value; }
         void SetShapeDirty(const bool value = true) { m_isShapeDirty = value; }

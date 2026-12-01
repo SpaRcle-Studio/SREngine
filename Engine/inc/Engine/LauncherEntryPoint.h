@@ -22,8 +22,8 @@ enum LauncherEntryPointErrorCode : int32_t {
 };
 
 #ifdef SR_EMSCRIPTEN
-static SR_HTYPES_NS::SharedPtr<SR_CORE_NS::Launcher>& GetWebLauncher() {
-    static SR_HTYPES_NS::SharedPtr<SR_CORE_NS::Launcher> launcher;
+static SR_HTYPES_NS::Ref<SR_CORE_NS::Launcher>& GetWebLauncher() {
+    static SR_HTYPES_NS::Ref<SR_CORE_NS::Launcher> launcher;
     return launcher;
 }
 #endif
@@ -35,7 +35,7 @@ static int32_t LauncherEntryPoint(const LauncherEntryPointAfterInitCallback& aft
     auto& pLauncher = GetWebLauncher();
     pLauncher = new SR_CORE_NS::Launcher();
 #else
-    SR_HTYPES_NS::SharedPtr pLauncher = new SR_CORE_NS::Launcher();
+    SR_HTYPES_NS::Ref pLauncher = new SR_CORE_NS::Launcher();
 #endif
 
     auto&& launcherInitStatus = pLauncher->InitLauncher();

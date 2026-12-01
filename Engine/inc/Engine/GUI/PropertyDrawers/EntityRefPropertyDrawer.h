@@ -11,7 +11,7 @@ namespace SR_CORE_GUI_NS {
     class EntityRefPropertyDrawer : public ObjectPropertyDrawer {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<EntityRefPropertyDrawer>;
+        using Ptr = SR_HTYPES_NS::Ref<EntityRefPropertyDrawer>;
 
     public:
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;

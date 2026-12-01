@@ -36,7 +36,7 @@ namespace SR_CORE_GUI_NS {
         SR_NODISCARD PropertyDrawerContext CreateDrawerContext(SR_UTILS_NS::Reflection::Value* pValue);
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_HTYPES_NS::RawMesh> m_rawMesh;
+        SR_HTYPES_NS::Ref<SR_HTYPES_NS::RawMesh> m_rawMesh;
         SR_HTYPES_NS::RawMeshMetaInfo m_metaInfo;
 
         SR_CORE_GUI_NS::ObjectPropertyDrawer::Ptr m_drawer;

@@ -51,7 +51,6 @@ namespace SR_CORE_NS {
     SR_MAYBE_UNUSED_VAR ApplicationManager::Instance();
 
     Application::Application()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
     {
         ApplicationManager::Instance().RegisterApplication(*this);
     }
@@ -458,7 +457,7 @@ namespace SR_CORE_NS {
         m_applications.erase(pIt);
     }
 
-    SR_HTYPES_NS::SharedPtr<Application> ApplicationManager::GetApplication() const {
+    SR_HTYPES_NS::Ref<Application> ApplicationManager::GetApplication() const {
         if (!m_applications.empty()) {
             return m_applications.back()->GetThis();
         }

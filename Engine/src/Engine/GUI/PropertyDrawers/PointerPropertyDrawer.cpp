@@ -75,8 +75,8 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
         }
 
-        SR_HTYPES_NS::SharedPtrBase* pSharedPtrBase = value.GetSharedPtrBase();
-        if (!pSharedPtrBase) {
+        const SR_HTYPES_NS::RefAccessor refAccessor = value.GetRefAccessor();
+        if (!refAccessor) {
             SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.f, 0.f, 0.f), "PointerPropertyDrawer::Draw() : value is not a smart pointer!");
             SR_IMMEDIATE_GUI_NS::PopStyleVar();
             SR_IMMEDIATE_GUI_NS::PopID();
@@ -205,9 +205,7 @@ namespace SR_CORE_GUI_NS {
                                                 context.onBeforeChangeCallback(false);
                                             }
                                             OnObjectReplaced(pClassValue, pNewValue);
-                                            if (pSharedPtrBase) {
-                                                pSharedPtrBase->SetPointerFromBase(dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pNewValue));
-                                            }
+                                            refAccessor.AssignSRClass(pNewValue);
                                             feedback.isChanged = true;
                                             pClassValue = value.GetSRClass();
                                         }
@@ -257,8 +255,8 @@ namespace SR_CORE_GUI_NS {
                     feedback.isChanged = true;
                 }
 
-                if (feedback.isChanged && pSharedPtrBase) {
-                    pSharedPtrBase->SetPointerFromBase(dynamic_cast<SR_HTYPES_NS::SharedPtrBase*>(pNew));
+                if (feedback.isChanged) {
+                    refAccessor.AssignSRClass(pNew);
                 }
 
                 pClassValue = value.GetSRClass();

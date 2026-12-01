@@ -11,8 +11,7 @@
 
 namespace SR_SCRIPTING_NS {
     AngelScriptSystem::AngelScriptSystem()
-        : SR_HTYPES_NS::SharedPtr<AngelScriptSystem>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_pRuntime(new AngelScriptRuntime())
+        : m_pRuntime(new AngelScriptRuntime())
     { }
 
     AngelScriptSystem::~AngelScriptSystem() {

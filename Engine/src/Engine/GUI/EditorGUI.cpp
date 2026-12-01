@@ -1392,8 +1392,8 @@ namespace SR_CORE_GUI_NS {
         }
 
         if (pInstantiateTarget) {
-            auto&& pTargetGO = pInstantiateTarget->DynamicCast<SR_UTILS_NS::GameObject>();
-            auto&& pGO = pSO->DynamicCast<SR_UTILS_NS::GameObject>();
+            auto&& pTargetGO = pInstantiateTarget.DynamicCast<SR_UTILS_NS::GameObject>();
+            auto&& pGO = pSO.DynamicCast<SR_UTILS_NS::GameObject>();
 
             if (pTargetGO && pGO && pTargetGO->GetTransform()->GetMeasurement() == SR_UTILS_NS::Measurement::Space2D && pGO->GetTransform()->GetMeasurement() == SR_UTILS_NS::Measurement::Space3D) {
                 pGO->SetTransform(SRNew<SR_UTILS_NS::TransformRect>());

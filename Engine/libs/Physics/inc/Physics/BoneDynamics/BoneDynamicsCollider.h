@@ -23,7 +23,7 @@ namespace SR_PHYSICS_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BoneDynamicsCollider>;
+        using Ptr = SR_HTYPES_NS::Ref<BoneDynamicsCollider>;
 
     public:
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }

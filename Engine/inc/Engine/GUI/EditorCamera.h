@@ -16,7 +16,7 @@ namespace SR_CORE_GUI_NS {
     class EditorCamera : public SR_GTYPES_NS::Camera {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<EditorCamera>;
+        using Ptr = SR_HTYPES_NS::Ref<EditorCamera>;
 
     public:
         void SetSceneViewer(SceneViewer* pSceneViewer) { m_sceneViewer = pSceneViewer; }

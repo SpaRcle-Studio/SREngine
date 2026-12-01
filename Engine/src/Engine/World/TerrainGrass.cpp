@@ -114,9 +114,7 @@ namespace SR_CORE_NS {
         }
     }
 
-    TerrainGrass::TerrainGrass()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainGrass::TerrainGrass() { }
 
     TerrainGrass::~TerrainGrass() {
         StopWorker();
@@ -294,7 +292,7 @@ namespace SR_CORE_NS {
         return generation;
     }
 
-    SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer> TerrainGrass::GetOrCreateRenderer(ITerrainChunk& chunk) {
+    SR_HTYPES_NS::Ref<TerrainGrassRenderer> TerrainGrass::GetOrCreateRenderer(ITerrainChunk& chunk) {
         auto&& pObject = chunk.GetObject();
         if (!pObject) {
             return nullptr;
@@ -341,7 +339,7 @@ namespace SR_CORE_NS {
             m_renderers.emplace_back(pRenderer);
         }
         /// Активный рендерер сам досвобождает старые буферы в UpdateLod
-        m_retiredRenderers.erase_if([&](const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
+        m_retiredRenderers.erase_if([&](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
 
         pRenderer->SetCastShadows(m_castShadows);
         pRenderer->SetUseColorBuffer(false);
@@ -369,7 +367,7 @@ namespace SR_CORE_NS {
         return (point - closest).Length();
     }
 
-    void TerrainGrass::QueueGeneration(const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver) {
+    void TerrainGrass::QueueGeneration(const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer, Source& source, const SR_MATH_NS::FVector3& appliedObserver) {
         source.isPending = true;
         const uint64_t generation = NextGeneration(const_cast<TerrainGrassRenderer*>(pRenderer.Get()));
 
@@ -464,7 +462,7 @@ namespace SR_CORE_NS {
         /// Результаты генерации, которые ещё в полёте, отбросятся: поколения для рендерера больше нет.
         m_generations.erase(pRenderer.Get());
         m_sources.erase(pRenderer.Get());
-        m_renderers.erase_if([&](const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
+        m_renderers.erase_if([&](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
 
         if (!pRenderer->FreeRetired()) {
             m_retiredRenderers.emplace_back(pRenderer);
@@ -506,7 +504,7 @@ namespace SR_CORE_NS {
 
         UpdateBenders(dt, terrain.GetTerrainOrigin());
 
-        m_retiredRenderers.erase_if([](const SR_HTYPES_NS::SharedPtr<TerrainGrassRenderer>& pRenderer) {
+        m_retiredRenderers.erase_if([](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer) {
             return !pRenderer || pRenderer->FreeRetired();
         });
 

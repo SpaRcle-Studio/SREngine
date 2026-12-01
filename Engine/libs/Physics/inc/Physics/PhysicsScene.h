@@ -7,7 +7,7 @@
 
 #include <Physics/PhysicsLib.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/World/ISceneModule.h>
 
 namespace SR_WORLD_NS {
@@ -22,16 +22,16 @@ namespace SR_PHYSICS_NS {
     class CharacterController;
     class PhysicsWorld;
 
-    class SR_PHYSICS_DLL_API PhysicsScene : public SR_HTYPES_NS::SharedPtr<PhysicsScene>, public SR_UTILS_NS::ISceneModule {
-        friend class SR_HTYPES_NS::SharedPtr<PhysicsScene>;
+    class SR_PHYSICS_DLL_API PhysicsScene : public SR_HTYPES_NS::RefObject<PhysicsScene, SR_UTILS_NS::RefOwnership::External>, public SR_UTILS_NS::ISceneModule {
+        friend struct SR_HTYPES_NS::RefHeapOps<PhysicsScene>;
     public:
-        using Super = SR_HTYPES_NS::SharedPtr<PhysicsScene>;
-        using Ptr = Super;
-        using RigidbodyPtr = SR_HTYPES_NS::SharedPtr<SR_PTYPES_NS::Rigidbody>;
-        using CharacterControllerPtr = SR_HTYPES_NS::SharedPtr<SR_PHYSICS_NS::CharacterController>;
+        using Super = SR_HTYPES_NS::RefObject<PhysicsScene, SR_UTILS_NS::RefOwnership::External>;
+        using Ptr = SR_HTYPES_NS::Ref<PhysicsScene>;
+        using RigidbodyPtr = SR_HTYPES_NS::Ref<SR_PTYPES_NS::Rigidbody>;
+        using CharacterControllerPtr = SR_HTYPES_NS::Ref<SR_PHYSICS_NS::CharacterController>;
         using PhysicsWorldPtr = SR_PHYSICS_NS::PhysicsWorld*;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
-        using ScenePtr = SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>;
+        using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
         using Space = SR_UTILS_NS::Measurement;
     public:
         explicit PhysicsScene(const ScenePtr& scene);

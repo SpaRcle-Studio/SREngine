@@ -73,9 +73,7 @@ namespace SR_CORE_NS {
         }
     }
 
-    TerrainScatterRule::TerrainScatterRule()
-        : SR_HTYPES_NS::SharedPtr<TerrainScatterRule>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TerrainScatterRule::TerrainScatterRule() { }
 
     float_t TerrainScatterRuleSlope::Evaluate(const TerrainScatterPoint& point) const {
         return TerrainScatterNoise::Band(point.slope, m_min, m_max, m_fade);

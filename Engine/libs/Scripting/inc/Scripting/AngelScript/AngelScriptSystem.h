@@ -10,13 +10,13 @@
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Types/Set.h>
 #include <Utils/Types/Vector.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_SCRIPTING_NS {
     class BehaviourInstance;
     class AngelScriptRuntime;
 
-    class SR_SCRIPTING_DLL_API AngelScriptSystem : public SR_HTYPES_NS::SharedPtr<AngelScriptSystem> {
+    class SR_SCRIPTING_DLL_API AngelScriptSystem : public SR_HTYPES_NS::RefObject<AngelScriptSystem> {
     public:
         AngelScriptSystem();
         ~AngelScriptSystem() override;

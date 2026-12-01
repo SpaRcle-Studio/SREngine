@@ -16,7 +16,7 @@ namespace SR_CORE_UI_NS {
         void PointerUp(const SR_UTILS_NS::PointerEvent& event, bool click) override;
         void Submit() override;
         /// @method
-        void SetClickReceiver(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::Component>& pReceiver, SR_UTILS_NS::StringAtom method);
+        void SetClickReceiver(const SR_HTYPES_NS::Ref<SR_UTILS_NS::Component>& pReceiver, SR_UTILS_NS::StringAtom method);
 
     private:
         /// @property

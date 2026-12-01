@@ -49,12 +49,12 @@ namespace SR_CORE_NS {
     class SR_ENGINE_DLL_API NetworkManager : public SR_UTILS_NS::Component {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
-        using SocketPtr = SR_HTYPES_NS::SharedPtr<SR_NETWORK_NS::Socket>;
-        using ContextPtr = SR_HTYPES_NS::SharedPtr<SR_NETWORK_NS::Context>;
-        using PeerToPeerPtr = SR_HTYPES_NS::SharedPtr<SR_NETWORK_NS::PeerToPeer>;
+        using SocketPtr = SR_HTYPES_NS::Ref<SR_NETWORK_NS::Socket>;
+        using ContextPtr = SR_HTYPES_NS::Ref<SR_NETWORK_NS::Context>;
+        using PeerToPeerPtr = SR_HTYPES_NS::Ref<SR_NETWORK_NS::PeerToPeer>;
         using MessageCallback = SR_HTYPES_NS::Function<void(const NetworkMessage&)>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<NetworkManager>;
+        using Ptr = SR_HTYPES_NS::Ref<NetworkManager>;
 
     public:
         void Awake() override;

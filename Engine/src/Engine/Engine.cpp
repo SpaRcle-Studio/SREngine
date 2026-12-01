@@ -37,13 +37,10 @@
 #include <Codegen/Engine.generated.hpp>
 
 namespace SR_CORE_NS {
-    Engine::Engine()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    Engine::Engine() { }
 
     Engine::Engine(Application* pApplication)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_application(pApplication)
+        : m_application(pApplication)
     { }
 
     Engine::~Engine() = default;
@@ -295,7 +292,7 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    void Engine::AddSceneToQueue(const SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>& pScene)  {
+    void Engine::AddSceneToQueue(const SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>& pScene)  {
         SR_TRACY_ZONE;
         if (m_sceneQueue.Contains(pScene)) {
             return;
@@ -569,7 +566,7 @@ namespace SR_CORE_NS {
         return nullWindow;
     }
 
-    const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::ThreadsWorker>& Engine::GetThreadsWorker() const {
+    const SR_HTYPES_NS::Ref<SR_UTILS_NS::ThreadsWorker>& Engine::GetThreadsWorker() const {
         return m_threadsWorker;
     }
 

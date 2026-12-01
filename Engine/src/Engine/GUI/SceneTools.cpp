@@ -272,7 +272,7 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
-    SR_HTYPES_NS::SharedPtr<SR_CORE_GUI_NS::EditorGizmo> SceneTools::FindGizmo() const {
+    SR_HTYPES_NS::Ref<SR_CORE_GUI_NS::EditorGizmo> SceneTools::FindGizmo() const {
         auto&& pEditor = dynamic_cast<SR_CORE_GUI_NS::EditorGUI*>(GetManager());
         if (!pEditor) {
             return nullptr;

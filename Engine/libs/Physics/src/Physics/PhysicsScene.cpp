@@ -12,8 +12,7 @@
 
 namespace SR_PHYSICS_NS {
     PhysicsScene::PhysicsScene(const ScenePtr& scene)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-        , m_scene(scene)
+        : m_scene(scene)
     {
         SR_TRACY_ZONE;
         m_rigidbodyToRemove.reserve(128);

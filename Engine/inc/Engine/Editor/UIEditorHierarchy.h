@@ -12,7 +12,7 @@
 #include <Utils/ECS/Component.h>
 #include <Utils/ECS/EntityRef.h>
 #include <Utils/ECS/SceneObject.h>
-#include <Utils/Types/WeakPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SpaRcle::Editor::UI {
     class UIEditorHierarchy;
@@ -30,7 +30,7 @@ namespace SpaRcle::Editor::UI {
     public:
         SR_UTILS_NS::StringAtom cachedName;
         SR_UTILS_NS::SceneObject::Ptr pSceneObject;
-        SR_HTYPES_NS::WeakPtr<UIEditorHierarchy> pHierarchy;
+        SR_HTYPES_NS::WeakRef<UIEditorHierarchy> pHierarchy;
 
         /// @property
         SR_UTILS_NS::EntityRef<SR_GTYPES_NS::Text> textComponent;

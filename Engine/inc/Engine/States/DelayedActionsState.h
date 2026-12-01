@@ -17,7 +17,7 @@ namespace SR_CORE_NS {
         using Super = SR_UTILS_NS::ThreadWorkerStateBase;
         using EngineActionCallback = SR_HTYPES_NS::Function<void(SR_CORE_NS::Engine&)>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<DelayedActionsState>;
+        using Ptr = SR_HTYPES_NS::Ref<DelayedActionsState>;
 
     public:
         SR_UTILS_NS::ThreadWorkerResult ExecuteImpl() override;

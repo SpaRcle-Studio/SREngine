@@ -47,7 +47,7 @@ namespace SR_CORE_GUI_NS {
         void SetGizmoOperation(SR_GRAPH_UI_NS::GizmoOperation operation);
         void SetGizmoMode(SR_GRAPH_UI_NS::GizmoMode mode);
 
-        SR_HTYPES_NS::SharedPtr<SR_CORE_GUI_NS::EditorGizmo> FindGizmo() const;
+        SR_HTYPES_NS::Ref<SR_CORE_GUI_NS::EditorGizmo> FindGizmo() const;
 
     private:
         SR_GRAPH_UI_NS::GizmoOperation m_gizmoOperationFlag = SR_GRAPH_UI_NS::GizmoOperation::None;

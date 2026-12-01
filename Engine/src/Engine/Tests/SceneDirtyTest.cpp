@@ -63,7 +63,7 @@ namespace SR_CORE_NS::Tests {
         auto&& pScene = CreateScene();
         auto&& pRoot = pScene->InstanceGameObject("Root");
 
-        std::array<SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>, 3> probes;
+        std::array<SR_HTYPES_NS::Ref<SceneDirtyTestComponent>, 3> probes;
         for (auto&& pProbe : probes) {
             pProbe = AddProbe(pRoot->CreateChild("Child"));
         }
@@ -93,8 +93,8 @@ namespace SR_CORE_NS::Tests {
         auto&& pScene = CreateScene();
         auto&& pRoot = pScene->InstanceGameObject("Root");
 
-        std::array<SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>, 3> children;
-        std::array<SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>, 3> probes;
+        std::array<SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>, 3> children;
+        std::array<SR_HTYPES_NS::Ref<SceneDirtyTestComponent>, 3> probes;
         for (uint32_t i = 0; i < children.size(); ++i) {
             children[i] = pRoot->CreateChild("Child");
             probes[i] = AddProbe(children[i]);
@@ -197,7 +197,7 @@ namespace SR_CORE_NS::Tests {
         auto&& pScene = CreateScene();
         auto&& pRoot = pScene->InstanceGameObject("Root");
 
-        std::array<SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>, 2> probes;
+        std::array<SR_HTYPES_NS::Ref<SceneDirtyTestComponent>, 2> probes;
         for (auto&& pProbe : probes) {
             pProbe = AddProbe(pRoot->CreateChild("Child"));
         }
@@ -280,8 +280,8 @@ namespace SR_CORE_NS::Tests {
         auto&& pScene = CreateScene();
         auto&& pRoot = pScene->InstanceGameObject("Root");
 
-        std::array<SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>, 3> children;
-        std::array<SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>, 3> probes;
+        std::array<SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>, 3> children;
+        std::array<SR_HTYPES_NS::Ref<SceneDirtyTestComponent>, 3> probes;
         for (uint32_t i = 0; i < children.size(); ++i) {
             children[i] = pRoot->CreateChild("Child");
             probes[i] = AddProbe(children[i]);
@@ -349,26 +349,26 @@ namespace SR_CORE_NS::Tests {
         return success;
     }
 
-    SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene> SceneDirtyTest::CreateScene() {
+    SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene> SceneDirtyTest::CreateScene() {
         /// SceneAllocator настраивает приложение, а тесты идут до него
-        SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene> pScene = new SR_WORLD_NS::Scene();
+        SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene> pScene = new SR_WORLD_NS::Scene();
         pScene->Init();
         return pScene;
     }
 
-    void SceneDirtyTest::DestroyScene(SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>& pScene) {
-        pScene.AutoFree([](SR_WORLD_NS::Scene* pRawScene, SR_HTYPES_NS::SharedPtrDynamicData* pControl) {
+    void SceneDirtyTest::DestroyScene(SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>& pScene) {
+        pScene.AutoFree([](SR_WORLD_NS::Scene* pRawScene, SR_HTYPES_NS::RefControlBlock* pControl) {
             pRawScene->Destroy();
-            pControl->deleter(static_cast<void*>(pRawScene));
+            pControl->DeleteObject();
         });
     }
 
-    void SceneDirtyTest::Step(const SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>& pScene, bool isPaused) {
+    void SceneDirtyTest::Step(const SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>& pScene, bool isPaused) {
         pScene->Prepare();
         pScene->GetSceneUpdater()->Build(isPaused);
     }
 
-    SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent> SceneDirtyTest::AddProbe(const SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>& pObject, bool executeInEditMode) {
+    SR_HTYPES_NS::Ref<SceneDirtyTestComponent> SceneDirtyTest::AddProbe(const SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>& pObject, bool executeInEditMode) {
         auto&& pProbe = pObject->AddComponent<SceneDirtyTestComponent>();
         if (pProbe) {
             pProbe->SetExecuteInEditMode(executeInEditMode);
@@ -376,7 +376,7 @@ namespace SR_CORE_NS::Tests {
         return pProbe;
     }
 
-    bool SceneDirtyTest::IsProbeRunning(const SR_HTYPES_NS::SharedPtr<SceneDirtyTestComponent>& pProbe) {
+    bool SceneDirtyTest::IsProbeRunning(const SR_HTYPES_NS::Ref<SceneDirtyTestComponent>& pProbe) {
         /// Без IsAwake(): он считается посещением
         return pProbe && pProbe->GetAwakeCount() > 0 && pProbe->IsStarted() && pProbe->IsActive();
     }

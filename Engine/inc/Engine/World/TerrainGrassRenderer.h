@@ -97,10 +97,10 @@ namespace SR_CORE_NS {
     /// Общий для всех чанков набор приминающих точек. Хранит свой SSBO на каждый кадр в полёте:
     /// командные буферы кешируются, поэтому писать в буфер кадра, который ещё читает GPU, нельзя.
     /// @noCopyable
-    class TerrainGrassBenders : public SR_HTYPES_NS::SharedPtr<TerrainGrassBenders> {
-        using Super = SR_HTYPES_NS::SharedPtr<TerrainGrassBenders>;
+    class TerrainGrassBenders : public SR_HTYPES_NS::RefObject<TerrainGrassBenders> {
+        using Super = SR_HTYPES_NS::RefObject<TerrainGrassBenders>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<TerrainGrassBenders>;
+        using Ptr = SR_HTYPES_NS::Ref<TerrainGrassBenders>;
 
     public:
         TerrainGrassBenders();
