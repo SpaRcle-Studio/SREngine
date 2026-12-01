@@ -554,7 +554,7 @@ namespace SR_CORE_GUI_NS {
                 }
 
                 if (first || vbo != meshInfo.vbo) {
-                    vbo = meshInfo.vbo.value_or(-1);
+                    vbo = meshInfo.vbo == SR_GRAPH_NS::RenderQueue::NoVBO ? SR_ID_INVALID : meshInfo.vbo;
                     SR_IMMEDIATE_GUI_NS::Text("\t\t\t* VBO: %i", vbo);
                 }
 

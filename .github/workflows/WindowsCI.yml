@@ -29,8 +29,27 @@ jobs:
       - name: Updating submodules.
         run: git submodule --quiet update --init --recursive --depth 1 --jobs 4
 
+      # Release downloads from GitHub sporadically return a truncated archive, so retry until it unpacks.
       - name: Installing Ninja.
-        uses: seanmiddleditch/gha-setup-ninja@master
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip'
+          $maxAttempts = 5
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile ninja-win.zip -MaximumRetryCount 3 -RetryIntervalSec 5
+              Expand-Archive -Path ninja-win.zip -DestinationPath ninja-build -Force
+              break
+            }
+            catch {
+              Write-Warning "Ninja download attempt $attempt failed: $_"
+              if ($attempt -eq $maxAttempts) {
+                throw
+              }
+              Start-Sleep -Seconds (5 * $attempt)
+            }
+          }
+          & "${{ github.workspace }}/ninja-build/ninja.exe" --version
 
       #- name: Installing Ninja.
       #  uses: ashutoshvarma/setup-ninja@v1.1
