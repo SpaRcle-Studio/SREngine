@@ -10,11 +10,11 @@ Running this script (and the `cdb.exe` it may start on the dump) is the allowed 
 
 ## 1. Where the dumps are
 
-- `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\SREngine-crash-<pid>.dmp` — written by the engine handler (`SRCustomExceptionHandler` / vectored handler for heap corruption in `PlatformWindows.cpp`) next to `srengine.log`; the log then ends with a `[Crash]` block.
+- `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\SREngine-crash-<pid>.dmp` — written by the engine handler (`SRCustomExceptionHandler` / vectored handler for heap corruption in `PlatformWindows.cpp`) next to the logs; the log of the same process is `srengine_<date>_<time>_<pid>.log` with the same `<pid>`, and it ends with a `[Crash]` block.
 - `%LOCALAPPDATA%\CrashDumps\<exe>.<pid>.dmp` — written by Windows Error Reporting when the engine handler did not run (very early or fail-fast crashes, old builds).
 - `%TEMP%\SREngine-crash-<pid>.dmp` — engine handler before the logger was initialized.
 
-Without arguments the script takes the newest of them. Check that the dump time matches the crash the user means (compare with the end of `srengine.log`).
+Without arguments the script takes the newest of them. Check that the dump time matches the crash the user means (compare with the end of the `srengine_*_<pid>.log` of that pid).
 
 ## 2. Run
 
@@ -35,7 +35,7 @@ Symbolization of engine modules (`SREngine*.exe`, `Utils.dll`, `Graphics.dll`, .
 - `0xC0000374 HEAP_CORRUPTION` — the stack shows the free/alloc that noticed the damage, not the write that caused it. Look at the owner of the freed memory: double free, use of an object after `delete`, uninitialized pointer members (`= default` constructor of a union/raw pointer), copies that share an owning raw pointer, and data races (a singleton or container used from the Engine/render thread and the main thread without a lock).
 - `0xC0000005 ACCESS_VIOLATION` — read/write address near 0 is a null member access; a high garbage address is a dangling or uninitialized pointer.
 - `0xC0000409` — fail-fast: `abort`, `std::terminate`, stack cookie, `__fastfail`.
-- A crash on exit: compare the order in `ShutdownApplication()` (`Engine/src/Engine/EntryPoint.cpp`) and `SingletonManager::DestroyAll()` — the logger is stopped after singletons are destroyed, so before the engine flush-on-crash lines could be missing from `srengine.log`.
+- A crash on exit: compare the order in `ShutdownApplication()` (`Engine/src/Engine/EntryPoint.cpp`) and `SingletonManager::DestroyAll()` — the logger is stopped after singletons are destroyed, so before the engine flush-on-crash lines could be missing from the log.
 - Map the functions to code with Grep, read the owner class, then fix like any other bug (minimal change, rules of CLAUDE.md) and say that the fix is not verified until the user reproduces the scenario.
 
 ## 4. Report

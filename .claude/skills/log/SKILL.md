@@ -7,6 +7,6 @@ context: fork
 agent: log-analyst
 ---
 
-Analyze the log of the last SREngine run: `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine.log` (not the one in the build `Bin`).
+Analyze the log of the last SREngine run: the newest `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine_<date>_<time>_<pid>.log` (one file per process run; not the one in the build `Bin`).
 
 Focus: $ARGUMENTS (if empty: all errors, asserts, crashes and repeated warnings).

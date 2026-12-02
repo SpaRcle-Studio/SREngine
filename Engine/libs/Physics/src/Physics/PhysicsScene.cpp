@@ -9,6 +9,7 @@
 
 #include <Utils/Math/Mathematics.h>
 #include <Utils/World/Scene.h>
+#include <Utils/Types/Time.h>
 
 namespace SR_PHYSICS_NS {
     PhysicsScene::PhysicsScene(const ScenePtr& scene)
@@ -175,7 +176,7 @@ namespace SR_PHYSICS_NS {
     void PhysicsScene::FixedUpdate() {
         SR_TRACY_ZONE;
 
-        Update(1.f / 60.f);
+        Update(SR_HTYPES_NS::Time::Instance().FixedDeltaTime());
     }
 
     void PhysicsScene::Interpolate(const float_t alpha) {

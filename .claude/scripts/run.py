@@ -110,7 +110,7 @@ def Main():
         for line in problemLines[:MAX_REPORTED_LINES]:
             print("  " + line[:400])
 
-    print(f"run.py : full log: {logPath} (engine log: %LOCALAPPDATA%\\SpaRcle-Studio\\SREngine\\Logs\\srengine.log)")
+    print(f"run.py : full log: {logPath} (engine log: newest %LOCALAPPDATA%\\SpaRcle-Studio\\SREngine\\Logs\\srengine_*.log)")
 
     if timedOut:
         return 124

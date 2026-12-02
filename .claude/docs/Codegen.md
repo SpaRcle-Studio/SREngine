@@ -5,6 +5,10 @@
 - `<Module>/stdInclude.h` должен попадать в каждую единицу трансляции модуля по цепочке инклюдов (явно в каждый файл не нужно). Если хедер тянет только `Utils`, макросы `<Module>/macros.h` не определены и кодоген падает: `SR_CODEGEN_DLL_API_EXPORT_PHYSICS_MODULE` в `*.generated.hpp` → `error C2144: перед "void" требуется ";"`.
 - Новый хедер модуля, не инклюдящий ни одного другого хедера этого модуля, первым инклюдит `<Module>/stdInclude.h`.
 
+## Какие заголовки видит кодоген
+
+- Только каталоги из `engine-include` и не из `engine-exclude` в `Resources/Engine/Utilities/codegen-mask.json`, и только файлы с `SR_CLASS`/`SR_STRUCT`/`SR_ENUM`/`@script`. Enum в исключённом каталоге не регистрируется: `EnumReflector::ToStringAtom` даёт ассерт `reflector not found` и падение. Отдельный `cpp` с `generated.hpp` для заголовка только с enum не нужен.
+
 ## Теги
 
 Пишутся строго через `///` (не `//`). Строка `///` без тега перед `@property` может попасть в разбор — пояснение пиши тегом `@tooltip(...)` в той же строке: `/// @property @drag(0.01f) @tooltip(Полная высота капсулы без полусфер)`.

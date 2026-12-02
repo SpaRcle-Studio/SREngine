@@ -54,7 +54,7 @@
 ## Шейдеры проекта
 
 - `.srsl` проекта подключаются свойствами компонентов (например `densityShader` у генератора террейна) путём относительно `Resources`. Общие include движка — `#include <Engine/Shaders/...>`.
-- Параметры из игры без правок движка: `TerrainChunkDataMarchingCubesGenerator::m_densityParameters` (имя → vec4 uniform). Ошибки компиляции — в логе (`%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine.log`); после смены сигнатуры функции ищи все вызовы — старый вызов в шейдере ломает всю компиляцию.
+- Параметры из игры без правок движка: `TerrainChunkDataMarchingCubesGenerator::m_densityParameters` (имя → vec4 uniform). Ошибки компиляции — в логе (самый свежий `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine_*.log`); после смены сигнатуры функции ищи все вызовы — старый вызов в шейдере ломает всю компиляцию.
 
 ## Редактор и игровой режим
 
