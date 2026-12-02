@@ -167,11 +167,14 @@ namespace SR_SCRIPTING_NS {
         bool RegisterMembers(Type& type);
         bool RegisterStringMembers(Type& type, Call* pGeneral);
         bool RegisterFieldMembers(Type& type);
+        /// FVector3 v = {1, 2, 3}: компоненты одного 4-байтового скалярного типа
+        bool RegisterListConstructor(Type& type, Call* pGeneral);
         bool RegisterWrapperMembers(Type& type);
         bool RegisterContainerMembers(Type& type);
         bool RegisterCasts(Type& type);
         bool RegisterReflectedProperties(Type& type, SR_UTILS_NS::Set<SR_UTILS_NS::String>& registered);
         bool RegisterReflectedMethods(Type& type, SR_UTILS_NS::Set<SR_UTILS_NS::String>& registered);
+        bool RegisterComponentLookup(Type& type);
         static bool IsWrapperKind(SR_UTILS_NS::Reflection::TypeKind kind);
         Call* AllocateCall(Type* pOwner);
         static Operation ParseOperation(SR_UTILS_NS::StringView declaration);

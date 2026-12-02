@@ -38,6 +38,7 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void Construct(asIScriptGeneric* pCall);
     void ConstructValue(asIScriptGeneric* pCall);
     void CopyConstructValue(asIScriptGeneric* pCall);
+    void ListConstructValue(asIScriptGeneric* pCall);
     void ConstructStringValue(asIScriptGeneric* pCall);
     void ConvertToStringView(asIScriptGeneric* pCall);
     void DestructValue(asIScriptGeneric* pCall);
@@ -53,6 +54,9 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void Container(asIScriptGeneric* pCall);
     void Wrapper(asIScriptGeneric* pCall);
     void SingletonInstance(asIScriptGeneric* pCall);
+    /// bool GetComponent(?&out) / GetOrCreateComponent(?&out): тип компонента - тип переданного хендла
+    void GetComponentByHandle(asIScriptGeneric* pCall);
+    void GetOrCreateComponentByHandle(asIScriptGeneric* pCall);
 }
 
 #endif

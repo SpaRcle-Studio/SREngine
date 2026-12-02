@@ -26,6 +26,7 @@
 #include <Utils/Types/MapCore.h>
 #include <Utils/Localization/UTF.h>
 #include <Utils/Common/Singleton.h>
+#include <Utils/ECS/IComponentable.h>
 
 namespace SR_SCRIPTING_NS {
     namespace AngelScriptBindingState {
@@ -801,7 +802,7 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        if (!RegisterStringMembers(type, pGeneral) || !RegisterFieldMembers(type) ||
+        if (!RegisterStringMembers(type, pGeneral) || !RegisterFieldMembers(type) || !RegisterListConstructor(type, pGeneral) ||
             !RegisterWrapperMembers(type) || !RegisterContainerMembers(type)) {
             return false;
         }
@@ -817,7 +818,22 @@ namespace SR_SCRIPTING_NS {
         /// одна и та же сигнатура может прийти и от свойства, и от метода
         SR_UTILS_NS::Set<SR_UTILS_NS::String> registered;
 
-        return RegisterReflectedProperties(type, registered) && RegisterReflectedMethods(type, registered);
+        return RegisterReflectedProperties(type, registered) && RegisterReflectedMethods(type, registered) && RegisterComponentLookup(type);
+    }
+
+    bool AngelScriptBindings::RegisterComponentLookup(Type& type) {
+        if (!type.pMeta->IsSameOrInherited(SR_UTILS_NS::IComponentable::GetClassStaticName())) {
+            return true;
+        }
+
+        /// у переменного типа "?" наибольшая цена преобразования: GetComponent("Name") по-прежнему выбирает строковую перегрузку
+        const char* pGet = "bool GetComponent(?&out component)";
+        const char* pGetOrCreate = "bool GetOrCreateComponent(?&out component)";
+
+        return Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pGet,
+                asFUNCTION(AngelScriptBindingHelpers::GetComponentByHandle), asCALL_GENERIC, AllocateCall(&type)), pGet) &&
+            Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pGetOrCreate,
+                asFUNCTION(AngelScriptBindingHelpers::GetOrCreateComponentByHandle), asCALL_GENERIC, AllocateCall(&type)), pGetOrCreate);
     }
 
     bool AngelScriptBindings::RegisterStringMembers(Type& type, Call* pGeneral) {
@@ -883,6 +899,34 @@ namespace SR_SCRIPTING_NS {
         }
 
         return true;
+    }
+
+    bool AngelScriptBindings::RegisterListConstructor(Type& type, Call* pGeneral) {
+        auto&& info = *type.pTypeInfo;
+        if (!type.IsValue() || !info.IsMath() || info.fieldsCount == 0) {
+            return true;
+        }
+
+        /// буфер списка AngelScript - значения подряд; для 4-байтовых скаляров выравнивание не вставляет промежутков
+        auto&& pScalar = info.pFields[0].pType;
+        for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+            auto&& pField = info.pFields[i].pType;
+            if (!pField || pField != pScalar || !pField->IsArithmetic() || pField->GetScalarSize() != sizeof(int32_t)) {
+                return true;
+            }
+        }
+
+        SR_UTILS_NS::String declaration = "void f(int&in) {";
+        for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+            if (i > 0) {
+                declaration += ", ";
+            }
+            declaration += Declaration(*pScalar);
+        }
+        declaration += "}";
+
+        return Check(m_pEngine->RegisterObjectBehaviour(type.name.c_str(), asBEHAVE_LIST_CONSTRUCT, declaration.c_str(),
+            asFUNCTION(AngelScriptBindingHelpers::ListConstructValue), asCALL_GENERIC, pGeneral), declaration);
     }
 
     bool AngelScriptBindings::IsWrapperKind(SR_UTILS_NS::Reflection::TypeKind kind) {

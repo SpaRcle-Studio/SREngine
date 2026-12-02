@@ -49,6 +49,13 @@ namespace SR_AUDIO_NS {
                 int32_t sampleRate,
                 SoundFormat format) override;
 
+        bool SetBufferData(SoundBuffer buffer, const void* pData, uint64_t dataSize, int32_t sampleRate, SoundFormat format) override;
+
+        bool QueueBuffer(SoundSource pSource, SoundBuffer buffer) override;
+        bool UnqueueBuffer(SoundSource pSource) override;
+        SR_NODISCARD uint32_t GetProcessedBuffersCount(SoundSource pSource) const override;
+        void ClearQueue(SoundSource pSource) override;
+
     public:
         bool FreeBuffer(SoundBuffer* buffer) override;
         bool FreeSource(SoundSource* pSource) override;

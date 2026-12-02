@@ -88,6 +88,10 @@ namespace SR_AUDIO_NS {
         return m_handle && SoundManager::Instance().IsPaused(m_handle);
     }
 
+    bool AudioSource::IsPending() const {
+        return m_handle && SoundManager::Instance().IsPending(m_handle);
+    }
+
     bool AudioSource::HasFinished() const {
         return m_startedPlayback && m_handle && !SoundManager::Instance().IsExists(m_handle);
     }

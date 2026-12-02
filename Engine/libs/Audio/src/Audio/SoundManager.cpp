@@ -45,12 +45,19 @@ namespace SR_AUDIO_NS {
         return m_thread && m_thread->Execute([this, pHandle, seconds]() {
             for (auto&& pData : m_playStack) {
                 if (pData->pHandle == pHandle) {
-                    const auto bytesPerSecond = static_cast<double_t>(pData->pSound->GetSampleRate()) * pData->pSound->GetChannels() * pData->pSound->GetBitsPerSample() / 8.0;
-                    const auto duration = bytesPerSecond > 0.0 ? pData->pSound->GetBufferSize() / bytesPerSecond : 0.0;
-                    if (seconds >= duration) {
+                    /// длительность неизвестна, пока звук загружается: позиция применится при старте
+                    if (!pData->pData->initialized && !pData->pSound->CanBeUsed()) {
+                        pData->offset = seconds;
+                        return true;
+                    }
+                    if (seconds >= pData->pSound->GetDuration()) {
                         return false;
                     }
                     pData->offset = seconds;
+                    if (pData->pSource && pData->pStream) {
+                        SeekStream(pData, seconds);
+                        return true;
+                    }
                     return !pData->pSource || pData->pData->pContext->Seek(pData->pSource, seconds);
                 }
             }
@@ -65,7 +72,12 @@ namespace SR_AUDIO_NS {
             m_thread->Execute([this, pHandle, &result]() {
                 for (auto&& pData : m_playStack) {
                     if (pData->pHandle == pHandle) {
-                        result = pData->pSource ? pData->pData->pContext->GetPlaybackPosition(pData->pSource) : pData->offset;
+                        if (!pData->pSource) {
+                            result = pData->offset;
+                        }
+                        else {
+                            result = pData->pStream ? GetStreamPosition(pData) : pData->pData->pContext->GetPlaybackPosition(pData->pSource);
+                        }
                         return true;
                     }
                 }
@@ -218,12 +230,18 @@ namespace SR_AUDIO_NS {
         for (auto pIt = m_playStack.begin(); pIt != m_playStack.end(); ) {
             auto&& pPlayData = *pIt;
 
+            /// звук еще загружается асинхронно: воспроизведение ждет в очереди
+            if (!pPlayData->pData->initialized && !pPlayData->pSound->CanBeUsed() && !pPlayData->pSound->IsLoadFailed()) {
+                ++pIt;
+                continue;
+            }
+
             if (!PrepareData(pPlayData) || !PlayInternal(pPlayData)) {
                 DestroyPlayData(pPlayData);
                 m_playing.erase(pPlayData);
                 pIt = m_playStack.erase(pIt);
             }
-            else if (pPlayData->pData->pContext->IsStopped(pPlayData->pSource)) {
+            else if (pPlayData->pStream ? !UpdateStreamPlayback(pPlayData) : pPlayData->pData->pContext->IsStopped(pPlayData->pSource)) {
                 DestroyPlayData(pPlayData);
                 m_playing.erase(pPlayData);
                 pIt = m_playStack.erase(pIt);
@@ -241,12 +259,23 @@ namespace SR_AUDIO_NS {
             return true;
         }
 
-        auto&& pContext = pPlayData->pData->pContext = GetSoundContext(pPlayData->params);
         auto&& pSound = pPlayData->pData->pSound;
+        if (!pSound->CanBeUsed()) {
+            SR_ERROR("SoundManager::PrepareData() : failed to load sound data!");
+            return false;
+        }
+
+        auto&& pContext = pPlayData->pData->pContext = GetSoundContext(pPlayData->params);
 
         if (!pContext) {
             SR_ERROR("SoundManager::PrepareData() : failed to allocate sound context!");
             return false;
+        }
+
+        /// общий буфер не нужен: каждое воспроизведение декодирует свой поток
+        if (pSound->IsStreaming()) {
+            pPlayData->pData->initialized = true;
+            return true;
         }
 
         auto&& data = (void*)pSound->GetBufferData();
@@ -271,18 +300,24 @@ namespace SR_AUDIO_NS {
 
         if (!pPlayData->isPlaying) {
             auto&& pContext = pPlayData->pData->pContext;
+            const bool streaming = pPlayData->pSound->IsStreaming();
 
-            if (!((pPlayData->pSource = pContext->AllocateSource(pPlayData->pData->pBuffer)))) {
+            if (!((pPlayData->pSource = pContext->AllocateSource(streaming ? nullptr : pPlayData->pData->pBuffer)))) {
                 SR_ERROR("SoundManager::PlayInternal() : failed to allocate source!");
                 return false;
             }
 
-            pContext->ApplyParams(pPlayData->pSource, pPlayData->params);
+            ApplySourceParams(pPlayData, pPlayData->params);
+
+            if (streaming && !StartStream(pPlayData)) {
+                return false;
+            }
+
             pContext->Play(pPlayData->pSource);
             if (pPlayData->isPaused) {
                 pContext->Pause(pPlayData->pSource);
             }
-            if (pPlayData->offset > 0.f) {
+            if (!streaming && pPlayData->offset > 0.f) {
                 pContext->Seek(pPlayData->pSource, pPlayData->offset);
             }
 
@@ -290,6 +325,181 @@ namespace SR_AUDIO_NS {
         }
 
         return !pPlayData->isFailed;
+    }
+
+    void SoundManager::ApplySourceParams(PlayData* pPlayData, const PlayParams& params) {
+        auto&& pContext = pPlayData->pData->pContext;
+        pContext->ApplyParams(pPlayData->pSource, params);
+
+        if (pPlayData->pSound->IsStreaming()) {
+            /// AL_LOOPING повторял бы буферы очереди, а не звук: поток перематывается в QueueStreamChunk
+            const bool loop = false;
+            pContext->ApplyParamImpl(pPlayData->pSource, PlayParamType::Loop, &loop);
+        }
+    }
+
+    bool SoundManager::IsLooped(const PlayData* pPlayData) {
+        return pPlayData->params.loop.has_value() && pPlayData->params.loop.value();
+    }
+
+    bool SoundManager::StartStream(PlayData* pPlayData) {
+        SR_TRACY_ZONE;
+
+        auto&& pSound = pPlayData->pSound;
+        const uint32_t frameSize = static_cast<uint32_t>(pSound->GetChannels()) * pSound->GetBitsPerSample() / 8;
+        if (frameSize == 0 || pSound->GetSampleRate() == 0) {
+            SR_ERROR("SoundManager::StartStream() : invalid sound format!");
+            return false;
+        }
+
+        if (!(pPlayData->pStream = pSound->CreateStream())) {
+            SR_ERROR("SoundManager::StartStream() : failed to create sound stream!");
+            return false;
+        }
+
+        /// четверть секунды на буфер: очередь переживает задержку потока звука до секунды
+        pPlayData->streamChunkSize = std::max<uint32_t>(pSound->GetSampleRate() / 4, 1024) * frameSize;
+
+        if (pPlayData->offset > 0.f) {
+            pPlayData->pStream->Seek(pPlayData->offset);
+            pPlayData->streamPosition = pPlayData->offset;
+        }
+
+        FillStream(pPlayData);
+
+        return !pPlayData->isFailed;
+    }
+
+    void SoundManager::SeekStream(PlayData* pPlayData, float_t seconds) {
+        SR_TRACY_ZONE;
+
+        auto&& pContext = pPlayData->pData->pContext;
+        pContext->ClearQueue(pPlayData->pSource);
+
+        pPlayData->streamHead = 0;
+        pPlayData->streamQueued = 0;
+        pPlayData->streamFinished = false;
+        pPlayData->streamPosition = seconds;
+        pPlayData->pStream->Seek(seconds);
+
+        FillStream(pPlayData);
+
+        if (!pPlayData->isPaused) {
+            pContext->Play(pPlayData->pSource);
+        }
+    }
+
+    void SoundManager::FillStream(PlayData* pPlayData) {
+        SR_TRACY_ZONE;
+
+        auto&& pContext = pPlayData->pData->pContext;
+        auto&& pSound = pPlayData->pSound;
+        const double_t bytesPerSecond = static_cast<double_t>(pSound->GetSampleRate()) * pSound->GetChannels() * pSound->GetBitsPerSample() / 8.0;
+        const uint32_t bufferCount = static_cast<uint32_t>(pPlayData->streamBuffers.size());
+
+        for (uint32_t processed = pContext->GetProcessedBuffersCount(pPlayData->pSource); processed > 0 && pPlayData->streamQueued > 0; --processed) {
+            if (!pContext->UnqueueBuffer(pPlayData->pSource)) {
+                break;
+            }
+
+            pPlayData->streamPosition += pPlayData->streamBufferSizes[pPlayData->streamHead] / bytesPerSecond;
+            pPlayData->streamHead = (pPlayData->streamHead + 1) % bufferCount;
+            --pPlayData->streamQueued;
+        }
+
+        while (pPlayData->streamQueued < bufferCount) {
+            if (!QueueStreamChunk(pPlayData)) {
+                break;
+            }
+        }
+    }
+
+    bool SoundManager::QueueStreamChunk(PlayData* pPlayData) {
+        SR_TRACY_ZONE;
+
+        if (pPlayData->streamFinished || pPlayData->isFailed) {
+            return false;
+        }
+
+        auto&& pStream = pPlayData->pStream;
+        size_t size = pStream->StreamWaveData(pPlayData->streamChunkSize);
+
+        if (size == 0 && pStream->IsEndOfStream() && IsLooped(pPlayData)) {
+            pStream->Seek(0.f);
+            size = pStream->StreamWaveData(pPlayData->streamChunkSize);
+        }
+
+        if (size == 0) {
+            pPlayData->streamFinished = pStream->IsEndOfStream();
+            return false;
+        }
+
+        auto&& pSound = pPlayData->pSound;
+        auto&& pContext = pPlayData->pData->pContext;
+        const auto format = CalculateSoundFormat(pSound->GetChannels(), pSound->GetBitsPerSample());
+        const uint32_t index = (pPlayData->streamHead + pPlayData->streamQueued) % static_cast<uint32_t>(pPlayData->streamBuffers.size());
+        auto&& pBuffer = pPlayData->streamBuffers[index];
+
+        if (pBuffer) {
+            if (!pContext->SetBufferData(pBuffer, pStream->GetWaveData(), size, pSound->GetSampleRate(), format)) {
+                SR_ERROR("SoundManager::QueueStreamChunk() : failed to fill stream buffer!");
+                pPlayData->isFailed = true;
+                return false;
+            }
+        }
+        else if (!(pBuffer = pContext->AllocateBuffer(const_cast<uint8_t*>(pStream->GetWaveData()), size, pSound->GetSampleRate(), format))) {
+            SR_ERROR("SoundManager::QueueStreamChunk() : failed to allocate stream buffer!");
+            pPlayData->isFailed = true;
+            return false;
+        }
+
+        if (!pContext->QueueBuffer(pPlayData->pSource, pBuffer)) {
+            SR_ERROR("SoundManager::QueueStreamChunk() : failed to queue stream buffer!");
+            pPlayData->isFailed = true;
+            return false;
+        }
+
+        pPlayData->streamBufferSizes[index] = static_cast<uint32_t>(size);
+        ++pPlayData->streamQueued;
+
+        return true;
+    }
+
+    bool SoundManager::UpdateStreamPlayback(PlayData* pPlayData) {
+        SR_TRACY_ZONE;
+
+        auto&& pContext = pPlayData->pData->pContext;
+
+        /// состояние до дозаполнения: остановившийся источник уже проиграл всю свою очередь
+        const bool stopped = pContext->IsStopped(pPlayData->pSource);
+
+        FillStream(pPlayData);
+
+        if (!stopped) {
+            return true;
+        }
+
+        if (pPlayData->streamQueued == 0) {
+            return !pPlayData->streamFinished;
+        }
+
+        /// очередь кончилась раньше, чем поток успел ее дополнить
+        if (!pPlayData->isPaused) {
+            pContext->Play(pPlayData->pSource);
+        }
+
+        return true;
+    }
+
+    float_t SoundManager::GetStreamPosition(const PlayData* pPlayData) const {
+        double_t position = pPlayData->streamPosition + pPlayData->pData->pContext->GetPlaybackPosition(pPlayData->pSource);
+
+        const double_t duration = pPlayData->pSound->GetDuration();
+        if (IsLooped(pPlayData) && duration > 0.0) {
+            position = std::fmod(position, duration);
+        }
+
+        return static_cast<float_t>(position);
     }
 
     SoundManager::Handle SoundManager::Play(Sound* pSound, const PlayParams& params) {
@@ -371,7 +581,29 @@ namespace SR_AUDIO_NS {
                     if (!pPlayData->pData->initialized || !pPlayData->pSource) {
                         return false;
                     }
+                    /// источник потока может кратко остановиться, пока очередь не дополнена
+                    if (pPlayData->pStream && !pPlayData->isPaused && !pPlayData->streamFinished) {
+                        return true;
+                    }
                     return pPlayData->pData->pContext->IsPlaying(pPlayData->pSource);
+                }
+            }
+
+            return false;
+        });
+    }
+
+    bool SoundManager::IsPending(Handle pHandle) const {
+        SR_TRACY_ZONE;
+
+        if (!m_thread || !pHandle) {
+            return false;
+        }
+
+        return m_thread->Execute([this, pHandle]() {
+            for (auto&& pPlayData : m_playStack) {
+                if (pHandle == pPlayData->pHandle) {
+                    return !pPlayData->isPlaying;
                 }
             }
 
@@ -459,6 +691,13 @@ namespace SR_AUDIO_NS {
 
         if (pPlayData->pSource) {
             pSoundData->pContext->FreeSource(&pPlayData->pSource);
+        }
+
+        /// после источника: буфер в очереди удалить нельзя
+        for (auto&& pBuffer : pPlayData->streamBuffers) {
+            if (pBuffer) {
+                pSoundData->pContext->FreeBuffer(&pBuffer);
+            }
         }
 
         delete pPlayData;
@@ -632,7 +871,7 @@ namespace SR_AUDIO_NS {
                         break;
                     }
 
-                    pPlayData->pData->pContext->ApplyParams(pPlayData->pSource, params);
+                    ApplySourceParams(pPlayData, params);
                     break;
                 }
             }

@@ -34,6 +34,7 @@ namespace SR_AUDIO_NS {
 
         SR_NODISCARD virtual SoundListener* AllocateListener();
 
+        /// buffer == nullptr: источник для очереди буферов
         SR_NODISCARD virtual SoundSource AllocateSource(SoundBuffer buffer) = 0;
 
         SR_NODISCARD virtual SoundBuffer AllocateBuffer(
@@ -41,6 +42,15 @@ namespace SR_AUDIO_NS {
                 uint64_t dataSize,
                 int32_t sampleRate,
                 SoundFormat format) = 0;
+
+        virtual bool SetBufferData(SoundBuffer buffer, const void* pData, uint64_t dataSize, int32_t sampleRate, SoundFormat format) = 0;
+
+        virtual bool QueueBuffer(SoundSource pSource, SoundBuffer buffer) = 0;
+        /// снимает самый старый проигранный буфер
+        virtual bool UnqueueBuffer(SoundSource pSource) = 0;
+        SR_NODISCARD virtual uint32_t GetProcessedBuffersCount(SoundSource pSource) const = 0;
+        /// останавливает источник и снимает все буферы из очереди
+        virtual void ClearQueue(SoundSource pSource) = 0;
 
         SR_NODISCARD virtual PlayParams GetSourceParams(SoundSource pSource) const = 0;
 

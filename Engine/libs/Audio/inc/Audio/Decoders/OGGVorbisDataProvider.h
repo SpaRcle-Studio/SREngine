@@ -17,7 +17,7 @@ namespace SR_AUDIO_NS {
     class OGGVorbisDataProvider: public IWaveDataProvider {
         using Super = IWaveDataProvider;
     public:
-        explicit OGGVorbisDataProvider(const RawSoundDataPtr& pData);
+        OGGVorbisDataProvider(const RawSoundDataPtr& pData, bool streaming);
 
         ~OGGVorbisDataProvider() override;
 
@@ -28,6 +28,9 @@ namespace SR_AUDIO_NS {
         SR_NODISCARD bool IsEndOfStream() const override { return m_isEndOfStream; }
         void Seek(float_t seconds) override;
         size_t StreamWaveData(size_t size) override;
+        SR_NODISCARD double_t GetDuration() const override { return m_duration; }
+        SR_NODISCARD bool CanCreateStream() const override { return m_format.m_numChannels > 0; }
+        SR_NODISCARD Ptr CreateStream() const override;
 
     private:
         int32_t DecodeFromFile(size_t size, size_t bytesRead);
@@ -44,6 +47,7 @@ namespace SR_AUDIO_NS {
         size_t m_bufferUsed = 0;
 
         bool m_isEndOfStream = false;
+        double_t m_duration = 0.0;
 
         // Vorbis stuff
         SR_UTILS_NS::RawPointerHolder<OggVorbis_File> m_vorbisFile;

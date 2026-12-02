@@ -7,7 +7,9 @@
 #include <Scripting/AngelScript/AngelScriptBindingHelpers.h>
 #include <Scripting/AngelScript/AngelScriptBindings.h>
 #include <Scripting/AngelScript/AngelScriptNativeStorage.h>
+#include <Scripting/AngelScript/AngelScriptBehaviourInstance.h>
 #include <Scripting/Base/ScriptSystem.h>
+#include <Scripting/Base/Behaviour.h>
 
 #include <Utils/TypeTraits/Factory.h>
 #include <Utils/TypeTraits/SRClassMeta.h>
@@ -19,6 +21,8 @@
 #include <Utils/ECS/EntityRef.h>
 #include <Utils/Resources/ResourceRef.h>
 #include <Utils/Common/Singleton.h>
+#include <Utils/ECS/IComponentable.h>
+#include <Utils/ECS/Component.h>
 
 namespace SR_SCRIPTING_NS {
     namespace AngelScriptBindingHelpers {
@@ -311,6 +315,21 @@ namespace SR_SCRIPTING_NS {
             pBinding->pOwner->pTypeInfo->CopyConstructAt(pCall->GetObject(), pCall->GetArgObject(0));
         }
 
+        void ListConstructValue(asIScriptGeneric* pCall) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& info = *pBinding->pOwner->pTypeInfo;
+            auto&& pObject = static_cast<std::byte*>(pCall->GetObject());
+            auto&& pList = static_cast<const std::byte*>(pCall->GetArgAddress(0));
+
+            info.ConstructAt(pObject);
+            for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+                auto&& field = info.pFields[i];
+                const auto size = field.pType->GetScalarSize();
+                memcpy(pObject + field.offset, pList, size);
+                pList += size;
+            }
+        }
+
         void DestructValue(asIScriptGeneric* pCall) {
             auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
             pBinding->pOwner->pTypeInfo->DestructAt(pCall->GetObject());
@@ -409,6 +428,106 @@ namespace SR_SCRIPTING_NS {
 
             auto value = pBinding->pOwner->pMeta->Cast(SR_UTILS_NS::Reflection::Value::CreateRef(*pSingleton));
             pBinding->pBindings->Return(pCall, std::move(value));
+        }
+
+        /// Скриптовый объект Behaviour, чей класс совпадает с typeId, наследует или реализует его.
+        /// Хендл на него переживает перезагрузку скриптов: объекты поведений - корни графа перезагрузки.
+        void LookupBehaviourObject(asIScriptGeneric* pCall, SR_UTILS_NS::IComponentable& componentable, int32_t typeId, asIScriptObject** pSlot) {
+            auto&& pTarget = pCall->GetEngine()->GetTypeInfoById(typeId);
+            if (!pTarget || !(pTarget->GetFlags() & asOBJ_SCRIPT_OBJECT)) {
+                Exception("GetComponent() : expected a handle of an engine component or a script class");
+                return;
+            }
+
+            for (auto&& pComponent : componentable.GetComponents()) {
+                auto&& pBehaviour = dynamic_cast<const Behaviour*>(pComponent.Get());
+                auto&& pInstance = pBehaviour ? dynamic_cast<AngelScriptBehaviourInstance*>(pBehaviour->GetPropertiesObject()) : nullptr;
+                auto&& pScriptObject = pInstance ? pInstance->GetScriptObject() : nullptr;
+                if (!pScriptObject) {
+                    continue;
+                }
+
+                auto&& pObjectType = pScriptObject->GetObjectType();
+                if (pObjectType != pTarget && !pObjectType->DerivesFrom(pTarget) && !pObjectType->Implements(pTarget)) {
+                    continue;
+                }
+
+                pScriptObject->AddRef();
+                if (*pSlot) {
+                    (*pSlot)->Release();
+                }
+                *pSlot = pScriptObject;
+                pCall->SetReturnByte(true);
+                return;
+            }
+        }
+
+        void LookupComponentByHandle(asIScriptGeneric* pCall, bool create) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
+            pCall->SetReturnByte(false);
+
+            asDWORD flags = 0;
+            const int32_t typeId = pCall->GetArgTypeId(0, &flags);
+            auto&& pSlot = static_cast<AngelScriptNativeObject**>(pCall->GetArgAddress(0));
+            if (!(typeId & asTYPEID_OBJHANDLE) || !pSlot) {
+                Exception("GetComponent() : expected a component handle, pass it as @component");
+                return;
+            }
+
+            auto&& pOwner = pObject->GetObject();
+            if (!pOwner) {
+                Exception("Engine object has been destroyed");
+                return;
+            }
+
+            if (create && pObject->value.IsConst()) {
+                Exception("Cannot invoke a mutable method on a const native view");
+                return;
+            }
+
+            auto&& pComponentable = dynamic_cast<SR_UTILS_NS::IComponentable*>(pOwner);
+            if (!pComponentable) {
+                Exception("GetComponent() : the object cannot hold components");
+                return;
+            }
+
+            const int32_t baseTypeId = typeId & ~(asTYPEID_OBJHANDLE | asTYPEID_HANDLETOCONST);
+            auto&& pType = pBinding->pBindings->FindType(baseTypeId);
+            if (!pType || !pType->pMeta) {
+                if (create) {
+                    Exception("GetOrCreateComponent() : expected a handle of an engine component type");
+                    return;
+                }
+                LookupBehaviourObject(pCall, *pComponentable, baseTypeId, static_cast<asIScriptObject**>(pCall->GetArgAddress(0)));
+                return;
+            }
+
+            const auto name = pType->pMeta->GetFactoryName();
+            auto&& pComponent = create ? pComponentable->GetOrCreateComponent(name) : pComponentable->GetComponent(name);
+            if (!pComponent) {
+                return;
+            }
+
+            auto value = pType->pMeta->Cast(SR_UTILS_NS::Reflection::Value::CreateRef(*pComponent));
+            auto&& pWrapped = value ? pBinding->pBindings->Wrap(std::move(value)) : nullptr;
+            if (!pWrapped) {
+                return;
+            }
+
+            if (*pSlot) {
+                (*pSlot)->Release();
+            }
+            *pSlot = pWrapped;
+            pCall->SetReturnByte(true);
+        }
+
+        void GetComponentByHandle(asIScriptGeneric* pCall) {
+            LookupComponentByHandle(pCall, false);
+        }
+
+        void GetOrCreateComponentByHandle(asIScriptGeneric* pCall) {
+            LookupComponentByHandle(pCall, true);
         }
 
         void MathComponent(asIScriptGeneric* pCall) {

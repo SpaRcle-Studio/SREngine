@@ -7,6 +7,7 @@
 
 #include <Audio/ListenerData.h>
 #include <Audio/PlayParams.h>
+#include <Audio/Decoders/IWaveDataProvider.h>
 
 #include <Utils/Common/Singleton.h>
 #include <Utils/Types/Thread.h>
@@ -30,6 +31,17 @@ namespace SR_AUDIO_NS {
         bool isFailed = false;
         bool isPaused = false;
         void* pHandle = nullptr;
+
+        /// потоковое воспроизведение: свой декодер и кольцо буферов в очереди источника
+        IWaveDataProvider::Ptr pStream;
+        std::array<SoundBuffer, 4> streamBuffers = { };
+        std::array<uint32_t, 4> streamBufferSizes = { };
+        uint32_t streamHead = 0;
+        uint32_t streamQueued = 0;
+        uint32_t streamChunkSize = 0;
+        /// длительность уже снятых из очереди буферов: позиция источника считается от начала очереди
+        double_t streamPosition = 0.0;
+        bool streamFinished = false;
     };
 
     class SR_AUDIO_DLL_API SoundManager : public SR_UTILS_NS::Singleton<SoundManager> {
@@ -55,6 +67,8 @@ namespace SR_AUDIO_NS {
 
         bool IsExists(Handle pHandle) const;
         bool IsPlaying(Handle pHandle) const;
+        /// воспроизведение запрошено, но еще не началось (звук загружается)
+        bool IsPending(Handle pHandle) const;
         bool IsInitialized(Handle pHandle) const;
         bool IsFailed(Handle pHandle) const;
 
@@ -96,6 +110,16 @@ namespace SR_AUDIO_NS {
 
         bool PlayInternal(PlayData* pPlayData);
         bool PrepareData(PlayData* pPlayData);
+        void ApplySourceParams(PlayData* pPlayData, const PlayParams& params);
+
+        bool StartStream(PlayData* pPlayData);
+        void SeekStream(PlayData* pPlayData, float_t seconds);
+        void FillStream(PlayData* pPlayData);
+        bool QueueStreamChunk(PlayData* pPlayData);
+        /// false - поток доигран
+        bool UpdateStreamPlayback(PlayData* pPlayData);
+        SR_NODISCARD float_t GetStreamPosition(const PlayData* pPlayData) const;
+        SR_NODISCARD static bool IsLooped(const PlayData* pPlayData);
 
         void InitSingleton() override;
         void OnSingletonDestroy() override;
