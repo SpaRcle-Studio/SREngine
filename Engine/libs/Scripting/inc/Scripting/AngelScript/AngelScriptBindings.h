@@ -22,6 +22,8 @@
 
 namespace SR_SCRIPTING_NS {
     class AngelScriptBindings;
+    class AngelScriptNativeApiBindings;
+
     struct SR_SCRIPTING_DLL_API AngelScriptNativeObject {
         AngelScriptBindings* pBindings = nullptr;
         AngelScriptNativeObject* pAnchor = nullptr;
@@ -50,7 +52,6 @@ namespace SR_SCRIPTING_NS {
         enum class Operation : uint8_t {
             Unknown,
             Size,
-            Empty,
             Clear,
             At,
             Set,
@@ -61,16 +62,6 @@ namespace SR_SCRIPTING_NS {
             Contains,
             Erase,
             Insert,
-            ByteAt,
-            Substring,
-            GraphemeCount,
-            StartsWith,
-            EndsWith,
-            Find,
-            FindLastOf,
-            Equals,
-            Add,
-            Compare,
             HasValue,
             Reset,
             Get,
@@ -207,6 +198,7 @@ namespace SR_SCRIPTING_NS {
         mutable SR_UTILS_NS::Vector<AngelScriptNativeObject*> m_allocatedNativeObjectPool;
         SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::MonotonicAllocator> m_pCallsAllocator;
         SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::MonotonicAllocator> m_pTypesAllocator;
+        SR_UTILS_NS::RawPointerHolder<AngelScriptNativeApiBindings> m_pNativeApi;
 
     };
 }

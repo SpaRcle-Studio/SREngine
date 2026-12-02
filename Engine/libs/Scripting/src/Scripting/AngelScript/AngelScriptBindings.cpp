@@ -12,6 +12,7 @@
 #include <Scripting/AngelScript/AngelScriptNativeStorage.h>
 #include <Scripting/AngelScript/AngelScriptValueSerialization.h>
 #include <Scripting/AngelScript/AngelScriptCoroutine.h>
+#include <Scripting/AngelScript/AngelScriptNativeApiBindings.h>
 #include <Scripting/Base/ScriptSystem.h>
 
 #include <Utils/TypeTraits/Factory.h>
@@ -199,15 +200,10 @@ namespace SR_SCRIPTING_NS {
         };
 
         static const OperationName operations[] = {
-            { "size", Operation::Size }, { "length", Operation::Size }, { "empty", Operation::Empty },
-            { "clear", Operation::Clear }, { "at", Operation::At }, { "set", Operation::Set },
+            { "size", Operation::Size }, { "clear", Operation::Clear }, { "at", Operation::At }, { "set", Operation::Set },
             { "pushBack", Operation::PushBack }, { "resize", Operation::Resize }, { "reserve", Operation::Reserve },
             { "contains", Operation::Contains }, { "erase", Operation::Erase }, { "insert", Operation::Insert },
-            { "byteAt", Operation::ByteAt }, { "opIndex", Operation::Index },
-            { "substring", Operation::Substring }, { "substr", Operation::Substring },
-            { "graphemeCount", Operation::GraphemeCount }, { "starts_with", Operation::StartsWith },
-            { "ends_with", Operation::EndsWith }, { "find", Operation::Find }, { "find_last_of", Operation::FindLastOf },
-            { "opEquals", Operation::Equals }, { "opAdd", Operation::Add }, { "opCmp", Operation::Compare },
+            { "opIndex", Operation::Index },
             { "hasValue", Operation::HasValue }, { "reset", Operation::Reset }, { "get", Operation::Get },
             { "setId", Operation::SetId }, { "ForceLoad", Operation::ForceLoad },
         };
@@ -492,6 +488,24 @@ namespace SR_SCRIPTING_NS {
             });
         });
 
+        SR_UTILS_NS::Reflection::ForEachNativeFunction([this](const SR_UTILS_NS::Reflection::NativeFunction& function) {
+            if (!AngelScriptNativeApiBindings::IsAvailable(function)) {
+                return;
+            }
+
+            if (function.pOwner) {
+                Collect(*function.pOwner);
+            }
+
+            if (function.pReturnType) {
+                Collect(*function.pReturnType);
+            }
+
+            for (uint32_t i = 0; i < function.paramsCount; ++i) {
+                Collect(*function.pParams[i].pTypeInfo);
+            }
+        });
+
         if (m_hasNameConflicts) {
             return false;
         }
@@ -596,6 +610,11 @@ namespace SR_SCRIPTING_NS {
             if (!pType->isGeneratedContainer && pType->pTypeInfo->kind != SR_UTILS_NS::Reflection::TypeKind::NativeHandle && !RegisterMembers(*pType)) {
                 return false;
             }
+        }
+
+        m_pNativeApi = new AngelScriptNativeApiBindings(m_pEngine, this);
+        if (!m_pNativeApi->Register()) {
+            return false;
         }
 
         auto&& pSingletonManager = SR_UTILS_NS::GetSingletonManager();
@@ -792,44 +811,6 @@ namespace SR_SCRIPTING_NS {
             if (!Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration,
                 asFUNCTION(AngelScriptBindingHelpers::ConvertToStringView), asCALL_GENERIC, pGeneral), pDeclaration)) {
                 return false;
-            }
-        }
-
-        if (type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Path) {
-            const char* pDeclaration = "Path opAdd(const String &in) const";
-            if (!Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration,
-                asFUNCTION(AngelScriptBindingHelpers::AddPath), asCALL_GENERIC), pDeclaration)) {
-                return false;
-            }
-        }
-
-        if (type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ||
-            type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringView) {
-            const char* pDeclarations[] = {
-                "uint length() const", "uint size() const", "bool empty() const",
-                "uint byteAt(uint index) const", "uint opIndex(uint index) const",
-                "String substring(uint begin, uint count = uint(-1)) const",
-                "String substr(uint begin, uint count = uint(-1)) const", "uint graphemeCount() const",
-                "bool starts_with(const StringView &in) const", "bool ends_with(const StringView &in) const",
-                "bool contains(const StringView &in) const", "int64 find(const StringView &in, uint begin = 0) const",
-                "int64 find_last_of(const StringView &in, uint begin = uint(-1)) const",
-                "int opCmp(const StringView &in) const"
-            };
-
-            for (auto&& pDeclaration : pDeclarations) {
-                if (!RegisterOperation(type.name.c_str(), pDeclaration, AngelScriptBindingHelpers::StringOperation, &type)) {
-                    return false;
-                }
-            }
-
-            const char* pOperators[] = {
-                "bool opEquals(const String &in) const", "bool opEquals(const StringView &in) const",
-                "String opAdd(const String &in) const", "String opAdd(const StringView &in) const"
-            };
-            for (auto&& pDeclaration : pOperators) {
-                if (!RegisterOperation(type.name.c_str(), pDeclaration, AngelScriptBindingHelpers::StringOperation, &type)) {
-                    return false;
-                }
             }
         }
 

@@ -169,18 +169,30 @@ namespace SR_CORE_NS {
         void UpdateRegeneration(const SR_MATH_NS::FVector3& observer);
 
         SR_NODISCARD SR_HTYPES_NS::Ref<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
+        /// Рендерер из пула объектов мог остаться с режимом и материалом прошлой настройки
+        void ApplyRenderMode(TerrainGrassRenderer& renderer, bool force) const;
+        /// Смена режима меняет плотность и материал - траву всех чанков нужно сгенерировать заново
+        void UpdateRenderMode();
         SR_NODISCARD uint64_t NextGeneration(TerrainGrassRenderer* pRenderer);
 
     private:
         /// @property
         bool m_enabled = true;
+        /// @property @tooltip(Blades - каждая травинка геометрией. Cards - пучки из текстурированных квадов: в разы меньше инстансов и вершин. Смена перегенерирует траву)
+        TerrainGrassRenderMode m_renderMode = TerrainGrassRenderMode::Blades;
         /// @property
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
         SR_UTILS_NS::Path m_material = "Engine/Materials/terrain-grass.mat";
+        /// @property
+        /// @customArgs(pick: enabled, filter name: Material, relative: resources)
+        /// @customArg(filter value: mat)
+        SR_UTILS_NS::Path m_cardsMaterial = "Engine/Materials/terrain-grass-cards.mat";
 
-        /// @property @group(Placement) @tooltip(Травинок на квадратный метр горизонтальной поверхности)
+        /// @property @group(Placement) @tooltip(Режим Blades: травинок на квадратный метр горизонтальной поверхности)
         float_t m_density = 60.f;
+        /// @property @group(Placement) @tooltip(Режим Cards: пучков на квадратный метр горизонтальной поверхности)
+        float_t m_cardsDensity = 4.f;
         /// @property @group(Placement) @tooltip(Размер ячейки LOD/отсечения в метрах)
         float_t m_cellSize = 8.f;
         /// @property @group(Placement) @tooltip(Ниже этого значения dot(normal, up) травы нет)
@@ -240,6 +252,14 @@ namespace SR_CORE_NS {
         uint32_t m_lowSegments = 2;
         /// @property @group(LOD) @range(1, 7)
         uint32_t m_farSegments = 1;
+        /// @property @group(LOD) @range(1, 4) @tooltip(Режим Cards: квадов в ближнем пучке)
+        uint32_t m_cardQuads = 3;
+        /// @property @group(LOD) @range(1, 4) @tooltip(Режим Cards: квадов в пучке дальше segmentsLodDistance)
+        uint32_t m_lowCardQuads = 2;
+        /// @property @group(LOD) @range(1, 4) @tooltip(Режим Cards: квадов в пучке дальше farSegmentsLodDistance. Одиночный квад разворачивается к камере)
+        uint32_t m_farCardQuads = 1;
+        /// @property @group(LOD) @tooltip(Режим Cards: квады пучка изогнуты дугой и наклонены веером - сверху пучок выглядит объёмным, а не крестом. Вдвое больше треугольников. Форма - cardCurl/cardLean/cardSplay материала)
+        bool m_curvedCards = false;
 
         /// @property @group(Render) @tooltip(Работает только если каскады теней рисуются без инстансинга)
         bool m_castShadows = false;
@@ -280,6 +300,7 @@ namespace SR_CORE_NS {
         TerrainGrassLodParams m_lastLodParams;
         bool m_lastCanCull = false;
         bool m_forceLodUpdate = true;
+        TerrainGrassRenderMode m_appliedRenderMode = TerrainGrassRenderMode::Blades;
 
         struct TrailPoint {
             SR_MATH_NS::FVector3 position;

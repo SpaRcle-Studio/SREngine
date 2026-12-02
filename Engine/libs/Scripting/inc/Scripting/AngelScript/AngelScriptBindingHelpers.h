@@ -36,7 +36,6 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void CopyConstructValue(asIScriptGeneric* pCall);
     void ConstructStringValue(asIScriptGeneric* pCall);
     void ConvertToStringView(asIScriptGeneric* pCall);
-    void AddPath(asIScriptGeneric* pCall);
     void DestructValue(asIScriptGeneric* pCall);
     void AssignValue(asIScriptGeneric* pCall);
     void Assign(asIScriptGeneric* pCall);
@@ -47,7 +46,6 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void SetProperty(asIScriptGeneric* pCall);
     void Container(asIScriptGeneric* pCall);
     void Wrapper(asIScriptGeneric* pCall);
-    void StringOperation(asIScriptGeneric* pCall);
     void SingletonInstance(asIScriptGeneric* pCall);
 }
 

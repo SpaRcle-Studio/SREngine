@@ -271,10 +271,10 @@ namespace SR_PHYSICS_NS {
             return false;
         }
 
+        /// Выключенный контроллер уже убран из мира (impl освобождён), уничтожение присылает удаление повторно
         CharacterControllerImpl* pImpl = pController->GetImpl();
         if (!pImpl) {
-            SR_ERROR("PhysXPhysicsWorld::RemoveCharacterController() : character controller has no implementation!");
-            return false;
+            return true;
         }
 
         if (auto&& pControllerImpl = (physx::PxController*)pImpl->GetHandle()) {

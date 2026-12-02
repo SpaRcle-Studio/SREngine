@@ -2,8 +2,7 @@
 /// Вершинного буфера нет: травинка строится по VERTEX_INDEX. Индексный буфер ступени детализации (TerrainGrassRenderer::EnsureIBOs):
 /// вершина 0 - верхушка, ряд k = 1..segments (от верхушки к корню) - 3 вершины (левый край, жилка, правый край),
 /// всего 3 * segments + 1 вершин. Индексы ступени сдвинуты на GRASS_TIER_VERTEX_BASE * ступень.
-/// Инстанс: CUSTOM0 = (корень относительно grassOrigin, rank), CUSTOM1 = (нормаль террейна, random),
-/// CUSTOM2 = (кланп A, кланп B, шум сухости, шум оттенка) - считаются при генерации.
+/// Инстанс, общие параметры и утилиты - Common/terrain-grass-common.srsl, пучки из квадов - terrain-grass-cards.srsl.
 ///
 /// Изменения травы по месту и времени - в шейдере, который подключает этот файл: он объявляет TERRAIN_GRASS_CUSTOM_SEASON и функции
 ///     vec4 terrainGrassSeason(vec3 root);  // по мировой точке корня: x - множитель высоты, y - сухость 0..1, zw - свои данные
@@ -26,37 +25,14 @@ BlendEnabled false;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/terrain-grass-common.srsl>
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
 
-[[uniform]] vec3 grassOrigin;
-/// Направление "вверх" поверхности чанка (Y для плоского мира, от центра для планеты)
-[[uniform]] vec3 grassUp = vec3(0.0, 1.0, 0.0);
-[[uniform]] float grassFullDensityDistance = 12.0;
-[[uniform]] float grassMaxDistance = 80.0;
-[[uniform]] float grassFalloff = 1.6;
-[[uniform]] float grassMinKeep = 0.04;
-[[uniform]] float grassDensityScale = 1.0;
 /// Число сегментов ступеней детализации. Ступень выбирает CPU для всей ячейки (индексный буфер draw call'а)
 [[uniform]] int grassSegments = 5;
 [[uniform]] int grassLowSegments = 2;
 [[uniform]] int grassFarSegments = 1;
-/// Совпадает с SR_TERRAIN_GRASS_TIER_VERTEX_BASE
-[[const]] int GRASS_TIER_VERTEX_BASE = 32;
-
-/// Точки, приминающие траву (TerrainGrassBender и точки их следов). Раскладка - TerrainGrassBenderGPU.
-/// vec4 вместо vec3 + float: так раскладка std430 гарантированно совпадает с C++ (32 байта на точку)
-struct GrassBender {
-    vec4 positionRadius;
-    vec4 directionStrength;
-};
-
-[[ssbo(grassBenders)]] GrassBender[] grassBenders;
-/// Совпадает с SR_TERRAIN_GRASS_MAX_BENDERS
-[[const]] int GRASS_MAX_BENDERS = 256;
-[[uniform]] int grassBendersCount = 0;
-/// Сфера, в которую попадают все точки с их радиусами (xyz - центр, w - радиус). Травинки вне неё пропускают цикл
-[[uniform]] vec4 grassBendersBounds;
 
 /// ------------------------------------------ параметры материала ------------------------------------------
 
@@ -71,19 +47,6 @@ struct GrassBender {
 [[uniform], [public]] float viewAlign = 0.45;
 [[uniform], [public]] float farWidthBoost = 1.6;
 [[uniform], [public]] float farNormalFlatten = 0.75;
-/// Вдали травинки плавно уходят в землю (с доли shrinkStart от grassMaxDistance), а не пропадают:
-/// край травы не виден, если земля под ней того же тона
-[[uniform], [public]] float shrinkStart = 0.65;
-/// Вдали цвет травинок сходится к farColor (на долях farColorStart..farColorEnd от grassMaxDistance).
-/// farColor - средний цвет земли под травой (альбедо, линейное), тогда поле переходит в террейн без границы
-[[uniform], [public]] vec3 farColor = vec3(0.06, 0.09, 0.025);
-[[uniform], [public]] float farColorStart = 0.3;
-[[uniform], [public]] float farColorEnd = 0.85;
-/// шероховатость травы в G-buffer (SSR, освещение пост-эффектами)
-[[uniform], [public]] float grassRoughness = 0.85;
-
-/// кланпы (группы травинок с общей высотой/оттенком). Размер кланпа - TerrainGrass::clumpSize
-[[uniform], [public]] float clumpHeightVariation = 0.4;
 
 /// разнообразие
 [[uniform], [public]] float shortGrassChance = 0.08;
@@ -92,46 +55,6 @@ struct GrassBender {
 [[uniform], [public]] float dryBladeChance = 0.06;
 [[uniform], [public]] float dryTipChance = 0.3;
 
-/// цвет (линейное пространство, значения близки к реальному альбедо травы)
-[[uniform], [public]] vec3 rootColor = vec3(0.016, 0.022, 0.007);
-[[uniform], [public]] vec3 baseColor = vec3(0.045, 0.075, 0.016);
-[[uniform], [public]] vec3 baseColorWarm = vec3(0.08, 0.09, 0.022);
-[[uniform], [public]] vec3 tipColor = vec3(0.14, 0.16, 0.055);
-[[uniform], [public]] vec3 dryColor = vec3(0.34, 0.27, 0.13);
-[[uniform], [public]] vec3 dryColorDark = vec3(0.16, 0.12, 0.06);
-[[uniform], [public]] float hueVariation = 0.7;
-[[uniform], [public]] float brightnessVariation = 0.12;
-/// Масштабы шума сухости и оттенка - TerrainGrass::dryNoiseScale/colorNoiseScale
-[[uniform], [public]] float dryAmount = 0.35;
-
-/// освещение
-[[uniform], [public]] float rootAO = 0.2;
-[[uniform], [public]] float translucency = 0.55;
-[[uniform], [public]] vec3 translucencyTint = vec3(1.25, 1.45, 0.6);
-[[uniform], [public]] float specularIntensity = 0.6;
-[[uniform], [public]] float specularPower = 18.0;
-[[uniform], [public]] float wrapLighting = 0.35;
-/// Дальше этой дистанции тени на траве не считаются (выборка карты теней на каждый фрагмент дорогая,
-/// а вдали травинки меньше текселя карты теней). Перед ней тень плавно гаснет на shadowFadeLength.
-[[uniform], [public]] float shadowDistance = 40.0;
-[[uniform], [public]] float shadowFadeLength = 10.0;
-
-/// ветер. TIME приходит в миллисекундах, отсюда timeScale.
-[[uniform], [public]] vec2 windDirection = vec2(1.0, 0.35);
-[[uniform], [public]] float windStrength = 0.3;
-[[uniform], [public]] float windScale = 0.03;
-[[uniform], [public]] float windSpeed = 4.0;
-[[uniform], [public]] float windSwayStrength = 0.12;
-[[uniform], [public]] float windSwaySpeed = 1.8;
-[[uniform], [public]] float windWaveFrequency = 0.35;
-[[uniform], [public]] float windFlutterStrength = 0.035;
-[[uniform], [public]] float windFlutterSpeed = 9.0;
-[[uniform], [public]] float windSheen = 0.35;
-[[uniform], [public]] float timeScale = 0.001;
-
-/// приминание
-[[uniform], [public]] float bendFlatten = 0.55;
-
 /// VERTEX/NORMAL во фрагментный этап без вершинных атрибутов не передаются, поэтому свои varyings
 [[shared]] vec3 grassAlbedo;
 [[shared]] vec3 grassWorldPos;
@@ -139,111 +62,6 @@ struct GrassBender {
 [[shared]] float grassT;
 [[shared]] float grassWind;
 [[shared]] float grassDry;
-
-/// ------------------------------------------ утилиты ------------------------------------------
-
-float grassHash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-
-float grassHash11(float p) {
-    p = fract(p * 0.1031);
-    p *= p + 33.33;
-    p *= p + p;
-    return fract(p);
-}
-
-/// value noise [0, 1]
-float grassNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-
-    float a = grassHash21(i);
-    float b = grassHash21(i + vec2(1.0, 0.0));
-    float c = grassHash21(i + vec2(0.0, 1.0));
-    float d = grassHash21(i + vec2(1.0, 1.0));
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float grassFbm2(vec2 p) {
-    return grassNoise(p) * 0.65 + grassNoise(p * 2.13 + vec2(17.1, 3.7)) * 0.35;
-}
-
-/// Оси мира, задающие плоскость шума и ветра: две оси, наименее совпадающие с grassUp (как в TerrainGrass::Generate).
-/// Для плоского мира - X и Z, т.е. прежние root.xz
-vec3 grassAxisU() {
-    vec3 a = abs(grassUp);
-    if (a.x > a.y && a.x > a.z) {
-        return vec3(0.0, 0.0, 1.0);
-    }
-    return vec3(1.0, 0.0, 0.0);
-}
-
-vec3 grassAxisV() {
-    vec3 a = abs(grassUp);
-    if (a.x > a.y && a.x > a.z) {
-        return vec3(0.0, 1.0, 0.0);
-    }
-    if (a.z > a.y) {
-        return vec3(0.0, 1.0, 0.0);
-    }
-    return vec3(0.0, 0.0, 1.0);
-}
-
-vec2 grassPlane(vec3 p) {
-    return vec2(dot(p, grassAxisU()), dot(p, grassAxisV()));
-}
-
-/// Доля рисуемых травинок, как TerrainGrassLodParams::GetDrawKeepFraction
-float grassKeepFraction(float distance) {
-    if (distance <= grassFullDensityDistance) {
-        return grassDensityScale;
-    }
-    if (distance >= grassMaxDistance) {
-        return 0.0;
-    }
-    float x = 1.0 - (distance - grassFullDensityDistance) / max(grassMaxDistance - grassFullDensityDistance, 0.001);
-    return max(grassMinKeep, pow(x, grassFalloff)) * grassDensityScale;
-}
-
-/// Смещение верхушки от одной приминающей точки (в долях высоты травинки)
-vec3 grassBendPush(GrassBender bender, vec3 root, float height, vec3 fallback) {
-    float radius = bender.positionRadius.w;
-    float strength = bender.directionStrength.w;
-    if (radius <= 0.0 || strength <= 0.0) {
-        return vec3(0.0);
-    }
-
-    vec3 delta = root - bender.positionRadius.xyz;
-    float above = -dot(delta, grassUp);
-    delta = delta + grassUp * above;
-
-    float distSq = dot(delta, delta);
-    if (distSq >= radius * radius) {
-        return vec3(0.0);
-    }
-    float dist = sqrt(distSq);
-
-    /// объект должен касаться травинки по высоте
-    float vertical = smoothstep(-radius - 0.3, -radius, above) * (1.0 - smoothstep(height, height + radius, above - radius * 0.5));
-    float influence = (1.0 - smoothstep(radius * 0.25, radius, dist)) * vertical * strength;
-
-    /// в центре следа трава ложится по ходу движения, к краям - расходится в стороны
-    vec3 dir = fallback;
-    vec3 moveDir = bender.directionStrength.xyz;
-    if (dot(moveDir, moveDir) > 0.25) {
-        dir = moveDir;
-    }
-    if (dist > 0.001) {
-        dir = normalize(mix(dir, delta / dist, smoothstep(0.0, radius * 0.7, dist)) + vec3(0.00001));
-    }
-
-    return dir * influence;
-}
 
 /// ------------------------------------------ вершинный шейдер ------------------------------------------
 

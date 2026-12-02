@@ -19,7 +19,6 @@
 #include <Utils/ECS/EntityRef.h>
 #include <Utils/Resources/ResourceRef.h>
 #include <Utils/Common/Singleton.h>
-#include <Utils/Localization/Grapheme.h>
 
 namespace SR_SCRIPTING_NS {
     namespace AngelScriptBindingHelpers {
@@ -358,12 +357,6 @@ namespace SR_SCRIPTING_NS {
                 static_cast<const SR_UTILS_NS::Path*>(pCall->GetObject())->ToStringView() :
                 static_cast<const SR_UTILS_NS::String*>(pCall->GetObject())->ToStringView();
             new(pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::StringView(text);
-        }
-
-        void AddPath(asIScriptGeneric* pCall) {
-            auto&& pPath = static_cast<const SR_UTILS_NS::Path*>(pCall->GetObject());
-            auto&& pSuffix = static_cast<const SR_UTILS_NS::String*>(pCall->GetArgObject(0));
-            new(pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::Path(pPath->ToStringRef() + *pSuffix);
         }
 
         void AssignValue(asIScriptGeneric* pCall) {
@@ -993,105 +986,6 @@ namespace SR_SCRIPTING_NS {
                     map.Erase(key.AsRef());
                 }
                 Exception("Map value is not assignable");
-            }
-        }
-
-        void StringOperation(asIScriptGeneric* pCall) {
-            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
-            const SR_UTILS_NS::StringView text = pBinding->pOwner->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ?
-                static_cast<const SR_UTILS_NS::String*>(pCall->GetObject())->ToStringView() :
-                *static_cast<const SR_UTILS_NS::StringView*>(pCall->GetObject());
-            const auto operation = pBinding->operation;
-
-            if (operation == AngelScriptBindings::Operation::Size) {
-                pCall->SetReturnDWord(static_cast<asDWORD>(text.size()));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::Empty) {
-                pCall->SetReturnByte(text.empty());
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::ByteAt || operation == AngelScriptBindings::Operation::Index) {
-                const auto index = pCall->GetArgDWord(0);
-                if (index >= text.size()) {
-                    Exception("String byte index out of bounds");
-                    return;
-                }
-                pCall->SetReturnDWord(static_cast<uint8_t>(text[index]));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::Substring) {
-                const auto begin = pCall->GetArgDWord(0);
-                const auto requestedCount = pCall->GetArgDWord(1);
-                if (begin > text.size()) {
-                    Exception("String byte range out of bounds");
-                    return;
-                }
-                const auto count = requestedCount == UINT32_MAX ? text.size() - begin : requestedCount;
-                if (count > text.size() - begin) {
-                    Exception("String byte range out of bounds");
-                    return;
-                }
-                new (pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::String(text.substr(begin, count));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::GraphemeCount) {
-                /// буфер переиспользуется: graphemeCount вызывается из покадровых скриптов
-                static thread_local SR_UTILS_NS::Vector<SR_UTILS_NS::Localization::GraphemeCodepoint> codepoints;
-                uint32_t count = 0;
-                if (!SR_UTILS_NS::Localization::DecodeGraphemes(text, codepoints, count)) {
-                    Exception("Invalid UTF-8 string");
-                    return;
-                }
-                pCall->SetReturnDWord(count);
-                return;
-            }
-
-            auto&& pArgument = pCall->GetArgObject(0);
-            if (!pArgument) {
-                Exception("Null or invalid string");
-                return;
-            }
-
-            auto&& pArgumentType = pBinding->pBindings->FindType(pCall->GetArgTypeId(0));
-            const SR_UTILS_NS::StringView rhs = pArgumentType->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ?
-                static_cast<const SR_UTILS_NS::String*>(pArgument)->ToStringView() :
-                *static_cast<const SR_UTILS_NS::StringView*>(pArgument);
-
-            switch (operation) {
-                case AngelScriptBindings::Operation::Equals:
-                    pCall->SetReturnByte(text == rhs);
-                    break;
-                case AngelScriptBindings::Operation::Add:
-                    new (pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::String(SR_UTILS_NS::String(text) + rhs);
-                    break;
-                case AngelScriptBindings::Operation::StartsWith:
-                    pCall->SetReturnByte(text.starts_with(rhs));
-                    break;
-                case AngelScriptBindings::Operation::EndsWith:
-                    pCall->SetReturnByte(rhs.empty() || text.ends_with(rhs));
-                    break;
-                case AngelScriptBindings::Operation::Contains:
-                    pCall->SetReturnByte(text.contains(rhs));
-                    break;
-                case AngelScriptBindings::Operation::Compare:
-                    pCall->SetReturnDWord(static_cast<asDWORD>(text < rhs ? -1 : (text > rhs ? 1 : 0)));
-                    break;
-                case AngelScriptBindings::Operation::Find:
-                case AngelScriptBindings::Operation::FindLastOf: {
-                    const auto begin = pCall->GetArgDWord(1);
-                    const auto position = operation == AngelScriptBindings::Operation::Find ? text.find(rhs, begin) :
-                        text.find_last_of(rhs, begin == UINT32_MAX ? SR_UTILS_NS::StringView::npos : begin);
-                    pCall->SetReturnQWord(position == SR_UTILS_NS::StringView::npos ? static_cast<asQWORD>(-1) : static_cast<asQWORD>(position));
-                    break;
-                }
-                default:
-                    Exception("Unsupported string operation");
-                    break;
             }
         }
     }

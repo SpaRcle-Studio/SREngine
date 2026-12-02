@@ -120,6 +120,45 @@ class CPPMethod:
         return f'Method: {self.name}, Return type: {self.return_type}, Parameters: {self.parameters}'
 
 
+class CPPNativeParameter:
+    def __init__(self, name: str, type_name: str, default_value: str | None):
+        self.name: str = name
+        # тип как записан в исходнике, разрешается через using namespace пространств объявления
+        self.type_name: str = type_name
+        self.default_value: str | None = default_value
+
+
+class CPPNativeFunction:
+    """ Функция для скриптов с тегом @script, не требующая SRClass (Utils/Reflection/NativeApi.h) """
+
+    KIND_METHOD = 'Method'
+    KIND_CONSTRUCTOR = 'Constructor'
+    KIND_FUNCTION = 'Function'
+
+    def __init__(self, kind: str, script_name: str):
+        self.kind: str = kind
+        self.script_name: str = script_name
+        # NativeOperator без префикса, None - не оператор
+        self.operator: str | None = None
+        self.is_reversed: bool = False
+        self.is_const: bool = False
+        # для Method/Constructor - тип self, для статической функции - тип-пространство имен
+        self.owner_type: str | None = None
+        self.script_namespace: str | None = None
+        # выражение вызова на C++, аргументы подставляются как {self}, {a0}, {a1}...
+        self.call_expression: str = ''
+        self.return_type: str = 'void'
+        self.parameters: list[CPPNativeParameter] = []
+        self.namespaces: list[str] = []
+        self.path: str | None = None
+        self.code_module_name: str | None = None
+        self.is_help_source: bool = False
+
+    def get_key(self) -> str:
+        params = ', '.join(param.type_name for param in self.parameters)
+        return f'{self.kind}|{self.owner_type}|{self.script_name}|{self.operator}|{self.is_reversed}|{self.is_const}|{params}'
+
+
 class CPPEnum:
     def __init__(self, name, variant, count, type, enum_class, namespaces, source_path, va_args):
         self.name = name
@@ -181,6 +220,7 @@ class CPPCodeStructure:
     def __init__(self):
         self.sparcle_classes: list[SpaRcleClass] = []
         self.enums: list[CPPEnum] = []
+        self.native_functions: list[CPPNativeFunction] = []
         # example class name StringAtom and full name is SpaRcle::Utils::StringAtom
         self.class_names_table: dict[str, str] = {}
 
@@ -211,3 +251,8 @@ class CPPCodeStructure:
             sparcle_class.is_help_source = True
         for enum in self.enums:
             enum.is_help_source = True
+        # структура из кеша старой версии кодогена может не иметь списка
+        if not hasattr(self, 'native_functions'):
+            self.native_functions = []
+        for native_function in self.native_functions:
+            native_function.is_help_source = True

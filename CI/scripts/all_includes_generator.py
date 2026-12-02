@@ -20,7 +20,7 @@ def match_patterns(path, patterns):
     return any(fnmatch.fnmatch(path_str, pattern) for pattern in patterns)
 
 
-TARGET_TOKENS = ("SR_CLASS", "SR_STRUCT", "SR_ENUM")
+TARGET_TOKENS = ("SR_CLASS", "SR_STRUCT", "SR_ENUM", "@script")
 
 def collect_files(logger: logger_utils.Logger, context: codegen_context.CodegenContext):
     start = perf_counter()
