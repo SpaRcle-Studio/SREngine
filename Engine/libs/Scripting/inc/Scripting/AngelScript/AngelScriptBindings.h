@@ -179,6 +179,8 @@ namespace SR_SCRIPTING_NS {
         bool IsNativeContainer(const SR_UTILS_NS::Reflection::TypeInfo& info);
         /// значение можно передать в скрипт по адресу без преобразования
         bool HasScriptLayout(const SR_UTILS_NS::Reflection::TypeInfo& info);
+        /// все аргументы и результат метода передаются без Reflection::Value: прямо, enum или StringAtom во временном буфере
+        bool IsDirectCall(const Call& binding) const;
         bool Check(int32_t result, SR_UTILS_NS::StringView declaration) const;
         SR_UTILS_NS::String Argument(const SR_UTILS_NS::Reflection::TypeInfo& info) const;
         SR_UTILS_NS::Reflection::Value Convert(const SR_UTILS_NS::Reflection::Value& value, const SR_UTILS_NS::Reflection::TypeInfo& expected) const;
@@ -191,6 +193,7 @@ namespace SR_SCRIPTING_NS {
         SR_HTYPES_NS::FlatHashMap<int32_t, Type*> m_typesById;
         SR_HTYPES_NS::FlatHashMap<const SR_UTILS_NS::Reflection::TypeInfo*, Type*> m_typesByInfo;
         bool m_hasNameConflicts = false;
+        uint32_t m_directCallsCount = 0;
         mutable SR_HTYPES_NS::FlatHashMap<const SR_HTYPES_NS::RefControlBlock*, AngelScriptNativeObject*> m_sharedObjects;
         mutable SR_HTYPES_NS::FlatHashMap<const SR_UTILS_NS::SRClass*, AngelScriptNativeObject*> m_nativeObjects;
         SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::MonotonicAllocator> m_nativeObjectPoolAllocator;

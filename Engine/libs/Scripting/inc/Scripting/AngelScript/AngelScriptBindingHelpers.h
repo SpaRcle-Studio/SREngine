@@ -10,6 +10,10 @@
 #include <Scripting/AngelScript/AngelScriptBindings.h>
 
 namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
+    /// аргументы InvokeDirect хранятся на стеке
+    static constexpr uint32_t DirectCallMaxParams = 16;
+    static constexpr uint32_t DirectCallTemporarySize = 16;
+
     void Exception(const char* pMessage);
     void RejectTemplate(asIScriptGeneric* pCall);
     void ValidateReference(asIScriptGeneric* pCall);
@@ -42,6 +46,8 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void Cast(asIScriptGeneric* pCall);
     void MathComponent(asIScriptGeneric* pCall);
     void Invoke(asIScriptGeneric* pCall);
+    /// Invoke без Reflection::Value для методов, отобранных AngelScriptBindings::IsDirectCall
+    void InvokeDirect(asIScriptGeneric* pCall);
     void GetProperty(asIScriptGeneric* pCall);
     void SetProperty(asIScriptGeneric* pCall);
     void Container(asIScriptGeneric* pCall);

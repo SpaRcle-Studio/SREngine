@@ -181,6 +181,40 @@ namespace SR_SCRIPTING_NS {
         return info.IsArithmetic() || info.IsMath() || info.kind == SR_UTILS_NS::Reflection::TypeKind::String || IsNativeContainer(info);
     }
 
+    bool AngelScriptBindings::IsDirectCall(const Call& binding) const {
+        auto&& method = binding.method;
+        if (method.GetParamsCount() > AngelScriptBindingHelpers::DirectCallMaxParams) {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+            if (binding.directArguments[i]) {
+                continue;
+            }
+
+            auto&& param = method.GetParam(i);
+            if (param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                continue;
+            }
+
+            /// StringAtom в скрипте - String, обратно в выходной параметр его не записать
+            if (param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringAtom && !param.IsOutput()) {
+                auto&& pType = FindType(*param.pTypeInfo);
+                if (pType && pType->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String) {
+                    continue;
+                }
+            }
+
+            return false;
+        }
+
+        if (!method.HasReturn() || binding.directResult) {
+            return true;
+        }
+
+        return !method.IsReturnsReference() && AngelScriptBindingHelpers::Primitive(*method.GetReturnType());
+    }
+
     AngelScriptBindings::Operation AngelScriptBindings::ParseOperation(SR_UTILS_NS::StringView declaration) {
         const auto end = declaration.find('(');
         if (end == SR_UTILS_NS::StringView::npos) {
@@ -646,7 +680,7 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        SR_LOG("AngelScriptBindings::RegisterFactory() : API registered, types: {}, call bindings: {}.", m_types.size(), m_calls.size());
+        SR_LOG("AngelScriptBindings::RegisterFactory() : API registered, types: {}, call bindings: {}, direct method calls: {}.", m_types.size(), m_calls.size(), m_directCallsCount);
         return true;
     }
 
@@ -1117,9 +1151,16 @@ namespace SR_SCRIPTING_NS {
                 /// арифметика возвращается через SetReturn*, а не по адресу
                 pBinding->directResult = valueReference || (!info.IsArithmetic() && HasScriptLayout(info));
             }
-            /// остальные кадры создаются при первой рекурсии в Invoke
-            pBinding->AddFrame();
-            success &= Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration.c_str(), asFUNCTION(AngelScriptBindingHelpers::Invoke), asCALL_GENERIC, pBinding), pDeclaration);
+            const bool directCall = IsDirectCall(*pBinding);
+            if (directCall) {
+                ++m_directCallsCount;
+            }
+            else {
+                /// остальные кадры создаются при первой рекурсии в Invoke
+                pBinding->AddFrame();
+            }
+            const asGENFUNC_t pHandler = directCall ? AngelScriptBindingHelpers::InvokeDirect : AngelScriptBindingHelpers::Invoke;
+            success &= Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration.c_str(), asFUNCTION(pHandler), asCALL_GENERIC, pBinding), pDeclaration);
         });
 
         return success;

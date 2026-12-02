@@ -589,6 +589,112 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void InvokeDirect(asIScriptGeneric* pCall) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& method = pBinding->method;
+            auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
+            auto&& pOwner = pObject->GetObject();
+
+            if (!pOwner) {
+                Exception("Engine object has been destroyed");
+                return;
+            }
+
+            if (pObject->value.IsConst() && !method.IsConst()) {
+                Exception("Cannot invoke a mutable method on a const native view");
+                return;
+            }
+
+            static_assert(sizeof(SR_UTILS_NS::StringAtom) <= DirectCallTemporarySize && sizeof(int64_t) <= DirectCallTemporarySize);
+
+            void* pointers[DirectCallMaxParams];
+            alignas(std::max_align_t) std::byte temporary[DirectCallMaxParams][DirectCallTemporarySize];
+
+            struct AtomScope {
+                const AngelScriptBindings::Call* pBinding = nullptr;
+                void** pPointers = nullptr;
+                uint32_t prepared = 0;
+
+                ~AtomScope() {
+                    for (uint32_t i = 0; i < prepared; ++i) {
+                        if (pBinding->method.GetParam(i).pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringAtom) {
+                            static_cast<SR_UTILS_NS::StringAtom*>(pPointers[i])->~StringAtom();
+                        }
+                    }
+                }
+            };
+
+            AtomScope scope {
+                pBinding, pointers
+            };
+
+            for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+                auto&& info = *method.GetParam(i).pTypeInfo;
+
+                asDWORD flags = 0;
+                pCall->GetArgTypeId(i, &flags);
+                void* pAddress = (flags & asTM_INOUTREF) ? pCall->GetArgAddress(i) : pCall->GetAddressOfArg(i);
+
+                if (pBinding->directArguments[i]) {
+                    pointers[i] = pAddress;
+                }
+                else if (info.kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                    if (!ReadEnum(info, pAddress, temporary[i])) {
+                        Exception("Unregistered engine enum");
+                        return;
+                    }
+                    pointers[i] = temporary[i];
+                }
+                else {
+                    pointers[i] = new (temporary[i]) SR_UTILS_NS::StringAtom(*static_cast<const SR_UTILS_NS::String*>(pAddress));
+                }
+
+                scope.prepared = i + 1;
+            }
+
+            if (!method.HasReturn()) {
+                method.InvokeRaw(*pOwner, pointers, nullptr);
+            }
+            else if (pBinding->directResult) {
+                if (method.IsReturnsReference()) {
+                    const void* pSource = nullptr;
+                    method.InvokeRaw(*pOwner, pointers, &pSource);
+                    if (!pSource) {
+                        Exception("Native method returned a null value reference");
+                        return;
+                    }
+                    pCall->SetReturnAddress(const_cast<void*>(pSource));
+                }
+                else {
+                    auto&& pDestination = pCall->GetAddressOfReturnLocation();
+                    method.GetReturnType()->ConstructAt(pDestination);
+                    method.InvokeRaw(*pOwner, pointers, pDestination);
+                }
+            }
+            else if (method.GetReturnType()->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                alignas(int64_t) std::byte native[sizeof(int64_t)] = {};
+                method.InvokeRaw(*pOwner, pointers, native);
+                if (!WriteEnum(*method.GetReturnType(), native, pCall->GetAddressOfReturnLocation())) {
+                    Exception("Unregistered engine enum");
+                    return;
+                }
+            }
+            else {
+                /// для примитивов это регистр результата (как у SetReturn*), значение в нем уже обнулено
+                method.InvokeRaw(*pOwner, pointers, pCall->GetAddressOfReturnLocation());
+            }
+
+            for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+                auto&& param = method.GetParam(i);
+                if (!pBinding->directArguments[i] && param.IsOutput() && param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                    if (!WriteEnum(*param.pTypeInfo, temporary[i], pCall->GetArgAddress(i))) {
+                        Exception("Unregistered engine enum");
+                        return;
+                    }
+                }
+            }
+        }
+
         void GetProperty(asIScriptGeneric* pCall) {
             auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
             auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());

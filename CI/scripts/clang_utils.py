@@ -862,6 +862,20 @@ def bind_native_template_arguments(logger, cursor, types: NativeTypeContext):
     return NativeTypeContext(mapping, types.class_name, types.class_type, aliases=types.aliases), arguments
 
 
+def is_native_recovered_type(type_obj, tokens) -> bool:
+    """ Неразобранный тип (не найден шаблон из std:: и т.п.) libclang молча восстанавливает как int """
+    return type_obj.spelling == 'int' and 'int' not in tokens
+
+
+def get_native_return_tokens(cursor):
+    tokens = []
+    for token in cursor.get_tokens():
+        if token.spelling == '(':
+            break
+        tokens.append(token.spelling)
+    return tokens
+
+
 def get_native_arguments(cursor):
     if cursor.kind == clang.cindex.CursorKind.FUNCTION_TEMPLATE:
         return [child for child in cursor.get_children() if child.kind == clang.cindex.CursorKind.PARM_DECL]
@@ -873,6 +887,9 @@ def extract_native_parameters(logger, cursor, types: NativeTypeContext):
     for index, argument in enumerate(get_native_arguments(cursor)):
         if not is_native_type_supported(argument.type):
             log_native_warning(logger, cursor, f'unsupported parameter type "{argument.type.spelling}"')
+            return None
+        if is_native_recovered_type(argument.type, [token.spelling for token in argument.get_tokens()]):
+            log_native_warning(logger, cursor, f'cannot resolve the type of parameter "{argument.spelling}"')
             return None
         name = argument.spelling if argument.spelling else f'arg{index}'
         params.append(reflection_utils.CPPNativeParameter(name, types.substitute(native_type_spelling(argument.type, types.aliases)), extract_native_default_value(argument)))
@@ -897,6 +914,9 @@ def extract_native_return_type(logger, cursor, types: NativeTypeContext):
         return 'void'
     if not is_native_type_supported(result_type):
         log_native_warning(logger, cursor, f'unsupported return type "{result_type.spelling}"')
+        return None
+    if is_native_recovered_type(result_type, get_native_return_tokens(cursor)):
+        log_native_warning(logger, cursor, 'cannot resolve the return type')
         return None
     return types.substitute(native_type_spelling(result_type, types.aliases))
 
