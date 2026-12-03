@@ -21,6 +21,9 @@ namespace SR_CORE_NS {
         auto delta = now - m_timeStart.value();
         float_t dt = std::chrono::duration<float_t>(delta).count();
 
+        /// Фиксированные шаги считаются от неограниченного времени, иначе при низком FPS симуляция отстает
+        SR_HTYPES_NS::Time::Instance().SetRawDeltaTime(dt);
+
         /// ограничение dt, чтобы не было слишком больших скачков
         dt = std::min(dt, 0.1f);
 

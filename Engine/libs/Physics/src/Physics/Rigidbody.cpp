@@ -188,6 +188,35 @@ namespace SR_PTYPES_NS {
         m_isBodyDirty = true;
     }
 
+    void Rigidbody::SetIsKinematic(bool value) {
+        if (m_isKinematic == value) {
+            return;
+        }
+
+        m_isKinematic = value;
+
+        if (m_impl) {
+            m_impl->UpdateKinematic();
+        }
+    }
+
+    void Rigidbody::SetCollectKinematicPush(bool value) {
+        m_isCollectKinematicPush = value;
+        m_kinematicPush = SR_MATH_NS::FVector3();
+    }
+
+    void Rigidbody::AddKinematicPush(const SR_MATH_NS::FVector3& velocity) {
+        if (m_isCollectKinematicPush && velocity.SqrMagnitude() > m_kinematicPush.SqrMagnitude()) {
+            m_kinematicPush = velocity;
+        }
+    }
+
+    SR_MATH_NS::FVector3 Rigidbody::TakeKinematicPush() {
+        const SR_MATH_NS::FVector3 velocity = m_kinematicPush;
+        m_kinematicPush = SR_MATH_NS::FVector3();
+        return velocity;
+    }
+
     void Rigidbody::SetUseGravity(bool value) {
         m_useGravity = value;
         m_isBodyDirty = true;

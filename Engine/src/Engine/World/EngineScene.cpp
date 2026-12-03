@@ -149,8 +149,8 @@ namespace SR_CORE_NS {
     }
 
     void EngineScene::UpdateFrequency() {
-        const uint32_t framesPerSecond = 60;
-        m_updateFrequency = (1.f / (static_cast<float_t>(framesPerSecond) * m_speed));
+        const uint32_t ticksPerSecond = 60;
+        m_updateFrequency = 1.f / static_cast<float_t>(ticksPerSecond);
         SR_HTYPES_NS::Time::Instance().SetFixedDeltaTime(m_updateFrequency);
     }
 
@@ -165,6 +165,11 @@ namespace SR_CORE_NS {
         pEngine->FixedUpdate();
 
         pSceneUpdater->FixedUpdate(isPaused);
+
+        if (!isPaused) {
+            SR_HTYPES_NS::GameClock::Instance().Advance(m_updateFrequency);
+            SR_HTYPES_NS::Time::Instance().AdvanceFixedTick();
+        }
     }
 
     void EngineScene::Update(float_t dt) {
@@ -205,38 +210,55 @@ namespace SR_CORE_NS {
 
         UpdateFrequency();
 
+        /// Шаги считаются от реального времени кадра, а не от ограниченного dt: при низком FPS симуляция
+        /// догоняет реальное время, а не замедляется
+        float_t frameTime = SR_HTYPES_NS::Time::Instance().RawDeltaTime();
+
+        /// Такой кадр - остановка процесса (отладчик, перетаскивание окна, сон системы), а не медленная игра:
+        /// пропущенное время не догоняется
+        constexpr float_t maxFrameTime = 5.f;
+        if (frameTime > maxFrameTime) {
+            SR_WARN("EngineScene::Update() : frame took {} s, the time is skipped as a pause", frameTime);
+            frameTime = 0.f;
+        }
+
+        /// Скорость игры меняет число шагов, а не их длину: физика и скрипты видят один и тот же dt
+        const float_t speed = SR_MAX(m_speed, 0.f);
+
         if (m_accumulateDt) {
-            m_accumulator += dt;
+            m_accumulator += frameTime * speed;
         }
         else {
-            m_accumulator += SR_MIN(dt, m_updateFrequency);
+            m_accumulator += SR_MIN(frameTime * speed, m_updateFrequency);
         }
 
-        constexpr float_t maxDeltaTime = 60.f; /// seconds
-        if (m_accumulator > maxDeltaTime) {
-            SR_WARN("EngineScene::Update() : delta time is too big! Reset it... Accumulator: {}. Max delta time: {}", m_accumulator, maxDeltaTime);
-            m_accumulator = 0.f;
+        /// Шаг дороже своего dt - симуляция не успевает за реальным временем, и долг растет с каждым кадром.
+        /// Сверх maxLag секунд он отбрасывается
+        constexpr float_t maxLag = 5.f;
+        if (m_accumulator > maxLag * SR_MAX(speed, 1.f)) {
+            SR_WARN("EngineScene::Update() : simulation can't keep up, skipping {} s", m_accumulator);
+            m_accumulator = std::fmod(m_accumulator, m_updateFrequency);
         }
 
-        if (m_accumulator < 0.f) {
-            SR_WARN("EngineScene::Update() : delta time is negative! Reset it... Accumulator: {}", m_accumulator);
-            m_accumulator = 0.f;
-        }
+        const auto pendingSteps = static_cast<uint32_t>(m_accumulator / m_updateFrequency);
+        if (pendingSteps > 0) {
+            m_inputAccumulator.Apply(pendingSteps);
 
-        const auto steps = static_cast<uint32_t>(m_accumulator / m_updateFrequency);
-        if (steps > 0) {
-            m_inputAccumulator.Apply(steps);
+            /// Долг выполняется в пределах бюджета реального времени, остаток - в следующих кадрах:
+            /// окно и рендер не замирают, пока симуляция догоняет
+            constexpr float_t stepsTimeBudget = 0.25f;
+            const auto stepsStart = SR_HTYPES_NS::Time::ClockT::now();
 
-            /// fixed update
-            if (m_accumulator >= m_updateFrequency)
-            {
-                while (m_accumulator >= m_updateFrequency)
-                {
-                    FixedStep(isPaused);
-                    m_accumulator -= m_updateFrequency;
-                    m_inputAccumulator.ResetKeyboard();
+            for (uint32_t i = 0; i < pendingSteps; ++i) {
+                if (i > 0 && std::chrono::duration<float_t>(SR_HTYPES_NS::Time::ClockT::now() - stepsStart).count() > stepsTimeBudget) {
+                    break;
                 }
+
+                FixedStep(isPaused);
+                m_accumulator -= m_updateFrequency;
+                m_inputAccumulator.ResetKeyboard();
             }
+
             m_inputAccumulator.Reset();
         }
         else {
@@ -254,10 +276,6 @@ namespace SR_CORE_NS {
         }
 
         pSceneUpdater->LateUpdate(isPaused);
-
-        if (!isPaused) {
-            SR_HTYPES_NS::GameClock::Instance().Advance(dt * m_speed);
-        }
 
         /// После физики и LateUpdate, до подготовки рендера: кадр рисуется уже в сдвинутых координатах
         UpdateFloatingOrigin(isPaused);

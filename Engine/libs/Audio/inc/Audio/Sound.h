@@ -6,6 +6,7 @@
 #define SR_ENGINE_SOUND_H
 
 #include <Audio/PlayParams.h>
+#include <Audio/Decoders/IWaveDataProvider.h>
 
 #include <Utils/Resources/IResource.h>
 
@@ -33,11 +34,20 @@ namespace SR_AUDIO_NS {
 
         SR_NODISCARD bool IsAllowedToRevive() const override;
 
+        // данные звука загружены: при асинхронной загрузке - не сразу после Load
+        /// @method @evaluate
+        SR_NODISCARD bool CanBeUsed() const;
+        /// @method @evaluate
+        SR_NODISCARD bool IsLoadFailed() const;
+
         SR_NODISCARD const uint8_t* GetBufferData() const;
         SR_NODISCARD uint64_t GetBufferSize() const;
         SR_NODISCARD uint8_t GetChannels() const;
         SR_NODISCARD uint8_t GetBitsPerSample() const;
         SR_NODISCARD uint32_t GetSampleRate() const;
+        SR_NODISCARD double_t GetDuration() const;
+        SR_NODISCARD bool IsStreaming() const;
+        SR_NODISCARD IWaveDataProvider::Ptr CreateStream() const;
         SR_NODISCARD SoundData* GetData() const;
 
     protected:

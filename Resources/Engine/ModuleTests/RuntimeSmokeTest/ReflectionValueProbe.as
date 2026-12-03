@@ -27,6 +27,18 @@ class ReflectionProbeNode
     Vector<ReflectionProbeNode@> links;
 }
 
+class ReflectionProbeMessage
+{
+    int id = 0;
+}
+
+class ReflectionProbeChat : ReflectionProbeMessage
+{
+    String text;
+    Vector<int> values;
+    ReflectionProbeNode@ node;
+}
+
 class ReflectionProbeHolder
 {
     ReflectionProbeNode@ alias;
@@ -282,7 +294,59 @@ class ReflectionValueProbe : ScriptBehaviour
         holder.SetSecret(32);
         position = original;
         label = "saved";
-        return RunContainerProbe();
+        return RunContainerProbe() && RunSerializedValueProbe();
+    }
+
+    bool RunSerializedValueProbe()
+    {
+        ReflectionProbeChat chat;
+        chat.id = 5;
+        chat.text = "hello";
+        chat.values.pushBack(3);
+        @chat.node = ReflectionProbeNode();
+        chat.node.score = 99;
+
+        SerializedValue data;
+        if (!data.Store(chat) || data.IsEmpty()) {
+            Debug::Instance().Error("RunSerializedValueProbe() : failed Store!");
+            return false;
+        }
+        chat.text = "changed";
+
+        ReflectionProbeMessage@ restored;
+        if (!data.Restore(@restored)) {
+            Debug::Instance().Error("RunSerializedValueProbe() : failed Restore into a base class handle!");
+            return false;
+        }
+        ReflectionProbeChat@ restoredChat = cast<ReflectionProbeChat>(restored);
+        if (restoredChat is null || restoredChat is chat || restoredChat.id != 5 || restoredChat.text != "hello" ||
+            restoredChat.values.size() != 1 || restoredChat.values[0] != 3 || restoredChat.node is null || restoredChat.node.score != 99) {
+            Debug::Instance().Error("RunSerializedValueProbe() : restored object differs!");
+            return false;
+        }
+
+        SerializedValue copied = data;
+        int number = 0;
+        if (copied.IsEmpty() || copied.Restore(number)) {
+            Debug::Instance().Error("RunSerializedValueProbe() : an object is restored into int!");
+            return false;
+        }
+
+        SerializedValue numberData;
+        String text;
+        if (!numberData.Store(42) || !numberData.Restore(number) || number != 42 || numberData.Restore(text)) {
+            Debug::Instance().Error("RunSerializedValueProbe() : failed primitive Store/Restore!");
+            return false;
+        }
+
+        SerializedValue empty;
+        ReflectionProbeMessage@ nothing;
+        if (empty.Restore(@nothing) || nothing !is null) {
+            Debug::Instance().Error("RunSerializedValueProbe() : an empty value is restored!");
+            return false;
+        }
+
+        return true;
     }
 
     bool CheckConstContainers(const Set<String>&in names, const Map<String, int>&in values) const

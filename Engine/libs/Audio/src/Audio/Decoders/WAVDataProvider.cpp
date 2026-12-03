@@ -601,23 +601,75 @@ namespace SR_AUDIO_NS {
         }
     }
 
+    WAVDataProvider::WAVDataProvider(const RawSoundDataPtr& data, size_t dataOffset, size_t dataSize, const WaveDataFormat& format)
+        : m_data(data)
+        , m_dataSize(dataSize)
+        , m_dataOffset(dataOffset)
+        , m_isStream(true)
+    {
+        m_format.m_numChannels = format.m_numChannels;
+        m_format.m_samplesPerSecond = format.m_samplesPerSecond;
+        m_format.m_bitsPerSample = format.m_bitsPerSample;
+    }
+
     const uint8_t* WAVDataProvider::GetWaveData() const
     {
-        return (const uint8_t*)(m_data && m_dataSize ? m_data->data() + m_dataOffset : nullptr);
+        if (!m_data || !m_dataSize) {
+            return nullptr;
+        }
+
+        return reinterpret_cast<const uint8_t*>(m_data->data() + m_dataOffset + (m_isStream ? m_chunkOffset : 0));
     }
 
     size_t WAVDataProvider::GetWaveDataSize() const
     {
-        return m_dataSize;
+        return m_isStream ? m_chunkSize : m_dataSize;
     }
 
-    size_t WAVDataProvider::StreamWaveData( size_t size )
+    size_t WAVDataProvider::GetFrameSize() const {
+        return static_cast<size_t>(m_format.m_numChannels) * static_cast<size_t>(m_format.m_bitsPerSample / 8);
+    }
+
+    size_t WAVDataProvider::StreamWaveData(size_t size)
     {
-        return 0;
+        const size_t frameSize = GetFrameSize();
+        if (!m_isStream || frameSize == 0) {
+            return 0;
+        }
+
+        m_chunkOffset = m_streamPosition;
+        m_chunkSize = std::min(size - size % frameSize, m_dataSize - m_streamPosition);
+        m_streamPosition += m_chunkSize;
+
+        return m_chunkSize;
     }
 
-    void WAVDataProvider::Seek(float) {
-        // TODO:
+    void WAVDataProvider::Seek(float seconds) {
+        const size_t frameSize = GetFrameSize();
+        if (!m_isStream || frameSize == 0) {
+            return;
+        }
+
+        const size_t frame = static_cast<size_t>(std::max(seconds, 0.f) * static_cast<float_t>(m_format.m_samplesPerSecond));
+        m_streamPosition = std::min(frame * frameSize, m_dataSize - m_dataSize % frameSize);
+        m_chunkSize = 0;
+    }
+
+    double_t WAVDataProvider::GetDuration() const {
+        const double_t bytesPerSecond = static_cast<double_t>(m_format.m_samplesPerSecond) * static_cast<double_t>(GetFrameSize());
+        return bytesPerSecond > 0.0 ? static_cast<double_t>(m_dataSize) / bytesPerSecond : 0.0;
+    }
+
+    bool WAVDataProvider::CanCreateStream() const {
+        return m_data && m_dataSize > 0 && GetFrameSize() > 0 && (m_format.m_bitsPerSample == 8 || m_format.m_bitsPerSample == 16);
+    }
+
+    IWaveDataProvider::Ptr WAVDataProvider::CreateStream() const {
+        if (!CanCreateStream()) {
+            return nullptr;
+        }
+
+        return std::make_shared<WAVDataProvider>(m_data, m_dataOffset, m_dataSize, m_format);
     }
 
     RawSoundDataPtr TryMP3InsideWAV(const RawSoundDataPtr &data) {

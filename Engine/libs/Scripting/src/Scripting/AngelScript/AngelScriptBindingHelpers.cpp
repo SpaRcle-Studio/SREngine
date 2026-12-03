@@ -7,7 +7,9 @@
 #include <Scripting/AngelScript/AngelScriptBindingHelpers.h>
 #include <Scripting/AngelScript/AngelScriptBindings.h>
 #include <Scripting/AngelScript/AngelScriptNativeStorage.h>
+#include <Scripting/AngelScript/AngelScriptBehaviourInstance.h>
 #include <Scripting/Base/ScriptSystem.h>
+#include <Scripting/Base/Behaviour.h>
 
 #include <Utils/TypeTraits/Factory.h>
 #include <Utils/TypeTraits/SRClassMeta.h>
@@ -19,7 +21,8 @@
 #include <Utils/ECS/EntityRef.h>
 #include <Utils/Resources/ResourceRef.h>
 #include <Utils/Common/Singleton.h>
-#include <Utils/Localization/Grapheme.h>
+#include <Utils/ECS/IComponentable.h>
+#include <Utils/ECS/Component.h>
 
 namespace SR_SCRIPTING_NS {
     namespace AngelScriptBindingHelpers {
@@ -312,6 +315,21 @@ namespace SR_SCRIPTING_NS {
             pBinding->pOwner->pTypeInfo->CopyConstructAt(pCall->GetObject(), pCall->GetArgObject(0));
         }
 
+        void ListConstructValue(asIScriptGeneric* pCall) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& info = *pBinding->pOwner->pTypeInfo;
+            auto&& pObject = static_cast<std::byte*>(pCall->GetObject());
+            auto&& pList = static_cast<const std::byte*>(pCall->GetArgAddress(0));
+
+            info.ConstructAt(pObject);
+            for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+                auto&& field = info.pFields[i];
+                const auto size = field.pType->GetScalarSize();
+                memcpy(pObject + field.offset, pList, size);
+                pList += size;
+            }
+        }
+
         void DestructValue(asIScriptGeneric* pCall) {
             auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
             pBinding->pOwner->pTypeInfo->DestructAt(pCall->GetObject());
@@ -358,12 +376,6 @@ namespace SR_SCRIPTING_NS {
                 static_cast<const SR_UTILS_NS::Path*>(pCall->GetObject())->ToStringView() :
                 static_cast<const SR_UTILS_NS::String*>(pCall->GetObject())->ToStringView();
             new(pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::StringView(text);
-        }
-
-        void AddPath(asIScriptGeneric* pCall) {
-            auto&& pPath = static_cast<const SR_UTILS_NS::Path*>(pCall->GetObject());
-            auto&& pSuffix = static_cast<const SR_UTILS_NS::String*>(pCall->GetArgObject(0));
-            new(pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::Path(pPath->ToStringRef() + *pSuffix);
         }
 
         void AssignValue(asIScriptGeneric* pCall) {
@@ -416,6 +428,106 @@ namespace SR_SCRIPTING_NS {
 
             auto value = pBinding->pOwner->pMeta->Cast(SR_UTILS_NS::Reflection::Value::CreateRef(*pSingleton));
             pBinding->pBindings->Return(pCall, std::move(value));
+        }
+
+        /// Скриптовый объект Behaviour, чей класс совпадает с typeId, наследует или реализует его.
+        /// Хендл на него переживает перезагрузку скриптов: объекты поведений - корни графа перезагрузки.
+        void LookupBehaviourObject(asIScriptGeneric* pCall, SR_UTILS_NS::IComponentable& componentable, int32_t typeId, asIScriptObject** pSlot) {
+            auto&& pTarget = pCall->GetEngine()->GetTypeInfoById(typeId);
+            if (!pTarget || !(pTarget->GetFlags() & asOBJ_SCRIPT_OBJECT)) {
+                Exception("GetComponent() : expected a handle of an engine component or a script class");
+                return;
+            }
+
+            for (auto&& pComponent : componentable.GetComponents()) {
+                auto&& pBehaviour = dynamic_cast<const Behaviour*>(pComponent.Get());
+                auto&& pInstance = pBehaviour ? dynamic_cast<AngelScriptBehaviourInstance*>(pBehaviour->GetPropertiesObject()) : nullptr;
+                auto&& pScriptObject = pInstance ? pInstance->GetScriptObject() : nullptr;
+                if (!pScriptObject) {
+                    continue;
+                }
+
+                auto&& pObjectType = pScriptObject->GetObjectType();
+                if (pObjectType != pTarget && !pObjectType->DerivesFrom(pTarget) && !pObjectType->Implements(pTarget)) {
+                    continue;
+                }
+
+                pScriptObject->AddRef();
+                if (*pSlot) {
+                    (*pSlot)->Release();
+                }
+                *pSlot = pScriptObject;
+                pCall->SetReturnByte(true);
+                return;
+            }
+        }
+
+        void LookupComponentByHandle(asIScriptGeneric* pCall, bool create) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
+            pCall->SetReturnByte(false);
+
+            asDWORD flags = 0;
+            const int32_t typeId = pCall->GetArgTypeId(0, &flags);
+            auto&& pSlot = static_cast<AngelScriptNativeObject**>(pCall->GetArgAddress(0));
+            if (!(typeId & asTYPEID_OBJHANDLE) || !pSlot) {
+                Exception("GetComponent() : expected a component handle, pass it as @component");
+                return;
+            }
+
+            auto&& pOwner = pObject->GetObject();
+            if (!pOwner) {
+                Exception("Engine object has been destroyed");
+                return;
+            }
+
+            if (create && pObject->value.IsConst()) {
+                Exception("Cannot invoke a mutable method on a const native view");
+                return;
+            }
+
+            auto&& pComponentable = dynamic_cast<SR_UTILS_NS::IComponentable*>(pOwner);
+            if (!pComponentable) {
+                Exception("GetComponent() : the object cannot hold components");
+                return;
+            }
+
+            const int32_t baseTypeId = typeId & ~(asTYPEID_OBJHANDLE | asTYPEID_HANDLETOCONST);
+            auto&& pType = pBinding->pBindings->FindType(baseTypeId);
+            if (!pType || !pType->pMeta) {
+                if (create) {
+                    Exception("GetOrCreateComponent() : expected a handle of an engine component type");
+                    return;
+                }
+                LookupBehaviourObject(pCall, *pComponentable, baseTypeId, static_cast<asIScriptObject**>(pCall->GetArgAddress(0)));
+                return;
+            }
+
+            const auto name = pType->pMeta->GetFactoryName();
+            auto&& pComponent = create ? pComponentable->GetOrCreateComponent(name) : pComponentable->GetComponent(name);
+            if (!pComponent) {
+                return;
+            }
+
+            auto value = pType->pMeta->Cast(SR_UTILS_NS::Reflection::Value::CreateRef(*pComponent));
+            auto&& pWrapped = value ? pBinding->pBindings->Wrap(std::move(value)) : nullptr;
+            if (!pWrapped) {
+                return;
+            }
+
+            if (*pSlot) {
+                (*pSlot)->Release();
+            }
+            *pSlot = pWrapped;
+            pCall->SetReturnByte(true);
+        }
+
+        void GetComponentByHandle(asIScriptGeneric* pCall) {
+            LookupComponentByHandle(pCall, false);
+        }
+
+        void GetOrCreateComponentByHandle(asIScriptGeneric* pCall) {
+            LookupComponentByHandle(pCall, true);
         }
 
         void MathComponent(asIScriptGeneric* pCall) {
@@ -592,6 +704,112 @@ namespace SR_SCRIPTING_NS {
                     }
 
                     memcpy(pCall->GetArgAddress(i), arguments[i].Data(), arguments[i].GetTypeInfo().GetScalarSize());
+                }
+            }
+        }
+
+        void InvokeDirect(asIScriptGeneric* pCall) {
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            auto&& method = pBinding->method;
+            auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
+            auto&& pOwner = pObject->GetObject();
+
+            if (!pOwner) {
+                Exception("Engine object has been destroyed");
+                return;
+            }
+
+            if (pObject->value.IsConst() && !method.IsConst()) {
+                Exception("Cannot invoke a mutable method on a const native view");
+                return;
+            }
+
+            static_assert(sizeof(SR_UTILS_NS::StringAtom) <= DirectCallTemporarySize && sizeof(int64_t) <= DirectCallTemporarySize);
+
+            void* pointers[DirectCallMaxParams];
+            alignas(std::max_align_t) std::byte temporary[DirectCallMaxParams][DirectCallTemporarySize];
+
+            struct AtomScope {
+                const AngelScriptBindings::Call* pBinding = nullptr;
+                void** pPointers = nullptr;
+                uint32_t prepared = 0;
+
+                ~AtomScope() {
+                    for (uint32_t i = 0; i < prepared; ++i) {
+                        if (pBinding->method.GetParam(i).pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringAtom) {
+                            static_cast<SR_UTILS_NS::StringAtom*>(pPointers[i])->~StringAtom();
+                        }
+                    }
+                }
+            };
+
+            AtomScope scope {
+                pBinding, pointers
+            };
+
+            for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+                auto&& info = *method.GetParam(i).pTypeInfo;
+
+                asDWORD flags = 0;
+                pCall->GetArgTypeId(i, &flags);
+                void* pAddress = (flags & asTM_INOUTREF) ? pCall->GetArgAddress(i) : pCall->GetAddressOfArg(i);
+
+                if (pBinding->directArguments[i]) {
+                    pointers[i] = pAddress;
+                }
+                else if (info.kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                    if (!ReadEnum(info, pAddress, temporary[i])) {
+                        Exception("Unregistered engine enum");
+                        return;
+                    }
+                    pointers[i] = temporary[i];
+                }
+                else {
+                    pointers[i] = new (temporary[i]) SR_UTILS_NS::StringAtom(*static_cast<const SR_UTILS_NS::String*>(pAddress));
+                }
+
+                scope.prepared = i + 1;
+            }
+
+            if (!method.HasReturn()) {
+                method.InvokeRaw(*pOwner, pointers, nullptr);
+            }
+            else if (pBinding->directResult) {
+                if (method.IsReturnsReference()) {
+                    const void* pSource = nullptr;
+                    method.InvokeRaw(*pOwner, pointers, &pSource);
+                    if (!pSource) {
+                        Exception("Native method returned a null value reference");
+                        return;
+                    }
+                    pCall->SetReturnAddress(const_cast<void*>(pSource));
+                }
+                else {
+                    auto&& pDestination = pCall->GetAddressOfReturnLocation();
+                    method.GetReturnType()->ConstructAt(pDestination);
+                    method.InvokeRaw(*pOwner, pointers, pDestination);
+                }
+            }
+            else if (method.GetReturnType()->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                alignas(int64_t) std::byte native[sizeof(int64_t)] = {};
+                method.InvokeRaw(*pOwner, pointers, native);
+                if (!WriteEnum(*method.GetReturnType(), native, pCall->GetAddressOfReturnLocation())) {
+                    Exception("Unregistered engine enum");
+                    return;
+                }
+            }
+            else {
+                /// для примитивов это регистр результата (как у SetReturn*), значение в нем уже обнулено
+                method.InvokeRaw(*pOwner, pointers, pCall->GetAddressOfReturnLocation());
+            }
+
+            for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+                auto&& param = method.GetParam(i);
+                if (!pBinding->directArguments[i] && param.IsOutput() && param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                    if (!WriteEnum(*param.pTypeInfo, temporary[i], pCall->GetArgAddress(i))) {
+                        Exception("Unregistered engine enum");
+                        return;
+                    }
                 }
             }
         }
@@ -993,105 +1211,6 @@ namespace SR_SCRIPTING_NS {
                     map.Erase(key.AsRef());
                 }
                 Exception("Map value is not assignable");
-            }
-        }
-
-        void StringOperation(asIScriptGeneric* pCall) {
-            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
-            const SR_UTILS_NS::StringView text = pBinding->pOwner->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ?
-                static_cast<const SR_UTILS_NS::String*>(pCall->GetObject())->ToStringView() :
-                *static_cast<const SR_UTILS_NS::StringView*>(pCall->GetObject());
-            const auto operation = pBinding->operation;
-
-            if (operation == AngelScriptBindings::Operation::Size) {
-                pCall->SetReturnDWord(static_cast<asDWORD>(text.size()));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::Empty) {
-                pCall->SetReturnByte(text.empty());
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::ByteAt || operation == AngelScriptBindings::Operation::Index) {
-                const auto index = pCall->GetArgDWord(0);
-                if (index >= text.size()) {
-                    Exception("String byte index out of bounds");
-                    return;
-                }
-                pCall->SetReturnDWord(static_cast<uint8_t>(text[index]));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::Substring) {
-                const auto begin = pCall->GetArgDWord(0);
-                const auto requestedCount = pCall->GetArgDWord(1);
-                if (begin > text.size()) {
-                    Exception("String byte range out of bounds");
-                    return;
-                }
-                const auto count = requestedCount == UINT32_MAX ? text.size() - begin : requestedCount;
-                if (count > text.size() - begin) {
-                    Exception("String byte range out of bounds");
-                    return;
-                }
-                new (pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::String(text.substr(begin, count));
-                return;
-            }
-
-            if (operation == AngelScriptBindings::Operation::GraphemeCount) {
-                /// буфер переиспользуется: graphemeCount вызывается из покадровых скриптов
-                static thread_local SR_UTILS_NS::Vector<SR_UTILS_NS::Localization::GraphemeCodepoint> codepoints;
-                uint32_t count = 0;
-                if (!SR_UTILS_NS::Localization::DecodeGraphemes(text, codepoints, count)) {
-                    Exception("Invalid UTF-8 string");
-                    return;
-                }
-                pCall->SetReturnDWord(count);
-                return;
-            }
-
-            auto&& pArgument = pCall->GetArgObject(0);
-            if (!pArgument) {
-                Exception("Null or invalid string");
-                return;
-            }
-
-            auto&& pArgumentType = pBinding->pBindings->FindType(pCall->GetArgTypeId(0));
-            const SR_UTILS_NS::StringView rhs = pArgumentType->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ?
-                static_cast<const SR_UTILS_NS::String*>(pArgument)->ToStringView() :
-                *static_cast<const SR_UTILS_NS::StringView*>(pArgument);
-
-            switch (operation) {
-                case AngelScriptBindings::Operation::Equals:
-                    pCall->SetReturnByte(text == rhs);
-                    break;
-                case AngelScriptBindings::Operation::Add:
-                    new (pCall->GetAddressOfReturnLocation()) SR_UTILS_NS::String(SR_UTILS_NS::String(text) + rhs);
-                    break;
-                case AngelScriptBindings::Operation::StartsWith:
-                    pCall->SetReturnByte(text.starts_with(rhs));
-                    break;
-                case AngelScriptBindings::Operation::EndsWith:
-                    pCall->SetReturnByte(rhs.empty() || text.ends_with(rhs));
-                    break;
-                case AngelScriptBindings::Operation::Contains:
-                    pCall->SetReturnByte(text.contains(rhs));
-                    break;
-                case AngelScriptBindings::Operation::Compare:
-                    pCall->SetReturnDWord(static_cast<asDWORD>(text < rhs ? -1 : (text > rhs ? 1 : 0)));
-                    break;
-                case AngelScriptBindings::Operation::Find:
-                case AngelScriptBindings::Operation::FindLastOf: {
-                    const auto begin = pCall->GetArgDWord(1);
-                    const auto position = operation == AngelScriptBindings::Operation::Find ? text.find(rhs, begin) :
-                        text.find_last_of(rhs, begin == UINT32_MAX ? SR_UTILS_NS::StringView::npos : begin);
-                    pCall->SetReturnQWord(position == SR_UTILS_NS::StringView::npos ? static_cast<asQWORD>(-1) : static_cast<asQWORD>(position));
-                    break;
-                }
-                default:
-                    Exception("Unsupported string operation");
-                    break;
             }
         }
     }

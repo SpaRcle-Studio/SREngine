@@ -18,7 +18,7 @@
 - При неоднозначности делай самое очевидное решение в духе проекта; вопрос — один и только если ответа нет в коде.
 - После изменений: сверь сигнатуры/типы поиском; проверь инклюды `Codegen/*.generated.hpp`; сообщи, что код не собирался и нужно пересобрать (и перезагрузить CMake, если есть новые `cpp`). Не утверждай, что компилируется/работает, без подтверждения. Исправляй только ошибки сборки от своих изменений.
 - Итог кратко: какие файлы, что изменено, какие проверки, остались ли проблемы.
-- Лог последнего запуска: `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine.log` (не в `Bin` сборки); разбор — `/log` (агент `log-analyst`). Краш-дампы — там же (`SREngine-crash-<pid>.dmp`) или в `%LOCALAPPDATA%\CrashDumps`; разбор — `/crash-dump`.
+- Логи: `%LOCALAPPDATA%\SpaRcle-Studio\SREngine\Logs\srengine_<дата>_<время>_<pid>.log`, свой файл на каждый запуск, хранятся последние 15 (не в `Bin` сборки), последний запуск — самый свежий файл; `<pid>` совпадает с краш-дампом процесса; разбор — `/log` (агент `log-analyst`). Краш-дампы — там же (`SREngine-crash-<pid>.dmp`) или в `%LOCALAPPDATA%\CrashDumps`; разбор — `/crash-dump`.
 
 ## Сабагенты и skills
 
@@ -74,4 +74,5 @@
 - террейн и трава — [.claude/docs/Terrain.md](.claude/docs/Terrain.md);
 - рендер, пайплайн, G-buffer, пост-эффекты — [.claude/docs/Render.md](.claude/docs/Render.md);
 - физика — [.claude/docs/Physics.md](.claude/docs/Physics.md);
-- игровые проекты (`.srproject`, сцены sra, скрипты AngelScript, граница движок/игра) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md).
+- игровые проекты (`.srproject`, сцены sra, скрипты AngelScript, граница движок/игра) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md);
+- ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md).

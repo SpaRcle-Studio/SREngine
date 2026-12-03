@@ -63,7 +63,13 @@ namespace SR_AUDIO_NS::Tools {
 }
 
 namespace SR_AUDIO_NS {
-    IWaveDataProvider::Ptr CreateWaveDataProvider(const SR_UTILS_NS::Path& path, const RawSoundDataPtr &data) {
+    double_t IWaveDataProvider::GetDuration() const {
+        auto&& format = GetWaveDataFormat();
+        const double_t bytesPerSecond = static_cast<double_t>(format.m_samplesPerSecond) * format.m_numChannels * format.m_bitsPerSample / 8.0;
+        return bytesPerSecond > 0.0 ? static_cast<double_t>(GetWaveDataSize()) / bytesPerSecond : 0.0;
+    }
+
+    IWaveDataProvider::Ptr CreateWaveDataProvider(const SR_UTILS_NS::Path& path, const RawSoundDataPtr &data, bool streaming) {
         SR_TRACY_ZONE;
 
         if (!data || data->empty()) {
@@ -81,7 +87,7 @@ namespace SR_AUDIO_NS {
             switch (oggCodec) {
             #ifdef SR_AUDIO_USE_VORBIS
                 case OggCodec::Vorbis:
-                    return std::make_shared<OGGVorbisDataProvider>(data);
+                    return std::make_shared<OGGVorbisDataProvider>(data, streaming);
             #endif
             #ifdef SR_AUDIO_USE_FLAC
                 case OggCodec::Flac: {

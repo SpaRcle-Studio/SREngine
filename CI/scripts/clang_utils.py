@@ -664,13 +664,526 @@ def parse_sparcle_class(logger, context: codegen_context.CodegenContext, parent_
         code_structure.sparcle_classes.append(class_obj)
 
 
+NATIVE_BINARY_OPERATORS = {
+    '+': 'Add', '-': 'Subtract', '*': 'Multiply', '/': 'Divide', '%': 'Modulo',
+    '+=': 'AddAssign', '-=': 'SubtractAssign', '*=': 'MultiplyAssign', '/=': 'DivideAssign', '%=': 'ModuloAssign',
+    '==': 'Equals', '<': 'Compare', '[]': 'Index',
+}
+
+NATIVE_OPERATOR_NAMES = set(NATIVE_BINARY_OPERATORS.values()) | {'Negate', 'ImplicitConversion', 'ExplicitConversion'}
+
+NATIVE_INTEGER_WITH_SUFFIX = re.compile(r'^(-?(?:0[xX][0-9a-fA-F]+|\d+))[uUlL]+$')
+NATIVE_INTEGER = re.compile(r'^-?(?:0[xX][0-9a-fA-F]+|\d+)$')
+NATIVE_FLOAT = re.compile(r'^-?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?[fF]?$')
+
+
+def log_native_warning(logger, cursor, message):
+    location = cursor.location
+    file_name = location.file.name if location.file else '?'
+    logger.log_info(f'WARNING: @script {cursor.spelling} ({file_name}:{location.line}): {message}')
+
+
+def extract_native_default_value(param_cursor):
+    """ Значение по умолчанию переносится в декларацию скрипта, поэтому принимаются только литералы """
+    tokens = [token.spelling for token in param_cursor.get_tokens()]
+    if '=' not in tokens:
+        return None
+
+    text = ''.join(tokens[tokens.index('=') + 1:])
+
+    if text in ('true', 'false'):
+        return text
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        return text
+    if match := NATIVE_INTEGER_WITH_SUFFIX.match(text):
+        return match.group(1)
+    if NATIVE_INTEGER.match(text):
+        return text
+    if NATIVE_FLOAT.match(text):
+        # "1.f" и ".5" в скрипте записываются полностью
+        text = re.sub(r'\.(?=[fFeE]|$)', '.0', text)
+        return re.sub(r'^(-?)\.', r'\g<1>0.', text)
+
+    return None
+
+
+NATIVE_CLASS_KINDS = (
+    clang.cindex.CursorKind.CLASS_DECL, clang.cindex.CursorKind.STRUCT_DECL,
+    clang.cindex.CursorKind.CLASS_TEMPLATE, clang.cindex.CursorKind.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION
+)
+
+
+def get_native_member_aliases(class_node):
+    aliases = set()
+    for child in class_node.get_children():
+        if child.kind in (clang.cindex.CursorKind.TYPEDEF_DECL, clang.cindex.CursorKind.TYPE_ALIAS_DECL):
+            aliases.add(child.spelling)
+    return aliases
+
+
+def native_type_spelling(type_obj, aliases):
+    """ Псевдоним, объявленный внутри класса (using T = Unit), не виден из сгенерированного кода - берется канонический тип """
+    spelling = type_obj.spelling
+    for alias in aliases:
+        if re.search(rf'\b{re.escape(alias)}\b', spelling):
+            return type_obj.get_canonical().spelling
+    return spelling
+
+
+def is_native_type_supported(type_obj):
+    canonical = type_obj.get_canonical()
+    if canonical.kind == clang.cindex.TypeKind.LVALUEREFERENCE:
+        canonical = canonical.get_pointee().get_canonical()
+    return canonical.kind not in (clang.cindex.TypeKind.POINTER, clang.cindex.TypeKind.RVALUEREFERENCE, clang.cindex.TypeKind.MEMBERPOINTER)
+
+
+def is_native_record_type(type_obj):
+    canonical = type_obj.get_canonical()
+    if canonical.kind == clang.cindex.TypeKind.LVALUEREFERENCE:
+        canonical = canonical.get_pointee().get_canonical()
+    return canonical.kind == clang.cindex.TypeKind.RECORD
+
+
+def is_native_const_self(type_obj):
+    """ self, переданный по значению или константной ссылке, функция изменить не может """
+    canonical = type_obj.get_canonical()
+    if canonical.kind == clang.cindex.TypeKind.LVALUEREFERENCE:
+        return canonical.get_pointee().is_const_qualified()
+    return True
+
+
+class NativeTypeContext:
+    """ Подстановка параметров шаблона в типы, записанные внутри шаблона """
+
+    def __init__(self, mapping=None, class_name=None, class_type=None, default_argument=None, aliases=None):
+        # параметр шаблона -> конкретный тип
+        self.mapping: dict[str, str] = mapping or {}
+        # псевдонимы типов, объявленные внутри нешаблонного класса
+        self.aliases: set[str] = aliases or set()
+        # имя шаблона класса без аргументов внутри его тела означает текущую инстанциацию
+        self.class_name: str | None = class_name
+        self.class_type: str | None = class_type
+        # аргумент шаблонного члена по умолчанию - первый параметр класса
+        self.default_argument: str | None = default_argument
+
+    def substitute(self, spelling: str) -> str:
+        if self.mapping:
+            pattern = r'\b(' + '|'.join(re.escape(name) for name in self.mapping) + r')\b'
+            spelling = re.sub(pattern, lambda match: self.mapping[match.group(1)], spelling)
+        if self.class_name and self.class_type:
+            spelling = re.sub(rf'\b{re.escape(self.class_name)}\b(?!\s*<)', self.class_type, spelling)
+        return spelling
+
+
+def split_native_list(text):
+    """ Разбивает по запятым верхнего уровня: "Vector3<Unit>, Map<K, V>" """
+    parts = []
+    depth = 0
+    current = ''
+    for ch in text:
+        if ch in '<(':
+            depth += 1
+        elif ch in '>)':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            parts.append(current.strip())
+            current = ''
+        else:
+            current += ch
+    if current.strip():
+        parts.append(current.strip())
+    return parts
+
+
+def get_native_template_parameters(cursor):
+    params = []
+    for child in cursor.get_children():
+        if child.kind == clang.cindex.CursorKind.TEMPLATE_TYPE_PARAMETER:
+            params.append(child.spelling)
+        elif child.kind in (clang.cindex.CursorKind.TEMPLATE_NON_TYPE_PARAMETER, clang.cindex.CursorKind.TEMPLATE_TEMPLATE_PARAMETER):
+            return None
+    return params
+
+
+def parse_native_template_instances(logger, class_node, class_params):
+    """ @script(Vector3<Unit>, Vector3<int32_t>) на шаблоне класса - список инстанциаций """
+    instances = []
+    data = extract_special_tag_comment_data(class_node, 'script')
+    if not data:
+        return instances
+
+    for item in split_native_list(data):
+        open_index = item.find('<')
+        if open_index == -1 or not item.endswith('>') or item[:open_index].strip() != class_node.spelling:
+            log_native_warning(logger, class_node, f'invalid instantiation "{item}", expected {class_node.spelling}<...>')
+            continue
+
+        arguments = split_native_list(item[open_index + 1:-1])
+        if len(arguments) != len(class_params):
+            log_native_warning(logger, class_node, f'instantiation "{item}" must have {len(class_params)} arguments')
+            continue
+
+        instances.append(dict(zip(class_params, arguments)))
+
+    return instances
+
+
+def bind_native_template_arguments(logger, cursor, types: NativeTypeContext):
+    """ Параметры шаблонной функции: @scriptTemplateArgs(U: T), у шаблонного члена шаблона класса
+        единственный параметр по умолчанию совпадает с первым параметром класса """
+    params = get_native_template_parameters(cursor)
+    if params is None:
+        log_native_warning(logger, cursor, 'only type template parameters are supported')
+        return None
+
+    explicit = {}
+    data = extract_special_tag_comment_data(cursor, 'scriptTemplateArgs')
+    if data:
+        for item in split_native_list(data):
+            name, separator, value = item.partition(':')
+            if not separator:
+                log_native_warning(logger, cursor, f'invalid @scriptTemplateArgs item "{item}", expected Name: Type')
+                return None
+            explicit[name.strip()] = value.strip()
+
+    mapping = dict(types.mapping)
+    arguments = []
+    for name in params:
+        if name in explicit:
+            value = types.substitute(explicit[name])
+        elif types.default_argument and len(params) == 1:
+            value = types.default_argument
+        else:
+            log_native_warning(logger, cursor, f'template parameter "{name}" needs @scriptTemplateArgs({name}: Type)')
+            return None
+        mapping[name] = value
+        arguments.append(value)
+
+    return NativeTypeContext(mapping, types.class_name, types.class_type, aliases=types.aliases), arguments
+
+
+def is_native_recovered_type(type_obj, tokens) -> bool:
+    """ Неразобранный тип (не найден шаблон из std:: и т.п.) libclang молча восстанавливает как int """
+    return type_obj.spelling == 'int' and 'int' not in tokens
+
+
+def get_native_return_tokens(cursor):
+    tokens = []
+    for token in cursor.get_tokens():
+        if token.spelling == '(':
+            break
+        tokens.append(token.spelling)
+    return tokens
+
+
+def get_native_arguments(cursor):
+    if cursor.kind == clang.cindex.CursorKind.FUNCTION_TEMPLATE:
+        return [child for child in cursor.get_children() if child.kind == clang.cindex.CursorKind.PARM_DECL]
+    return list(cursor.get_arguments())
+
+
+def extract_native_parameters(logger, cursor, types: NativeTypeContext):
+    params = []
+    for index, argument in enumerate(get_native_arguments(cursor)):
+        if not is_native_type_supported(argument.type):
+            log_native_warning(logger, cursor, f'unsupported parameter type "{argument.type.spelling}"')
+            return None
+        if is_native_recovered_type(argument.type, [token.spelling for token in argument.get_tokens()]):
+            log_native_warning(logger, cursor, f'cannot resolve the type of parameter "{argument.spelling}"')
+            return None
+        name = argument.spelling if argument.spelling else f'arg{index}'
+        params.append(reflection_utils.CPPNativeParameter(name, types.substitute(native_type_spelling(argument.type, types.aliases)), extract_native_default_value(argument)))
+
+    # в скрипте значения по умолчанию допустимы только в конце списка
+    has_tail = True
+    for param in reversed(params):
+        if param.default_value is None:
+            has_tail = False
+        elif not has_tail:
+            param.default_value = None
+
+    return params
+
+
+def extract_native_return_type(logger, cursor, types: NativeTypeContext):
+    result_type = cursor.result_type
+    if result_type.kind == clang.cindex.TypeKind.INVALID:
+        log_native_warning(logger, cursor, 'cannot resolve the return type')
+        return None
+    if result_type.get_canonical().kind == clang.cindex.TypeKind.VOID:
+        return 'void'
+    if not is_native_type_supported(result_type):
+        log_native_warning(logger, cursor, f'unsupported return type "{result_type.spelling}"')
+        return None
+    if is_native_recovered_type(result_type, get_native_return_tokens(cursor)):
+        log_native_warning(logger, cursor, 'cannot resolve the return type')
+        return None
+    return types.substitute(native_type_spelling(result_type, types.aliases))
+
+
+def make_native_function(context, cursor, kind, script_name, namespaces):
+    function = reflection_utils.CPPNativeFunction(kind, script_name)
+    function.namespaces = namespaces
+    function.path = cursor.location.file.name if cursor.location.file else None
+
+    if function.path:
+        function_path = sparcle_utils.normalize_path(function.path)
+        for module_mask in context.modules_mask:
+            if module_mask[1] in function_path:
+                function.code_module_name = module_mask[0]
+                break
+
+    return function
+
+
+def add_native_function(code_structure, function):
+    key = function.get_key()
+    for existing in code_structure.native_functions:
+        if existing.get_key() == key:
+            return
+    code_structure.native_functions.append(function)
+
+
+def setup_native_operator(logger, cursor, function, operator_token, has_operand):
+    if operator_token == '-' and not has_operand:
+        function.operator = 'Negate'
+        function.call_expression = '-self'
+        return True
+
+    if not has_operand or operator_token not in NATIVE_BINARY_OPERATORS:
+        log_native_warning(logger, cursor, f'unsupported operator "{operator_token}"')
+        return False
+
+    function.operator = NATIVE_BINARY_OPERATORS[operator_token]
+
+    if function.operator == 'Compare':
+        # в скриптах сравнение - одна функция opCmp, она собирается из operator<
+        if function.is_reversed:
+            log_native_warning(logger, cursor, 'operator< with self as the right operand is not supported')
+            return False
+        function.call_expression = '(self < a0) ? -1 : ((a0 < self) ? 1 : 0)'
+        function.return_type = 'int32_t'
+    elif function.operator == 'Index':
+        function.call_expression = 'self[a0]'
+    elif function.is_reversed:
+        function.call_expression = f'a0 {operator_token} self'
+    else:
+        function.call_expression = f'self {operator_token} a0'
+
+    return True
+
+
+NATIVE_MEMBER_KINDS = (
+    clang.cindex.CursorKind.CXX_METHOD, clang.cindex.CursorKind.CONSTRUCTOR,
+    clang.cindex.CursorKind.CONVERSION_FUNCTION, clang.cindex.CursorKind.FUNCTION_TEMPLATE
+)
+
+
+def parse_native_member(logger, context, class_node, child, code_structure, namespaces, owner_type, class_types: NativeTypeContext):
+    if child.access_specifier != clang.cindex.AccessSpecifier.PUBLIC:
+        log_native_warning(logger, child, 'only public members can be exposed')
+        return
+
+    if is_deleted(child):
+        return
+
+    types = class_types
+    if child.kind == clang.cindex.CursorKind.FUNCTION_TEMPLATE:
+        bound = bind_native_template_arguments(logger, child, class_types)
+        if bound is None:
+            return
+        types = bound[0]
+
+    params = extract_native_parameters(logger, child, types)
+    if params is None:
+        return
+
+    script_name = extract_special_tag_comment_data(child, 'script')
+
+    if child.kind == clang.cindex.CursorKind.CONSTRUCTOR or child.spelling == class_node.spelling:
+        function = make_native_function(context, child, reflection_utils.CPPNativeFunction.KIND_CONSTRUCTOR, class_node.spelling, namespaces)
+        function.owner_type = owner_type
+        function.parameters = params
+        function.call_expression = f'new (pSelf) {owner_type}({{args}})'
+        add_native_function(code_structure, function)
+        return
+
+    return_type = extract_native_return_type(logger, child, types)
+    if return_type is None:
+        return
+
+    if child.is_static_method():
+        function = make_native_function(context, child, reflection_utils.CPPNativeFunction.KIND_FUNCTION, script_name or child.spelling, namespaces)
+        function.owner_type = owner_type
+        function.parameters = params
+        function.return_type = return_type
+        function.call_expression = f'{owner_type}::{child.spelling}({{args}})'
+        add_native_function(code_structure, function)
+        return
+
+    function = make_native_function(context, child, reflection_utils.CPPNativeFunction.KIND_METHOD, script_name or child.spelling, namespaces)
+    function.owner_type = owner_type
+    function.is_const = child.is_const_method()
+    function.parameters = params
+    function.return_type = return_type
+
+    if child.kind == clang.cindex.CursorKind.CONVERSION_FUNCTION:
+        is_explicit = any(token.spelling == 'explicit' for token in child.get_tokens())
+        function.operator = 'ExplicitConversion' if is_explicit else 'ImplicitConversion'
+        function.call_expression = f'static_cast<{return_type}>(self)'
+    elif child.spelling.startswith('operator'):
+        # шаблонный оператор вызывается выражением, аргументы шаблона выводятся из типов параметров
+        if not setup_native_operator(logger, child, function, child.spelling[len('operator'):].strip(), len(params) == 1):
+            return
+    else:
+        function.call_expression = f'self.{child.spelling}({{args}})'
+
+    add_native_function(code_structure, function)
+
+
+def parse_native_class_members(logger, context, class_node, code_structure, namespaces):
+    members = [child for child in class_node.get_children() if child.kind in NATIVE_MEMBER_KINDS and has_special_tag_comment(child, 'script')]
+    if not members:
+        return
+
+    if class_node.kind != clang.cindex.CursorKind.CLASS_TEMPLATE:
+        owner_type = class_node.type.get_canonical().spelling
+        types = NativeTypeContext(aliases=get_native_member_aliases(class_node))
+        for child in members:
+            parse_native_member(logger, context, class_node, child, code_structure, namespaces, owner_type, types)
+        return
+
+    class_params = get_native_template_parameters(class_node)
+    if class_params is None:
+        log_native_warning(logger, class_node, 'only type template parameters are supported')
+        return
+
+    instances = parse_native_template_instances(logger, class_node, class_params)
+    if not instances:
+        log_native_warning(logger, class_node, f'class template needs instantiations: /// @script({class_node.spelling}<...>)')
+        return
+
+    qualified_name = '::'.join(namespaces + [class_node.spelling])
+
+    for instance in instances:
+        arguments = ', '.join(instance[param] for param in class_params)
+        class_type = f'{class_node.spelling}<{arguments}>'
+        types = NativeTypeContext(instance, class_node.spelling, class_type, instance[class_params[0]])
+        for child in members:
+            parse_native_member(logger, context, class_node, child, code_structure, namespaces, f'{qualified_name}<{arguments}>', types)
+
+
+def parse_native_free_function(logger, context, function_node, code_structure, namespaces):
+    is_extension = has_special_tag_comment(function_node, 'scriptExtend')
+    if not is_extension and not has_special_tag_comment(function_node, 'script'):
+        return
+
+    # внеклассовое определение члена получает комментарий объявления в классе, его разбирает класс
+    semantic_parent = function_node.semantic_parent
+    if semantic_parent and semantic_parent.kind in NATIVE_CLASS_KINDS:
+        return
+
+    types = NativeTypeContext()
+    qualified_name = '::'.join(namespaces + [function_node.spelling])
+
+    if function_node.kind == clang.cindex.CursorKind.FUNCTION_TEMPLATE:
+        bound = bind_native_template_arguments(logger, function_node, types)
+        if bound is None:
+            return
+        types = bound[0]
+        if not function_node.spelling.startswith('operator'):
+            qualified_name += '<' + ', '.join(bound[1]) + '>'
+
+    params = extract_native_parameters(logger, function_node, types)
+    if params is None:
+        return
+
+    return_type = extract_native_return_type(logger, function_node, types)
+    if return_type is None:
+        return
+
+    arguments = get_native_arguments(function_node)
+    script_name = extract_special_tag_comment_data(function_node, 'scriptExtend' if is_extension else 'script')
+
+    if function_node.spelling.startswith('operator'):
+        if len(arguments) == 0 or len(arguments) > 2:
+            log_native_warning(logger, function_node, 'unsupported operator arity')
+            return
+
+        is_reversed = not is_native_record_type(arguments[0].type)
+        if is_reversed and (len(arguments) != 2 or not is_native_record_type(arguments[1].type)):
+            log_native_warning(logger, function_node, 'operator without a class operand')
+            return
+
+        self_index = 1 if is_reversed else 0
+        function = make_native_function(context, function_node, reflection_utils.CPPNativeFunction.KIND_METHOD, function_node.spelling, namespaces)
+        function.owner_type = params[self_index].type_name
+        function.is_const = is_native_const_self(arguments[self_index].type)
+        function.is_reversed = is_reversed
+        function.parameters = [param for i, param in enumerate(params) if i != self_index]
+        function.return_type = return_type
+
+        if setup_native_operator(logger, function_node, function, function_node.spelling[len('operator'):].strip(), len(arguments) == 2):
+            add_native_function(code_structure, function)
+        return
+
+    if is_extension:
+        if len(arguments) == 0 or not is_native_record_type(arguments[0].type):
+            log_native_warning(logger, function_node, '@scriptExtend requires a class as the first parameter')
+            return
+
+        operator = None
+        is_reversed = False
+        if operator_data := extract_special_tag_comment_data(function_node, 'scriptOperator'):
+            operator_parts = split_native_list(operator_data)
+            operator = operator_parts[0]
+            is_reversed = 'Reversed' in operator_parts[1:]
+            if operator not in NATIVE_OPERATOR_NAMES:
+                log_native_warning(logger, function_node, f'unknown operator "{operator}" in @scriptOperator')
+                return
+
+        # self передается первым аргументом: тип, приводимый к нему (String -> StringView), может быть владельцем
+        owners = [params[0].type_name]
+        if owners_data := extract_special_tag_comment_data(function_node, 'scriptOwners'):
+            owners = split_native_list(owners_data)
+
+        for owner in owners:
+            function = make_native_function(context, function_node, reflection_utils.CPPNativeFunction.KIND_METHOD, script_name or function_node.spelling, namespaces)
+            function.owner_type = owner
+            function.is_const = is_native_const_self(arguments[0].type)
+            function.operator = operator
+            function.is_reversed = is_reversed
+            function.parameters = params[1:]
+            function.return_type = return_type
+            function.call_expression = f'{qualified_name}(self{{comma_args}})'
+            add_native_function(code_structure, function)
+        return
+
+    function = make_native_function(context, function_node, reflection_utils.CPPNativeFunction.KIND_FUNCTION, script_name or function_node.spelling, namespaces)
+    function.script_namespace = extract_special_tag_comment_data(function_node, 'scriptNamespace')
+    function.parameters = params
+    function.return_type = return_type
+    function.call_expression = f'{qualified_name}({{args}})'
+    add_native_function(code_structure, function)
+
+
+def parse_native_api(logger, context, parent_node, code_structure, namespaces):
+    if parent_node.kind in (clang.cindex.CursorKind.FUNCTION_DECL, clang.cindex.CursorKind.FUNCTION_TEMPLATE):
+        parse_native_free_function(logger, context, parent_node, code_structure, namespaces)
+        return
+
+    if parent_node.kind in (clang.cindex.CursorKind.CLASS_DECL, clang.cindex.CursorKind.STRUCT_DECL, clang.cindex.CursorKind.CLASS_TEMPLATE):
+        if parent_node.is_definition():
+            parse_native_class_members(logger, context, parent_node, code_structure, namespaces)
+
+
 NOT_ALLOWED_NAMESPACES = { 'std', 'stdext', 'ax' }
 
 ALLOWED_NODE_KINDS = {
     clang.cindex.CursorKind.CLASS_DECL, clang.cindex.CursorKind.STRUCT_DECL,
     clang.cindex.CursorKind.CLASS_TEMPLATE, clang.cindex.CursorKind.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION,
     clang.cindex.CursorKind.NAMESPACE, clang.cindex.CursorKind.NAMESPACE_REF,
-    clang.cindex.CursorKind.FUNCTION_DECL
+    clang.cindex.CursorKind.FUNCTION_DECL, clang.cindex.CursorKind.FUNCTION_TEMPLATE
 }
 
 def parse_header_tree(logger, deep, parent_node, code_structure, namespaces, context: codegen_context.CodegenContext):
@@ -697,6 +1210,7 @@ def parse_header_tree(logger, deep, parent_node, code_structure, namespaces, con
 
     parse_sparcle_enum(logger, context, parent_node, code_structure, namespaces)
     parse_sparcle_class(logger, context, parent_node, code_structure, namespaces)
+    parse_native_api(logger, context, parent_node, code_structure, namespaces)
 
     # Проверяем, является ли текущий узел пространством имен
     if parent_node.kind == clang.cindex.CursorKind.NAMESPACE:

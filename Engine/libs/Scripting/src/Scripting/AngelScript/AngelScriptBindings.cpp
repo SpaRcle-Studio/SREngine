@@ -12,6 +12,7 @@
 #include <Scripting/AngelScript/AngelScriptNativeStorage.h>
 #include <Scripting/AngelScript/AngelScriptValueSerialization.h>
 #include <Scripting/AngelScript/AngelScriptCoroutine.h>
+#include <Scripting/AngelScript/AngelScriptNativeApiBindings.h>
 #include <Scripting/Base/ScriptSystem.h>
 
 #include <Utils/TypeTraits/Factory.h>
@@ -25,6 +26,7 @@
 #include <Utils/Types/MapCore.h>
 #include <Utils/Localization/UTF.h>
 #include <Utils/Common/Singleton.h>
+#include <Utils/ECS/IComponentable.h>
 
 namespace SR_SCRIPTING_NS {
     namespace AngelScriptBindingState {
@@ -180,6 +182,40 @@ namespace SR_SCRIPTING_NS {
         return info.IsArithmetic() || info.IsMath() || info.kind == SR_UTILS_NS::Reflection::TypeKind::String || IsNativeContainer(info);
     }
 
+    bool AngelScriptBindings::IsDirectCall(const Call& binding) const {
+        auto&& method = binding.method;
+        if (method.GetParamsCount() > AngelScriptBindingHelpers::DirectCallMaxParams) {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < method.GetParamsCount(); ++i) {
+            if (binding.directArguments[i]) {
+                continue;
+            }
+
+            auto&& param = method.GetParam(i);
+            if (param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
+                continue;
+            }
+
+            /// StringAtom в скрипте - String, обратно в выходной параметр его не записать
+            if (param.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringAtom && !param.IsOutput()) {
+                auto&& pType = FindType(*param.pTypeInfo);
+                if (pType && pType->pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String) {
+                    continue;
+                }
+            }
+
+            return false;
+        }
+
+        if (!method.HasReturn() || binding.directResult) {
+            return true;
+        }
+
+        return !method.IsReturnsReference() && AngelScriptBindingHelpers::Primitive(*method.GetReturnType());
+    }
+
     AngelScriptBindings::Operation AngelScriptBindings::ParseOperation(SR_UTILS_NS::StringView declaration) {
         const auto end = declaration.find('(');
         if (end == SR_UTILS_NS::StringView::npos) {
@@ -199,15 +235,10 @@ namespace SR_SCRIPTING_NS {
         };
 
         static const OperationName operations[] = {
-            { "size", Operation::Size }, { "length", Operation::Size }, { "empty", Operation::Empty },
-            { "clear", Operation::Clear }, { "at", Operation::At }, { "set", Operation::Set },
+            { "size", Operation::Size }, { "clear", Operation::Clear }, { "at", Operation::At }, { "set", Operation::Set },
             { "pushBack", Operation::PushBack }, { "resize", Operation::Resize }, { "reserve", Operation::Reserve },
             { "contains", Operation::Contains }, { "erase", Operation::Erase }, { "insert", Operation::Insert },
-            { "byteAt", Operation::ByteAt }, { "opIndex", Operation::Index },
-            { "substring", Operation::Substring }, { "substr", Operation::Substring },
-            { "graphemeCount", Operation::GraphemeCount }, { "starts_with", Operation::StartsWith },
-            { "ends_with", Operation::EndsWith }, { "find", Operation::Find }, { "find_last_of", Operation::FindLastOf },
-            { "opEquals", Operation::Equals }, { "opAdd", Operation::Add }, { "opCmp", Operation::Compare },
+            { "opIndex", Operation::Index },
             { "hasValue", Operation::HasValue }, { "reset", Operation::Reset }, { "get", Operation::Get },
             { "setId", Operation::SetId }, { "ForceLoad", Operation::ForceLoad },
         };
@@ -492,6 +523,24 @@ namespace SR_SCRIPTING_NS {
             });
         });
 
+        SR_UTILS_NS::Reflection::ForEachNativeFunction([this](const SR_UTILS_NS::Reflection::NativeFunction& function) {
+            if (!AngelScriptNativeApiBindings::IsAvailable(function)) {
+                return;
+            }
+
+            if (function.pOwner) {
+                Collect(*function.pOwner);
+            }
+
+            if (function.pReturnType) {
+                Collect(*function.pReturnType);
+            }
+
+            for (uint32_t i = 0; i < function.paramsCount; ++i) {
+                Collect(*function.pParams[i].pTypeInfo);
+            }
+        });
+
         if (m_hasNameConflicts) {
             return false;
         }
@@ -598,6 +647,11 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        m_pNativeApi = new AngelScriptNativeApiBindings(m_pEngine, this);
+        if (!m_pNativeApi->Register()) {
+            return false;
+        }
+
         auto&& pSingletonManager = SR_UTILS_NS::GetSingletonManager();
         for (auto&& pType : m_types) {
             if (!pType->pMeta) {
@@ -627,7 +681,7 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        SR_LOG("AngelScriptBindings::RegisterFactory() : API registered, types: {}, call bindings: {}.", m_types.size(), m_calls.size());
+        SR_LOG("AngelScriptBindings::RegisterFactory() : API registered, types: {}, call bindings: {}, direct method calls: {}.", m_types.size(), m_calls.size(), m_directCallsCount);
         return true;
     }
 
@@ -748,7 +802,7 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        if (!RegisterStringMembers(type, pGeneral) || !RegisterFieldMembers(type) ||
+        if (!RegisterStringMembers(type, pGeneral) || !RegisterFieldMembers(type) || !RegisterListConstructor(type, pGeneral) ||
             !RegisterWrapperMembers(type) || !RegisterContainerMembers(type)) {
             return false;
         }
@@ -764,7 +818,22 @@ namespace SR_SCRIPTING_NS {
         /// одна и та же сигнатура может прийти и от свойства, и от метода
         SR_UTILS_NS::Set<SR_UTILS_NS::String> registered;
 
-        return RegisterReflectedProperties(type, registered) && RegisterReflectedMethods(type, registered);
+        return RegisterReflectedProperties(type, registered) && RegisterReflectedMethods(type, registered) && RegisterComponentLookup(type);
+    }
+
+    bool AngelScriptBindings::RegisterComponentLookup(Type& type) {
+        if (!type.pMeta->IsSameOrInherited(SR_UTILS_NS::IComponentable::GetClassStaticName())) {
+            return true;
+        }
+
+        /// у переменного типа "?" наибольшая цена преобразования: GetComponent("Name") по-прежнему выбирает строковую перегрузку
+        const char* pGet = "bool GetComponent(?&out component)";
+        const char* pGetOrCreate = "bool GetOrCreateComponent(?&out component)";
+
+        return Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pGet,
+                asFUNCTION(AngelScriptBindingHelpers::GetComponentByHandle), asCALL_GENERIC, AllocateCall(&type)), pGet) &&
+            Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pGetOrCreate,
+                asFUNCTION(AngelScriptBindingHelpers::GetOrCreateComponentByHandle), asCALL_GENERIC, AllocateCall(&type)), pGetOrCreate);
     }
 
     bool AngelScriptBindings::RegisterStringMembers(Type& type, Call* pGeneral) {
@@ -792,44 +861,6 @@ namespace SR_SCRIPTING_NS {
             if (!Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration,
                 asFUNCTION(AngelScriptBindingHelpers::ConvertToStringView), asCALL_GENERIC, pGeneral), pDeclaration)) {
                 return false;
-            }
-        }
-
-        if (type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::Path) {
-            const char* pDeclaration = "Path opAdd(const String &in) const";
-            if (!Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration,
-                asFUNCTION(AngelScriptBindingHelpers::AddPath), asCALL_GENERIC), pDeclaration)) {
-                return false;
-            }
-        }
-
-        if (type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::String ||
-            type.pTypeInfo->kind == SR_UTILS_NS::Reflection::TypeKind::StringView) {
-            const char* pDeclarations[] = {
-                "uint length() const", "uint size() const", "bool empty() const",
-                "uint byteAt(uint index) const", "uint opIndex(uint index) const",
-                "String substring(uint begin, uint count = uint(-1)) const",
-                "String substr(uint begin, uint count = uint(-1)) const", "uint graphemeCount() const",
-                "bool starts_with(const StringView &in) const", "bool ends_with(const StringView &in) const",
-                "bool contains(const StringView &in) const", "int64 find(const StringView &in, uint begin = 0) const",
-                "int64 find_last_of(const StringView &in, uint begin = uint(-1)) const",
-                "int opCmp(const StringView &in) const"
-            };
-
-            for (auto&& pDeclaration : pDeclarations) {
-                if (!RegisterOperation(type.name.c_str(), pDeclaration, AngelScriptBindingHelpers::StringOperation, &type)) {
-                    return false;
-                }
-            }
-
-            const char* pOperators[] = {
-                "bool opEquals(const String &in) const", "bool opEquals(const StringView &in) const",
-                "String opAdd(const String &in) const", "String opAdd(const StringView &in) const"
-            };
-            for (auto&& pDeclaration : pOperators) {
-                if (!RegisterOperation(type.name.c_str(), pDeclaration, AngelScriptBindingHelpers::StringOperation, &type)) {
-                    return false;
-                }
             }
         }
 
@@ -868,6 +899,34 @@ namespace SR_SCRIPTING_NS {
         }
 
         return true;
+    }
+
+    bool AngelScriptBindings::RegisterListConstructor(Type& type, Call* pGeneral) {
+        auto&& info = *type.pTypeInfo;
+        if (!type.IsValue() || !info.IsMath() || info.fieldsCount == 0) {
+            return true;
+        }
+
+        /// буфер списка AngelScript - значения подряд; для 4-байтовых скаляров выравнивание не вставляет промежутков
+        auto&& pScalar = info.pFields[0].pType;
+        for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+            auto&& pField = info.pFields[i].pType;
+            if (!pField || pField != pScalar || !pField->IsArithmetic() || pField->GetScalarSize() != sizeof(int32_t)) {
+                return true;
+            }
+        }
+
+        SR_UTILS_NS::String declaration = "void f(int&in) {";
+        for (uint32_t i = 0; i < info.fieldsCount; ++i) {
+            if (i > 0) {
+                declaration += ", ";
+            }
+            declaration += Declaration(*pScalar);
+        }
+        declaration += "}";
+
+        return Check(m_pEngine->RegisterObjectBehaviour(type.name.c_str(), asBEHAVE_LIST_CONSTRUCT, declaration.c_str(),
+            asFUNCTION(AngelScriptBindingHelpers::ListConstructValue), asCALL_GENERIC, pGeneral), declaration);
     }
 
     bool AngelScriptBindings::IsWrapperKind(SR_UTILS_NS::Reflection::TypeKind kind) {
@@ -1136,9 +1195,16 @@ namespace SR_SCRIPTING_NS {
                 /// арифметика возвращается через SetReturn*, а не по адресу
                 pBinding->directResult = valueReference || (!info.IsArithmetic() && HasScriptLayout(info));
             }
-            /// остальные кадры создаются при первой рекурсии в Invoke
-            pBinding->AddFrame();
-            success &= Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration.c_str(), asFUNCTION(AngelScriptBindingHelpers::Invoke), asCALL_GENERIC, pBinding), pDeclaration);
+            const bool directCall = IsDirectCall(*pBinding);
+            if (directCall) {
+                ++m_directCallsCount;
+            }
+            else {
+                /// остальные кадры создаются при первой рекурсии в Invoke
+                pBinding->AddFrame();
+            }
+            const asGENFUNC_t pHandler = directCall ? AngelScriptBindingHelpers::InvokeDirect : AngelScriptBindingHelpers::Invoke;
+            success &= Check(m_pEngine->RegisterObjectMethod(type.name.c_str(), pDeclaration.c_str(), asFUNCTION(pHandler), asCALL_GENERIC, pBinding), pDeclaration);
         });
 
         return success;

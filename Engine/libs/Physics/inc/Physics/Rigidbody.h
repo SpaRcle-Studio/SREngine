@@ -54,6 +54,7 @@ namespace SR_PTYPES_NS {
 
         virtual bool UpdateMatrix(bool force) { return true; }
         virtual bool UpdateShapeInternal() { return true; }
+        virtual void UpdateKinematic() { }
 
         /// Физический мир и трансформ уже сдвинуты на -delta (PhysicsWorld::ShiftOrigin), сдвигается последняя
         /// известная поза, иначе Synchronize примет сдвиг за движение тела и сдвинет трансформ второй раз
@@ -116,6 +117,7 @@ namespace SR_PTYPES_NS {
         SR_NODISCARD bool IsTrigger() const noexcept { return m_isTrigger; }
         SR_NODISCARD bool IsUseGravity() const noexcept { return m_useGravity; }
         SR_NODISCARD bool IsStatic() const noexcept;
+        SR_NODISCARD bool IsKinematic() const noexcept { return m_isKinematic; }
         SR_NODISCARD bool IsMatrixDirty() const noexcept { return m_isMatrixDirty; }
         SR_NODISCARD bool IsShapeDirty() const noexcept { return m_isShapeDirty; }
         SR_NODISCARD bool IsBodyDirty() const noexcept { return m_isBodyDirty; }
@@ -138,6 +140,18 @@ namespace SR_PTYPES_NS {
 
         virtual void SetIsTrigger(bool value);
         virtual void SetIsStatic(bool value);
+        /// Переключается без пересоздания тела: скорости, заданные сразу после выключения, не теряются
+        /// @method
+        virtual void SetIsKinematic(bool value);
+
+        /// Персонажи не толкают кинематическое тело. Если сбор включен, запоминается самая большая скорость, до которой
+        /// персонаж разогнал бы динамическое тело, пока ее не заберут, - тот, кто ведет тело, может передать ее тому,
+        /// кто тело симулирует. Скорость, а не импульс: кинематическое тело не ускоряется от толчка, и сумма импульсов
+        /// за время ответа симулирующего разгоняла бы тело во много раз сильнее
+        void SetCollectKinematicPush(bool value);
+        SR_NODISCARD bool IsCollectKinematicPush() const noexcept { return m_isCollectKinematicPush; }
+        void AddKinematicPush(const SR_MATH_NS::FVector3& velocity);
+        SR_NODISCARD SR_MATH_NS::FVector3 TakeKinematicPush();
         virtual void SetUseGravity(bool value);
         virtual void SetFetchResults(bool value);
 
@@ -180,6 +194,8 @@ namespace SR_PTYPES_NS {
         bool m_isTrigger = false;
         /// @property @setter(SetIsStatic) @getter(IsStatic)
         bool m_isStatic = false;
+        /// @property @setter(SetIsKinematic) @getter(IsKinematic) @tooltip(The body is not simulated and follows its transform, other bodies collide with it)
+        bool m_isKinematic = false;
         /// @property @setter(SetUseGravity) @getter(IsUseGravity)
         bool m_useGravity = true;
         /// @property @setter(SetCenterOfMassOffset) @drag(0.1f)
@@ -201,6 +217,9 @@ namespace SR_PTYPES_NS {
         bool m_isBodyDirty = true;
         bool m_isMatrixDirty = false;
         bool m_isShapeDirty = false;
+
+        bool m_isCollectKinematicPush = false;
+        SR_MATH_NS::FVector3 m_kinematicPush;
 
     };
 }

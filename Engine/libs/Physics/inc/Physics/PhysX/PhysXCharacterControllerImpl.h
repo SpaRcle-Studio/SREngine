@@ -33,9 +33,17 @@ namespace SR_PHYSICS_NS {
         void Interpolate(float_t alpha) override;
         void OnOriginShifted(const SR_MATH_NS::FVector3& delta) override;
 
+        SR_NODISCARD float_t GetMoveDeltaTime() const noexcept { return m_moveDeltaTime; }
+
+        /// Толкание динамических тел (CharacterControllerConfig::pushStrength), один на все контроллеры
+        SR_NODISCARD static physx::PxUserControllerHitReport* GetHitReport();
+
     private:
         physx::PxController* m_pxController = nullptr;
         RigidActorUserData m_userData;
+
+        /// Шаг текущего Move: отчет о столкновениях приходит изнутри move
+        float_t m_moveDeltaTime = 0.f;
 
         SR_MATH_NS::FVector3 m_translation;
         SR_MATH_NS::Quaternion m_rotation;

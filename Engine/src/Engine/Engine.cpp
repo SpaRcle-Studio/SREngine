@@ -34,6 +34,7 @@
 #include <Utils/Common/StoreUtils.h>
 #include <Utils/Platform/Platform.h>
 #include <Utils/Types/GameClock.h>
+#include <Utils/Types/Time.h>
 
 #include <Codegen/Engine.generated.hpp>
 
@@ -325,6 +326,7 @@ namespace SR_CORE_NS {
 
         /// Каждый запуск симуляции - новая игра: время из сохранения восстанавливает сама игра
         SR_HTYPES_NS::GameClock::Instance().Reset();
+        SR_HTYPES_NS::Time::Instance().ResetFixedTick();
 
         if (m_engineScene) {
             m_engineScene->SetActive(isActive);

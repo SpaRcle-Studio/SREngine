@@ -311,9 +311,62 @@ namespace SR_CORE_NS {
             return true;
         }
 
-        SR_UTILS_NS::Debug::Instance().Initialize(logDir.Concat("srengine.log"), true, SR_UTILS_NS::Debug::Theme::Dark);
+        /// Свой файл на каждый запуск, иначе одновременно запущенные процессы пишут в один файл.
+        /// PID в имени совпадает с именем краш-дампа процесса
+        const std::time_t time = std::time(nullptr);
+        std::tm calendar = { };
+        std::array<char, 32> date = { };
+        if (!SR_LOCALTIME(time, calendar) || std::strftime(date.data(), date.size(), "%Y-%m-%d_%H-%M-%S", &calendar) == 0) {
+            date[0] = '\0';
+        }
+
+        const SR_UTILS_NS::String fileName = "srengine_{}_{}.log"_format(date.data(), SR_PLATFORM_NS::GetCurrentProcessId());
+
+        SR_UTILS_NS::Debug::Instance().Initialize(logDir.Concat(fileName), true, SR_UTILS_NS::Debug::Theme::Dark);
         SR_UTILS_NS::Debug::Instance().SetLevel(SR_UTILS_NS::Debug::Level::Low);
+
+        RemoveOldLogs(logDir);
+
         return true;
+    }
+
+    void Application::RemoveOldLogs(const SR_UTILS_NS::Path& logDir) {
+    #ifndef SR_EMSCRIPTEN
+        /// Вместе с логом текущего запуска
+        constexpr SR_UTILS_NS::SizeType maxLogsCount = 15;
+
+        auto&& vfs = SR_UTILS_NS::VFS::Instance();
+        const SR_UTILS_NS::StringView directory = logDir.ToStringView();
+
+        if (!vfs.HaveMount(directory)) {
+            vfs.Mount(directory, new SR_UTILS_NS::DirectoryVFSBackend(directory), 0, true);
+        }
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Path> logs;
+        vfs.GetFilesInDirectory(logs, directory, false, false);
+
+        for (SR_UTILS_NS::SizeType i = 0; i < logs.size(); ) {
+            const SR_UTILS_NS::StringView name(logs[i].GetBaseNameAndExtView());
+            if (name.starts_with("srengine_") && name.ends_with(".log")) {
+                ++i;
+            }
+            else {
+                logs.erase(logs.begin() + i);
+            }
+        }
+
+        if (logs.size() <= maxLogsCount) {
+            return;
+        }
+
+        /// Дата и время в начале имени: порядок имен совпадает с порядком запусков
+        std::sort(logs.begin(), logs.end());
+
+        const SR_UTILS_NS::SizeType removeCount = logs.size() - maxLogsCount;
+        for (SR_UTILS_NS::SizeType i = 0; i < removeCount; ++i) {
+            vfs.Delete(logs[i].ToStringView());
+        }
+    #endif
     }
 
     bool Application::Init() {

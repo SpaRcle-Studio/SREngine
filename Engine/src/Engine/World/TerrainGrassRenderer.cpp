@@ -34,6 +34,10 @@ namespace SR_CORE_NS {
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_SEGMENTS = "grassSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_LOW_SEGMENTS = "grassLowSegments";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FAR_SEGMENTS = "grassFarSegments";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_CARD_QUADS = "grassCardQuads";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_LOW_CARD_QUADS = "grassLowCardQuads";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_FAR_CARD_QUADS = "grassFarCardQuads";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_CARD_CURVED = "grassCardCurved";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_COUNT = "grassBendersCount";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_SSBO = "grassBenders";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_BENDERS_BOUNDS = "grassBendersBounds";
@@ -63,6 +67,18 @@ namespace SR_CORE_NS {
         const uint32_t fullCount = std::clamp<uint32_t>(segments, 1, SR_TERRAIN_GRASS_MAX_SEGMENTS);
         const uint32_t lowCount = std::clamp<uint32_t>(lowSegments, 1, fullCount);
         const uint32_t farCount = std::clamp<uint32_t>(farSegments, 1, lowCount);
+
+        switch (tier) {
+            case 0: return fullCount;
+            case 1: return lowCount;
+            default: return farCount;
+        }
+    }
+
+    uint32_t TerrainGrassLodParams::GetTierCardQuads(uint32_t tier) const noexcept {
+        const uint32_t fullCount = std::clamp<uint32_t>(cardQuads, 1, SR_TERRAIN_GRASS_MAX_CARD_QUADS);
+        const uint32_t lowCount = std::clamp<uint32_t>(lowCardQuads, 1, fullCount);
+        const uint32_t farCount = std::clamp<uint32_t>(farCardQuads, 1, lowCount);
 
         switch (tier) {
             case 0: return fullCount;
@@ -313,7 +329,8 @@ namespace SR_CORE_NS {
 
         auto&& pPipeline = GetPipeline();
 
-        if (!EnsureIBOs(pPipeline)) SR_UNLIKELY_ATTRIBUTE {
+        const bool isCards = m_renderMode == TerrainGrassRenderMode::Cards;
+        if (!(isCards ? EnsureCardIBOs(pPipeline) : EnsureIBOs(pPipeline))) SR_UNLIKELY_ATTRIBUTE {
             return;
         }
 
@@ -336,6 +353,10 @@ namespace SR_CORE_NS {
             lodParams = m_lodParams;
         }
 
+        const bool isCurvedCards = isCards && lodParams.curvedCards;
+        auto&& IBOs = isCards ? (isCurvedCards ? m_curvedCardIBOs : m_cardIBOs) : m_IBOs;
+        const uint32_t cardQuadIndices = isCurvedCards ? SR_TERRAIN_GRASS_CURVED_CARD_QUAD_INDICES : SR_TERRAIN_GRASS_CARD_QUAD_INDICES;
+
         pPipeline->BindVBO(VBO, 0, SR_GRAPH_NS::VertexInputRate::Instance);
 
         bool isFirst = true;
@@ -350,12 +371,15 @@ namespace SR_CORE_NS {
             pPipeline->SetDrawInstancesCount(count, range.start);
 
             if (boundTier != range.tier) {
-                pPipeline->BindIBO(static_cast<uint32_t>(m_IBOs[range.tier]));
+                pPipeline->BindIBO(static_cast<uint32_t>(IBOs[range.tier]));
                 boundTier = range.tier;
             }
 
             /// Индексы ступени упорядочены от верхушки к корню, поэтому травинка из segments сегментов - их префикс
-            const uint32_t indexCount = (4 * lodParams.GetTierSegments(range.tier) - 2) * 3;
+            uint32_t indexCount = (4 * lodParams.GetTierSegments(range.tier) - 2) * 3;
+            if (isCards) {
+                indexCount = lodParams.GetTierCardQuads(range.tier) * cardQuadIndices;
+            }
 
             if (isFirst) {
                 /// Первый вызов привязывает UBO/дескрипторы, остальные диапазоны рисуются с тем же состоянием.
@@ -430,11 +454,82 @@ namespace SR_CORE_NS {
         return true;
     }
 
+    bool TerrainGrassRenderer::EnsureCardIBOs(SR_GRAPH_NS::Pipeline* pPipeline) {
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return false;
+        }
+
+        if (m_cardIBOs[0] != SR_ID_INVALID) SR_LIKELY_ATTRIBUTE {
+            return true;
+        }
+
+        SR_TRACY_ZONE;
+
+        std::array<uint32_t, SR_TERRAIN_GRASS_MAX_CARD_QUADS * SR_TERRAIN_GRASS_CURVED_CARD_QUAD_INDICES> indices = { };
+
+        const auto freeAll = [this, pPipeline]() {
+            for (auto&& IBO : m_cardIBOs) {
+                if (IBO != SR_ID_INVALID) {
+                    pPipeline->FreeIBO(&IBO);
+                }
+            }
+            for (auto&& IBO : m_curvedCardIBOs) {
+                if (IBO != SR_ID_INVALID) {
+                    pPipeline->FreeIBO(&IBO);
+                }
+            }
+        };
+
+        /// Вершина квада: quad * 9 + ряд * 3 + столбец, ряд 0 - у корня. Плоский квад - полосы между столбцами 0 и 2,
+        /// изогнутый - 0-1 и 1-2
+        for (uint32_t variant = 0; variant < 2; ++variant) {
+            const bool isCurved = variant == 1;
+            auto&& IBOs = isCurved ? m_curvedCardIBOs : m_cardIBOs;
+            const uint32_t columnStep = isCurved ? 1 : 2;
+
+            for (uint32_t tier = 0; tier < SR_TERRAIN_GRASS_SEGMENT_TIERS; ++tier) {
+                const uint32_t base = tier * SR_TERRAIN_GRASS_TIER_VERTEX_BASE;
+                uint32_t index = 0;
+
+                for (uint32_t quad = 0; quad < SR_TERRAIN_GRASS_MAX_CARD_QUADS; ++quad) {
+                    const uint32_t quadBase = base + quad * SR_TERRAIN_GRASS_CARD_QUAD_VERTICES;
+
+                    for (uint32_t row = 0; row < 2; ++row) {
+                        for (uint32_t column = 0; column < 2; column += columnStep) {
+                            const uint32_t lowerLeft = quadBase + row * 3 + column;
+                            const uint32_t lowerRight = lowerLeft + columnStep;
+                            const uint32_t upperLeft = lowerLeft + 3;
+                            const uint32_t upperRight = lowerRight + 3;
+
+                            indices[index++] = lowerLeft;
+                            indices[index++] = lowerRight;
+                            indices[index++] = upperLeft;
+
+                            indices[index++] = lowerRight;
+                            indices[index++] = upperRight;
+                            indices[index++] = upperLeft;
+                        }
+                    }
+                }
+
+                IBOs[tier] = pPipeline->AllocateIBO(indices.data(), sizeof(uint32_t), index, SR_ID_INVALID);
+                if (IBOs[tier] == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
+                    SR_ERROR("TerrainGrassRenderer::EnsureCardIBOs() : failed to allocate grass card index buffer!");
+                    freeAll();
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     std::optional<int32_t> TerrainGrassRenderer::GetIBO() const {
-        if (m_IBOs[0] == SR_ID_INVALID) {
+        const int32_t IBO = m_renderMode == TerrainGrassRenderMode::Cards ? m_cardIBOs[0] : m_IBOs[0];
+        if (IBO == SR_ID_INVALID) {
             return std::nullopt;
         }
-        return m_IBOs[0];
+        return IBO;
     }
 
     void TerrainGrassRenderer::UseMaterial(SR_GTYPES_NS::Shader& shader) {
@@ -468,6 +563,10 @@ namespace SR_CORE_NS {
         shader.SetInt(SHADER_GRASS_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(0)));
         shader.SetInt(SHADER_GRASS_LOW_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(1)));
         shader.SetInt(SHADER_GRASS_FAR_SEGMENTS, static_cast<int32_t>(params.GetTierSegments(2)));
+        shader.SetInt(SHADER_GRASS_CARD_QUADS, static_cast<int32_t>(params.GetTierCardQuads(0)));
+        shader.SetInt(SHADER_GRASS_LOW_CARD_QUADS, static_cast<int32_t>(params.GetTierCardQuads(1)));
+        shader.SetInt(SHADER_GRASS_FAR_CARD_QUADS, static_cast<int32_t>(params.GetTierCardQuads(2)));
+        shader.SetInt(SHADER_GRASS_CARD_CURVED, params.curvedCards ? 1 : 0);
 
         TerrainGrassBenders::Ptr pBenders;
         {
@@ -521,6 +620,16 @@ namespace SR_CORE_NS {
         m_isSuppressed = suppressed;
 
         /// Закешированные командные буферы записаны с прежним набором отрисовки
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::SetRenderMode(TerrainGrassRenderMode mode) {
+        if (m_renderMode == mode) {
+            return;
+        }
+
+        m_renderMode = mode;
+
         MarkRenderDirty();
     }
 
@@ -668,6 +777,18 @@ namespace SR_CORE_NS {
             m_retiredVBOs.clear();
 
             for (auto&& IBO : m_IBOs) {
+                if (IBO != SR_ID_INVALID) {
+                    GetPipeline()->FreeIBO(&IBO);
+                }
+            }
+
+            for (auto&& IBO : m_cardIBOs) {
+                if (IBO != SR_ID_INVALID) {
+                    GetPipeline()->FreeIBO(&IBO);
+                }
+            }
+
+            for (auto&& IBO : m_curvedCardIBOs) {
                 if (IBO != SR_ID_INVALID) {
                     GetPipeline()->FreeIBO(&IBO);
                 }

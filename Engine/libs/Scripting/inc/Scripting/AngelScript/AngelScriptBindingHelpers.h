@@ -10,6 +10,10 @@
 #include <Scripting/AngelScript/AngelScriptBindings.h>
 
 namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
+    /// аргументы InvokeDirect хранятся на стеке
+    static constexpr uint32_t DirectCallMaxParams = 16;
+    static constexpr uint32_t DirectCallTemporarySize = 16;
+
     void Exception(const char* pMessage);
     void RejectTemplate(asIScriptGeneric* pCall);
     void ValidateReference(asIScriptGeneric* pCall);
@@ -34,21 +38,25 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     void Construct(asIScriptGeneric* pCall);
     void ConstructValue(asIScriptGeneric* pCall);
     void CopyConstructValue(asIScriptGeneric* pCall);
+    void ListConstructValue(asIScriptGeneric* pCall);
     void ConstructStringValue(asIScriptGeneric* pCall);
     void ConvertToStringView(asIScriptGeneric* pCall);
-    void AddPath(asIScriptGeneric* pCall);
     void DestructValue(asIScriptGeneric* pCall);
     void AssignValue(asIScriptGeneric* pCall);
     void Assign(asIScriptGeneric* pCall);
     void Cast(asIScriptGeneric* pCall);
     void MathComponent(asIScriptGeneric* pCall);
     void Invoke(asIScriptGeneric* pCall);
+    /// Invoke без Reflection::Value для методов, отобранных AngelScriptBindings::IsDirectCall
+    void InvokeDirect(asIScriptGeneric* pCall);
     void GetProperty(asIScriptGeneric* pCall);
     void SetProperty(asIScriptGeneric* pCall);
     void Container(asIScriptGeneric* pCall);
     void Wrapper(asIScriptGeneric* pCall);
-    void StringOperation(asIScriptGeneric* pCall);
     void SingletonInstance(asIScriptGeneric* pCall);
+    /// bool GetComponent(?&out) / GetOrCreateComponent(?&out): тип компонента - тип переданного хендла
+    void GetComponentByHandle(asIScriptGeneric* pCall);
+    void GetOrCreateComponentByHandle(asIScriptGeneric* pCall);
 }
 
 #endif

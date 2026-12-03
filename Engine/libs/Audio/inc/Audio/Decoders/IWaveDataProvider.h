@@ -49,11 +49,18 @@ namespace SR_AUDIO_NS {
         virtual void Seek(float_t /* seconds */) { }
         virtual size_t StreamWaveData(size_t /* size */) { return 0; }
 
+        SR_NODISCARD virtual double_t GetDuration() const;
+
+        /// Поток - отдельный декодер тех же данных на одно воспроизведение: StreamWaveData кладет очередной кусок в GetWaveData
+        SR_NODISCARD virtual bool CanCreateStream() const { return false; }
+        SR_NODISCARD virtual Ptr CreateStream() const { return nullptr; }
+
         SR_NODISCARD bool IsValid() const { return GetWaveData() && GetWaveDataSize(); }
 
     };
 
-    IWaveDataProvider::Ptr CreateWaveDataProvider(const SR_UTILS_NS::Path& path, const RawSoundDataPtr& data);
+    /// streaming: форматы с потоковым декодированием только разбирают заголовок, данные не декодируются целиком
+    IWaveDataProvider::Ptr CreateWaveDataProvider(const SR_UTILS_NS::Path& path, const RawSoundDataPtr& data, bool streaming = false);
 }
 
 #endif //SR_ENGINE_IWAVEDATAPROVIDER_H

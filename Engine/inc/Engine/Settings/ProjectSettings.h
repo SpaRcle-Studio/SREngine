@@ -93,6 +93,8 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Path mainScene;
         /// @property
         SR_UTILS_NS::String version = "1.0.0";
+        /// @property @tooltip(Version of the game network messages. Players with different versions can not join each other, increase it when messages or replicated data of the game change incompatibly)
+        uint32_t networkVersion = 1;
         /// @property
         SR_UTILS_NS::Set<SR_UTILS_NS::StringAtom> packages;
         /// @property

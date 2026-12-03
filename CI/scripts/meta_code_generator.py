@@ -1202,6 +1202,175 @@ def generate_enums_code(logger: logger_utils.Logger, context: codegen_context.Co
     generate_enums_registerer_code(logger, context, enums)
 
 
+def escape_cpp_string(text: str) -> str:
+    return text.replace('\\', '\\\\').replace('"', '\\"')
+
+
+# псевдоним пространства имен рефлексии внутри сгенерированной функции регистрации
+NATIVE_API_NS = 'NativeApi'
+
+
+def get_native_function_order_key(function: reflection_utils.CPPNativeFunction):
+    return (tuple(function.namespaces), function.owner_type or '', function.kind, function.script_namespace or '', function.script_name)
+
+
+class NativeRegistrationState:
+    """ Значения полей общей переменной NativeFunction, уже записанные сгенерированным кодом """
+
+    # поля, чьи значения зависят от разрешения типов в текущем блоке using namespace
+    TYPE_DEPENDENT_FIELDS = ('pOwner', 'params', 'returnType')
+
+    def __init__(self):
+        self.fields = {
+            'pName': None,
+            'pNamespace': 'nullptr',
+            'pOwner': 'nullptr',
+            'kind': f'{NATIVE_API_NS}::NativeFunctionKind::Method',
+            'nativeOperator': f'{NATIVE_API_NS}::NativeOperator::None',
+            'isReversed': 'false',
+            'isConst': 'false',
+            'params': (),
+            'paramsCount': 0,
+            'returnType': 'void',
+        }
+        self.params_arrays = {}
+        self.params_counter = 0
+
+    def enter_block(self):
+        for field in self.TYPE_DEPENDENT_FIELDS:
+            self.fields[field] = None
+        self.params_arrays = {}
+
+    def set_field(self, f, field: str, value) -> bool:
+        if self.fields[field] == value:
+            return False
+        self.fields[field] = value
+        if field in ('params', 'returnType'):
+            return True
+        f.write(f'\t\tfunction.{field} = {value};\n')
+        return True
+
+
+def generate_native_function_registration(f, state: NativeRegistrationState, function: reflection_utils.CPPNativeFunction):
+    f.write('\n')
+
+    state.set_field(f, 'pName', f'"{function.script_name}"')
+    state.set_field(f, 'pNamespace', f'"{function.script_namespace}"' if function.script_namespace else 'nullptr')
+    state.set_field(f, 'pOwner', f'{NATIVE_API_NS}::TypeOf<{function.owner_type}>()' if function.owner_type else 'nullptr')
+    state.set_field(f, 'kind', f'{NATIVE_API_NS}::NativeFunctionKind::{function.kind}')
+    state.set_field(f, 'nativeOperator', f'{NATIVE_API_NS}::NativeOperator::{function.operator or "None"}')
+    state.set_field(f, 'isReversed', 'true' if function.is_reversed else 'false')
+    state.set_field(f, 'isConst', 'true' if function.is_const else 'false')
+
+    params_key = tuple((param.type_name, param.name, param.default_value) for param in function.parameters)
+    if state.set_field(f, 'params', params_key):
+        if len(params_key) == 0:
+            f.write('\t\tfunction.pParams = nullptr;\n')
+        else:
+            params_name = state.params_arrays.get(params_key)
+            if params_name is None:
+                params_name = f'params{state.params_counter}'
+                state.params_counter += 1
+                state.params_arrays[params_key] = params_name
+                f.write(f'\t\tstatic const {NATIVE_API_NS}::NativeParameter {params_name}[] = {{\n')
+                for param in function.parameters:
+                    default_value = f', "{escape_cpp_string(param.default_value)}"' if param.default_value is not None else ''
+                    f.write(f'\t\t\t{NATIVE_API_NS}::MakeNativeParameter<{param.type_name}>("{param.name}"{default_value}),\n')
+                f.write('\t\t};\n')
+            f.write(f'\t\tfunction.pParams = {params_name};\n')
+        state.set_field(f, 'paramsCount', len(params_key))
+
+    if state.set_field(f, 'returnType', function.return_type):
+        f.write(f'\t\t{NATIVE_API_NS}::SetNativeReturnType<{function.return_type}>(function);\n')
+
+    f.write('\t\tfunction.pThunk = [](SR_MAYBE_UNUSED void* pSelf, SR_MAYBE_UNUSED void* const* pArgs, SR_MAYBE_UNUSED void* pReturn) {\n')
+
+    if function.kind == reflection_utils.CPPNativeFunction.KIND_METHOD:
+        self_const = 'const ' if function.is_const else ''
+        f.write(f'\t\t\tauto&& self = *static_cast<{self_const}std::remove_cvref_t<{function.owner_type}>*>(pSelf);\n')
+
+    arguments = []
+    for i, param in enumerate(function.parameters):
+        f.write(f'\t\t\tauto&& a{i} = {NATIVE_API_NS}::NativeArgument<{param.type_name}>(pArgs, {i});\n')
+        arguments.append(f'a{i}')
+
+    expression = function.call_expression
+    expression = expression.replace('{args}', ', '.join(arguments))
+    expression = expression.replace('{comma_args}', ''.join(f', {argument}' for argument in arguments))
+
+    has_return = function.return_type != 'void'
+    if has_return and function.kind != reflection_utils.CPPNativeFunction.KIND_CONSTRUCTOR:
+        f.write(f'\t\t\t{NATIVE_API_NS}::ConstructNativeResult<{function.return_type}>(pReturn, [&]() -> decltype(auto) {{ return {expression}; }});\n')
+    else:
+        f.write(f'\t\t\t{expression};\n')
+
+    f.write('\t\t};\n')
+    f.write(f'\t\t{NATIVE_API_NS}::RegisterNativeFunction(function);\n')
+
+
+def generate_native_api_code(logger: logger_utils.Logger, context: codegen_context.CodegenContext, native_functions: list[reflection_utils.CPPNativeFunction]):
+    module_functions = [function for function in native_functions if not function.is_help_source]
+    logger.log_info(f'Generating native API registration, functions: {len(module_functions)}...')
+
+    f = sparcle_utils.StringStream()
+
+    f.write(sparcle_utils.codegen_cpp_header_comment)
+    f.write(f'#ifndef SR_CODEGEN_NATIVE_API_MODULE_{context.module_name.upper()}_REGISTERER_HPP' + '\n')
+    f.write(f'#define SR_CODEGEN_NATIVE_API_MODULE_{context.module_name.upper()}_REGISTERER_HPP' + '\n\n')
+
+    f.write('#include <Utils/Reflection/NativeApi.h>\n\n')
+
+    included = set()
+    for function in module_functions:
+        if function.path and function.path not in included:
+            included.add(function.path)
+            f.write(f'#include "{os.path.abspath(os.path.normpath(function.path))}"' + '\n')
+    if len(included) > 0:
+        f.write('\n')
+
+    f.write(f'void RegisterModuleNativeApi_{context.module_name}() {{' + '\n')
+    if len(module_functions) > 0:
+        # одна переменная на все функции: отсортированные по типам записи меняют только отличающиеся поля
+        f.write(f'\tnamespace {NATIVE_API_NS} = SpaRcle::Utils::Reflection;\n\n')
+        f.write(f'\t{NATIVE_API_NS}::NativeFunction function;\n')
+        f.write(f'\tfunction.moduleName = "{context.module_name}";\n')
+
+        state = NativeRegistrationState()
+        current_namespaces = None
+        for function in sorted(module_functions, key=get_native_function_order_key):
+            if current_namespaces != function.namespaces:
+                if current_namespaces is not None:
+                    f.write('\t}\n')
+                current_namespaces = function.namespaces
+                state.enter_block()
+                f.write('\t{\n')
+                # типы записаны так, как в исходнике, и разрешаются в пространствах имен объявления
+                for i, namespace in enumerate(function.namespaces):
+                    if namespace:
+                        f.write(f'\t\tusing namespace {"::".join(function.namespaces[:i + 1])};\n')
+            generate_native_function_registration(f, state, function)
+        f.write('\t}\n')
+    f.write('}\n\n')
+
+    f.write(f'void UnregisterModuleNativeApi_{context.module_name}() {{' + '\n')
+    f.write(f'\tSpaRcle::Utils::Reflection::UnregisterNativeFunctions("{context.module_name}");\n')
+    f.write('}\n\n')
+
+    f.write(f'#endif // SR_CODEGEN_NATIVE_API_MODULE_{context.module_name.upper()}_REGISTERER_HPP' + '\n')
+
+    os.makedirs(context.codegen_dir, exist_ok=True)
+
+    full_path = os.path.normpath(f'{context.codegen_dir}/NativeApiModuleRegisterer_{context.module_name}.hpp')
+    if os.path.isfile(full_path):
+        with open(full_path, 'r', encoding='utf8') as old_f:
+            if old_f.read() == str(f):
+                logger.log_info('Native API registration is already up to date.')
+                return
+
+    with open(full_path, 'w', encoding='utf8') as new_f:
+        new_f.write(str(f))
+
+
 def generate_meta_module_core_code(logger: logger_utils.Logger, context: codegen_context.CodegenContext, class_structures):
     full_path = os.path.normpath(f'{context.codegen_dir}/SpaRcleModule{context.module_name}Core.generated.hpp')
     logger.log_info(f'Generating meta module core code to {full_path}...')
@@ -1228,7 +1397,8 @@ def generate_meta_module_core_code(logger: logger_utils.Logger, context: codegen
             f.write(f'\n')
         context.module_std_includes = already_included
 
-        f.write('#include <Enum/EnumModuleRegisterer_' + context.module_name + '.hpp>\n\n')
+        f.write('#include <Enum/EnumModuleRegisterer_' + context.module_name + '.hpp>\n')
+        f.write('#include <Codegen/NativeApiModuleRegisterer_' + context.module_name + '.hpp>\n\n')
 
         f.write('namespace Codegen {\n')
 
@@ -1254,6 +1424,8 @@ def generate_meta_module_core_code(logger: logger_utils.Logger, context: codegen
             if not class_obj.is_help_source:
                 f.write(tabs * "\t" + f'RegisterClassMeta_{class_obj.name}();' + '\n')
 
+        f.write(tabs * "\t" + f'RegisterModuleNativeApi_{context.module_name}();' + '\n')
+
         tabs -= 1
 
         f.write(tabs * "\t" + '}\n')
@@ -1262,6 +1434,8 @@ def generate_meta_module_core_code(logger: logger_utils.Logger, context: codegen
         f.write('\n' + tabs * "\t" + f'extern "C" SR_MAYBE_UNUSED SR_DLL_API_EXPORT void SR_DLL_CDECL UnregisterModule_{context.module_name}() {{' + '\n')
 
         tabs += 1
+
+        f.write(tabs * "\t" + f'UnregisterModuleNativeApi_{context.module_name}();' + '\n')
 
         # Default values must be destroyed while all reflected destructors are still registered.
         for class_obj in class_structures:

@@ -43,6 +43,7 @@ namespace SR_CORE_NS {
 
     private:
         bool InitLogger(const SR_UTILS_NS::Path& logDir);
+        void RemoveOldLogs(const SR_UTILS_NS::Path& logDir);
 
     private:
         bool m_hasErrors = false;

@@ -1,0 +1,422 @@
+/// Трава террейна пучками (TerrainGrass, режим Cards): инстанс - пучок из пересекающихся квадов с текстурой травы или цветов.
+/// Вершинного буфера нет: квад строится по VERTEX_INDEX. Вершина квада q - q * 9 + ряд * 3 + столбец, ряд 0 у корня, 2 - верх
+/// (средний ряд нужен для изгиба по высоте). Плоский квад рисуется крайними столбцами, изогнутый (grassCardCurved) - всеми тремя.
+/// Ступень детализации - префикс квадов (TerrainGrassRenderer::EnsureCardIBOs),
+/// индексы ступени сдвинуты на GRASS_TIER_VERTEX_BASE * ступень. Одиночный квад разворачивается к камере.
+/// Инстанс, общие параметры и утилиты - Common/terrain-grass-common.srsl.
+///
+/// Атлас cardsTexture - сетка cardAtlasColumns x cardAtlasRows квадратных ячеек, растение стоит на нижнем крае ячейки.
+/// Ячейки травы [grassCardFirst, grassCardFirst + grassCardCount), цветов - [flowerCardFirst, flowerCardFirst + flowerCardCount).
+/// Трава и цветы в одной текстуре: выборка под ветвлением по инстансу в WGSL запрещена.
+///
+/// Изменения по месту и времени - те же хуки, что у terrain-grass.srsl (TERRAIN_GRASS_CUSTOM_SEASON):
+///     vec4 terrainGrassSeason(vec3 root);
+///     vec3 terrainGrassColor(vec3 color, float t, vec4 season);  // здесь - тон, в который перекрашивается текстура
+
+ShaderType Spatial;
+
+PolygonMode Fill;
+CullMode None;
+DepthCompare LessOrEqual;
+PrimitiveTopology TriangleList;
+DepthWrite true;
+DepthTest true;
+BlendEnabled false;
+
+#define SR_NO_PCF_FILTER
+
+#ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
+    #include <Engine/Shaders/Common/pcf-utils.inl.srsl>
+#endif
+
+#include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/terrain-grass-common.srsl>
+
+/// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
+
+/// Число квадов пучка на ступенях детализации. Ступень выбирает CPU для всей ячейки (индексный буфер draw call'а)
+[[uniform]] int grassCardQuads = 3;
+[[uniform]] int grassLowCardQuads = 2;
+[[uniform]] int grassFarCardQuads = 1;
+/// TerrainGrass::curvedCards: квады изогнуты дугой (cardCurl), наклонены (cardLean) и расходятся кверху (cardSplay)
+[[uniform]] int grassCardCurved = 0;
+/// Совпадает с SR_TERRAIN_GRASS_CARD_QUAD_VERTICES
+[[const]] int GRASS_CARD_QUAD_VERTICES = 9;
+
+/// ------------------------------------------ параметры материала ------------------------------------------
+
+[[uniform], [public]] sampler2D cardsTexture;
+[[uniform], [public]] float cardAtlasColumns = 4.0;
+[[uniform], [public]] float cardAtlasRows = 4.0;
+[[uniform], [public]] float grassCardFirst = 0.0;
+[[uniform], [public]] float grassCardCount = 8.0;
+[[uniform], [public]] float flowerCardFirst = 8.0;
+[[uniform], [public]] float flowerCardCount = 8.0;
+
+/// форма: ширина квада = высота * cardWidthScale (ячейки атласа квадратные)
+[[uniform], [public]] float cardHeightMin = 0.35;
+[[uniform], [public]] float cardHeightMax = 0.7;
+[[uniform], [public]] float cardWidthScale = 1.2;
+[[uniform], [public]] float cardBend = 0.15;
+/// Нормаль квада сводится к нормали поверхности: пучок освещается как объём, а не как плоскость
+[[uniform], [public]] float cardNormalUp = 0.6;
+/// вдали пучков меньше, поэтому оставшиеся делаются шире
+[[uniform], [public]] float cardFarWidthBoost = 1.5;
+
+/// Изогнутые квады (TerrainGrass::curvedCards). Сверху плоский квад виден линией, изогнутый и наклонённый - листом.
+/// cardCurl - прогиб середины квада поперёк (доля полуширины), растёт к верху.
+/// cardLean - наклон верха квада в сторону прогиба (доля высоты). cardSplay - насколько верх квада шире основания.
+[[uniform], [public]] float cardCurl = 0.45;
+[[uniform], [public]] float cardLean = 0.3;
+[[uniform], [public]] float cardSplay = 0.35;
+
+/// Альфа-тест. На мелких мипах альфа усредняется и пучки "тают" - вдали она усиливается
+[[uniform], [public]] float alphaCutoff = 0.4;
+[[uniform], [public]] float farAlphaBoost = 1.8;
+
+/// Цвет: текстура перекрашивается в тон палитры травы (rootColor..tipColor, сухость, сезоны) с сохранением яркостного рисунка.
+/// cardTextureLuminance - средняя линейная яркость травы атласа, при ней тон совпадает с палитрой.
+[[uniform], [public]] float cardTint = 0.5;
+[[uniform], [public]] float flowerTint = 0.0;
+[[uniform], [public]] float cardTextureLuminance = 0.12;
+
+/// цветы: доля пучков с цветком, собранных в пятна по шуму оттенка (TerrainGrass::colorNoiseScale)
+[[uniform], [public]] float flowerChance = 0.08;
+[[uniform], [public]] float flowerPatchiness = 0.7;
+[[uniform], [public]] float flowerHeightScale = 1.15;
+
+/// VERTEX/NORMAL во фрагментный этап без вершинных атрибутов не передаются, поэтому свои varyings
+[[shared]] vec2 grassUV;
+[[shared]] vec3 grassTone;
+[[shared]] vec3 grassWorldPos;
+[[shared]] vec3 grassNormal;
+[[shared]] float grassT;
+[[shared]] float grassWind;
+[[shared]] float grassDry;
+[[shared]] float grassTintAmount;
+[[shared]] float grassFarBlend;
+
+/// ------------------------------------------ утилиты ------------------------------------------
+
+float grassLuminance(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec2 grassCardCellUV(float cell, float u, float t) {
+    float column = mod(cell, cardAtlasColumns);
+    float row = floor(cell / cardAtlasColumns);
+    /// отступ внутрь ячейки: на мипах соседняя ячейка не просачивается
+    vec2 local = vec2(mix(0.01, 0.99, u), mix(0.995, 0.01, t));
+    return (vec2(column, row) + local) / vec2(cardAtlasColumns, cardAtlasRows);
+}
+
+/// ------------------------------------------ вершинный шейдер ------------------------------------------
+
+void vertex() {
+    vec3 root = CUSTOM0.xyz + grassOrigin;
+    float rank = CUSTOM0.w;
+    float rnd = CUSTOM1.w;
+    vec3 terrainNormal = CUSTOM1.xyz;
+
+    vec3 toCamera = VIEW_POSITION - root;
+    float distance = length(toCamera);
+
+    float keep = grassKeepFraction(distance);
+    float fade = clamp((keep - rank) / 0.06, 0.0, 1.0);
+
+    /// Значения для погашенного LOD пучка: все вершины в одной точке, вырожденные треугольники растеризатор отбросит
+    VERTEX = root;
+    grassUV = vec2(0.0);
+    grassTone = vec3(0.0);
+    grassWorldPos = root;
+    grassNormal = grassUp;
+    grassT = 0.0;
+    grassWind = 0.0;
+    grassDry = 0.0;
+    grassTintAmount = 0.0;
+    grassFarBlend = 0.0;
+
+    if (fade > 0.0) {
+        float r0 = grassHash11(rnd * 1000.0 + 1.0);
+        float r1 = grassHash11(rnd * 1000.0 + 2.0);
+        float r2 = grassHash11(rnd * 1000.0 + 3.0);
+        float r3 = grassHash11(rnd * 1000.0 + 4.0);
+        float r4 = grassHash11(rnd * 1000.0 + 5.0);
+        float r5 = grassHash11(rnd * 1000.0 + 6.0);
+        float r6 = grassHash11(rnd * 1000.0 + 7.0);
+
+        float clumpA = CUSTOM2.x;
+        float clumpB = CUSTOM2.y;
+
+        /// Ветер не должен прыгать при сдвиге начала координат (FloatingOrigin)
+        vec2 rootPlane = grassPlane(worldProceduralPosition(root));
+
+        /// ---- вершина пучка
+        int tier = VERTEX_INDEX / GRASS_TIER_VERTEX_BASE;
+        int local = VERTEX_INDEX - tier * GRASS_TIER_VERTEX_BASE;
+
+        int quads = grassCardQuads;
+        if (tier == 1) {
+            quads = grassLowCardQuads;
+        }
+        if (tier > 1) {
+            quads = grassFarCardQuads;
+        }
+        quads = max(quads, 1);
+
+        int quad = local / GRASS_CARD_QUAD_VERTICES;
+        int corner = local - quad * GRASS_CARD_QUAD_VERTICES;
+        int row = corner / 3;
+        int column = corner - row * 3;
+
+        float t = float(row) * 0.5;
+        float u = float(column) * 0.5;
+        /// поперёк квада: -1 левый край, 0 середина, 1 правый край
+        float across = u * 2.0 - 1.0;
+
+        float curved = 0.0;
+        if (grassCardCurved != 0) {
+            curved = 1.0;
+        }
+
+        /// ---- цветок: только первый квад пучка, пятнами по шуму оттенка
+        float flowerPatch = smoothstep(0.45, 0.8, CUSTOM2.w) * 2.5;
+        float flowerProbability = flowerChance * mix(1.0, flowerPatch, clamp(flowerPatchiness, 0.0, 1.0));
+        float isFlower = 0.0;
+        if (quad == 0 && r5 < flowerProbability) {
+            isFlower = 1.0;
+        }
+
+        float cell = grassCardFirst + floor(fract(r4 + float(quad) * 0.618) * max(grassCardCount, 1.0));
+        if (isFlower > 0.5) {
+            cell = flowerCardFirst + floor(r6 * max(flowerCardCount, 1.0));
+        }
+
+        /// ---- сухость
+        float dry = smoothstep(0.5, 0.85, CUSTOM2.z) * dryAmount;
+        dry = clamp(dry + (clumpB - 0.5) * 0.3 * dryAmount, 0.0, 1.0);
+
+#ifdef TERRAIN_GRASS_CUSTOM_SEASON
+        vec4 season = terrainGrassSeason(root);
+        dry = max(dry, clamp(season.y, 0.0, 1.0));
+#endif
+
+        /// ---- размер
+        float height = mix(cardHeightMin, cardHeightMax, r0);
+        height *= 1.0 + (clumpA - 0.5) * 2.0 * clumpHeightVariation;
+        height *= mix(1.0, flowerHeightScale, isFlower);
+
+        float distanceShrink = 1.0 - smoothstep(grassMaxDistance * clamp(shrinkStart, 0.0, 0.999), grassMaxDistance, distance);
+
+#ifdef TERRAIN_GRASS_CUSTOM_SEASON
+        height *= max(season.x, 0.0);
+#endif
+
+        height *= fade * distanceShrink;
+        float width = height * cardWidthScale * mix(1.0, cardFarWidthBoost, 1.0 - keep) * fade;
+
+        /// ---- базис квада: квады пучка равномерно повёрнуты в пределах полуоборота
+        vec3 up = normalize(mix(grassUp, normalize(terrainNormal), 0.35));
+        vec3 axisU = grassAxisU();
+        vec3 axisV = grassAxisV();
+
+        float angle = r2 * 6.2831853 + float(quad) * 3.1415927 / float(quads);
+        vec3 side = axisU * cos(angle) + axisV * sin(angle);
+
+        vec3 viewH = toCamera - up * dot(toCamera, up);
+        float viewHLen = length(viewH);
+        if (quads == 1 && viewHLen > 0.0001) {
+            side = cross(up, viewH / viewHLen);
+        }
+        side = normalize(side - up * dot(side, up) + vec3(0.00001));
+
+        float leanAngle = r3 * 6.2831853;
+        vec3 lean = axisU * cos(leanAngle) + axisV * sin(leanAngle);
+        lean = normalize(lean - up * dot(lean, up) + vec3(0.00001));
+
+        /// ---- ветер (как у травинок), весь пучок качается вместе
+        vec2 windDir2 = normalize(windDirection);
+        vec3 windDir = axisU * windDir2.x + axisV * windDir2.y;
+        windDir = normalize(windDir - up * dot(windDir, up) + vec3(0.00001));
+        vec3 windSide = normalize(cross(up, windDir));
+
+        float time = TIME * timeScale;
+        vec2 windUV = rootPlane * windScale - windDir2 * (time * windSpeed * windScale);
+        float gust = smoothstep(0.3, 0.8, grassFbm2(windUV));
+
+        float windLean = windStrength * (0.2 + 0.8 * gust);
+        float swayPhase = dot(rootPlane, windDir2) * windWaveFrequency - time * windSwaySpeed + rnd * 1.7;
+        float sway = sin(swayPhase) * windSwayStrength * (0.35 + gust);
+        float flutter = sin(time * windFlutterSpeed + rnd * 6.2831853 + rootPlane.x * 1.7 + rootPlane.y * 1.3) * windFlutterStrength * (0.3 + gust);
+
+        float flex = clamp(height / max(cardHeightMax, 0.01), 0.3, 1.3);
+        vec3 windOffset = (windDir * (windLean + sway) + windSide * flutter) * flex;
+
+        /// ---- приминание
+        vec3 bendPush = vec3(0.0);
+        /// Количество приходит из UBO и до его заполнения может быть мусором - цикл с константной границей
+        int bendersCount = clamp(grassBendersCount, 0, GRASS_MAX_BENDERS);
+        vec3 toBenders = root - grassBendersBounds.xyz;
+        float bendersReach = grassBendersBounds.w + height + 0.5;
+        if (dot(toBenders, toBenders) > bendersReach * bendersReach) {
+            bendersCount = 0;
+        }
+        for (int i = 0; i < GRASS_MAX_BENDERS; ++i) {
+            if (i >= bendersCount) {
+                break;
+            }
+            bendPush += grassBendPush(grassBenders[i], root, height, lean);
+        }
+        float pressed = min(length(bendPush), 1.0);
+        vec3 pushDir = lean;
+        if (pressed > 0.001) {
+            pushDir = normalize(bendPush - up * dot(bendPush, up) + vec3(0.00001));
+        }
+
+        windOffset *= 1.0 - pressed * 0.85;
+
+        vec3 tipOffset = lean * (cardBend * mix(0.5, 1.0, r1)) + windOffset + pushDir * (pressed * 1.3);
+        float tipOffsetLen = min(length(tipOffset), 1.4);
+
+        vec3 bend = tipOffset * (t * t) * height;
+        float shrink = (1.0 - 0.35 * tipOffsetLen * tipOffsetLen * t) * (1.0 - bendFlatten * pressed * t);
+
+        /// ---- изгиб квада: дуга поперёк, наклон и расхождение кверху. Сторона прогиба у каждого квада своя
+        vec3 bulgeDir = normalize(cross(side, up));
+        if (grassHash11(rnd * 1000.0 + 8.0 + float(quad)) < 0.5) {
+            bulgeDir = -bulgeDir;
+        }
+
+        float halfWidth = width * 0.5 * (1.0 + cardSplay * curved * t);
+        float curl = cardCurl * curved * mix(0.5, 1.0, t);
+        float leanAmount = cardLean * curved;
+        float bulge = curl * (1.0 - across * across) * halfWidth + leanAmount * (t * t) * height;
+
+        vec3 position = root + up * (height * t * shrink) + bend + side * (across * halfWidth) + bulgeDir * bulge;
+
+        /// нормаль поверхности квада (с учётом дуги и наклона) - к камере, затем к нормали поверхности
+        vec3 faceNormal = normalize(bulgeDir + side * (2.0 * across * curl) - up * (2.0 * leanAmount * t) + vec3(0.00001));
+        if (dot(faceNormal, toCamera) < 0.0) {
+            faceNormal = -faceNormal;
+        }
+        vec3 normal = normalize(mix(faceNormal, up, clamp(cardNormalUp, 0.0, 1.0)));
+
+        VERTEX = position;
+        grassUV = grassCardCellUV(cell, u, t);
+        grassWorldPos = position;
+        grassNormal = normal;
+        grassT = t;
+        grassWind = gust * (1.0 - pressed);
+        grassDry = dry;
+
+        /// ---- тон, в который перекрашивается текстура
+        float hue = clamp(r1 * 0.45 + clumpB * 0.35 + (CUSTOM2.w - 0.5) * 0.8 + 0.1, 0.0, 1.0) * hueVariation;
+        vec3 fresh = mix(baseColor, baseColorWarm, hue);
+
+        vec3 tone = mix(rootColor, fresh, smoothstep(0.0, 0.3, t));
+        tone = mix(tone, mix(fresh, tipColor, 0.6 + 0.4 * r6), smoothstep(0.35, 1.0, t));
+
+        vec3 dryTone = mix(dryColorDark, dryColor, mix(0.35, 1.0, t) * mix(0.7, 1.0, r0));
+        tone = mix(tone, dryTone, dry);
+        tone *= 1.0 + (r1 - 0.5) * 2.0 * brightnessVariation;
+
+        float tintAmount = mix(mix(cardTint, flowerTint, isFlower), 1.0, dry);
+
+#ifdef TERRAIN_GRASS_CUSTOM_SEASON
+        /// Сильное изменение тона хуком (снег) должно лечь и на цвета текстуры, а не только на долю перекраски
+        vec3 seasonTone = terrainGrassColor(tone, t, season);
+        tintAmount = max(tintAmount, clamp(length(seasonTone - tone) / max(length(seasonTone), 0.001), 0.0, 1.0));
+        tone = seasonTone;
+#endif
+
+        grassTone = tone;
+        grassTintAmount = tintAmount;
+        grassFarBlend = smoothstep(grassMaxDistance * farColorStart, grassMaxDistance * max(farColorEnd, farColorStart + 0.001), distance);
+    }
+
+#ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
+    #include <Engine/Shaders/Common/apply-cascades-transform.inl.srsl>
+#else
+    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
+#endif
+}
+
+/// ------------------------------------------ фрагментный шейдер ------------------------------------------
+
+/// В проходе теней тело fragment() не выполняется - альфа-тест только здесь
+void fragment_depth_buffer_discard() {
+    vec4 shadowTexel = texture(cardsTexture, grassUV);
+    if (shadowTexel.a < alphaCutoff) {
+        discard;
+    }
+}
+
+void fragment() {
+    vec4 texel = texture(cardsTexture, grassUV);
+
+    vec3 toView = VIEW_POSITION - grassWorldPos;
+    float viewDistance = length(toView);
+
+    float alpha = texel.a * mix(1.0, farAlphaBoost, smoothstep(8.0, 40.0, viewDistance));
+    if (alpha < alphaCutoff) {
+        discard;
+    }
+
+    vec3 V = toView / max(viewDistance, 0.0001);
+    vec3 N = normalize(grassNormal);
+
+    vec3 L = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+    vec3 H = normalize(L + V);
+
+    float shadowFactor = 1.0;
+
+#ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
+    if (viewDistance < shadowDistance) {
+        uint cascadeIndex = SelectCascade(grassWorldPos);
+        if (cascadeIndex < NUM_CASCADES) {
+            vec4 shadowCoord = biasMat * CASCADE_LIGHT_SPACE_MATRICES[cascadeIndex] * vec4(grassWorldPos, 1.0);
+            float shadow = filterPCF(N, shadowCoord, cascadeIndex);
+            float shadowFade = 1.0 - smoothstep(shadowDistance - max(shadowFadeLength, 0.001), shadowDistance, viewDistance);
+            shadowFactor = mix(1.0, mix(1.0 - SHADOW_STRENGTH, 1.0, shadow), shadowFade);
+        }
+    }
+#endif
+
+    /// перекраска: тон палитры с яркостным рисунком текстуры
+    vec3 retinted = grassTone * (grassLuminance(texel.rgb) / max(cardTextureLuminance, 0.001));
+    vec3 albedo = mix(texel.rgb, retinted, clamp(grassTintAmount, 0.0, 1.0));
+    albedo = mix(albedo, farColor, grassFarBlend);
+
+    /// в порывах трава наклоняется и показывает более светлую, матовую сторону
+    albedo = mix(albedo, albedo * 1.35 + vec3(0.006, 0.006, 0.003), grassWind * windSheen * grassT);
+
+    float ao = mix(rootAO, 1.0, smoothstep(0.0, 0.7, grassT));
+
+    vec3 sun = SUN_COLOR * SUN_INTENSITY;
+
+    float ndotlRaw = dot(N, L);
+    float ndotl = clamp((ndotlRaw + wrapLighting) / (1.0 + wrapLighting), 0.0, 1.0);
+
+    float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * translucency * mix(0.3, 1.0, grassT) * (1.0 - grassDry * 0.8);
+    vec3 transmitted = albedo * translucencyTint * backLit;
+
+    float ndoth = max(dot(N, H), 0.0);
+    float ndotv = max(dot(N, V), 0.0);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 5.0);
+    float specNorm = (specularPower + 8.0) / 25.1327;
+    float spec = pow(ndoth, specularPower) * specNorm * fresnel * specularIntensity * max(ndotlRaw, 0.0) * mix(1.0, 0.4, grassDry) * grassT;
+
+    float upFactor = clamp(dot(N, grassUp) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 ambient = mix(GROUND_COLOR, SKY_COLOR, upFactor) * AMBIENT_INTENSITY * ao;
+
+    vec3 lighting =
+          albedo * ambient
+        + shadowFactor * sun * (albedo * ndotl * ao + transmitted + vec3(spec));
+
+    COLOR = vec4(lighting, 1.0);
+
+    /// b - roughness: 0 делал траву зеркалом для SSR
+    COLOR_INDEX_1 = vec4(1.0, 0.0, clamp(grassRoughness, 0.02, 1.0), 1.0);
+    COLOR_INDEX_2 = vec4(grassWorldPos - VIEW_POSITION, 1.0);
+    COLOR_INDEX_3 = vec4(grassNormal * 0.5 + 0.5, 1.0);
+}
