@@ -18,6 +18,20 @@ except ImportError:
 except Exception:
     print('Failed to import clang.cindex! Please install "clang" package!')
 
+# Property tags consumed by the codegen itself and documentation commands. Every other tag of a property is kept in
+# Reflection::Property (AddTag): its meaning belongs to the runtime system that reads it
+CODEGEN_PROPERTY_TAGS = {
+    'property', 'virtualProperty', 'condition', 'loadCondition', 'customArg', 'customArgs', 'debugOnly',
+    'defaultValue', 'resetValue', 'dontClone', 'dontInitNull', 'dontLoad', 'dontSave', 'dontSaveTags', 'dontScript',
+    'drag', 'editorWidth', 'enumFilter', 'getter', 'setter', 'onChanged', 'group', 'hidden', 'inspector', 'noHeader',
+    'notNull', 'private', 'range', 'readOnly', 'displayName',
+}
+
+DOCUMENTATION_COMMANDS = {
+    'brief', 'details', 'param', 'tparam', 'return', 'returns', 'note', 'warning', 'see', 'sa', 'p', 'todo',
+    'deprecated', 'code', 'endcode',
+}
+
 
 def has_default_constructor(cls):
     """Проверяет, можно ли создать объект без аргументов"""
@@ -134,6 +148,37 @@ def extract_special_tag_comment_data(node, tag):
         return None
 
     return raw_comment[start + 1:end]
+
+
+def extract_runtime_property_tags(node):
+    """ /// @property @replicated @someTag(argument) -> [('replicated', ''), ('someTag', 'argument')] """
+    raw_comment = node.raw_comment
+    if not raw_comment:
+        return []
+
+    tags = []
+    for match in re.finditer(r'(?<![\w@])@([A-Za-z_]\w*)', raw_comment):
+        name = match.group(1)
+        if name in CODEGEN_PROPERTY_TAGS or name in DOCUMENTATION_COMMANDS or any(tag[0] == name for tag in tags):
+            continue
+
+        argument = ''
+        end = match.end()
+        if end < len(raw_comment) and raw_comment[end] == '(':
+            deep = 0
+            for i in range(end, len(raw_comment)):
+                if raw_comment[i] == '(':
+                    deep += 1
+                elif raw_comment[i] == ')':
+                    deep -= 1
+                    if deep == 0:
+                        # an argument continued on the next comment line becomes one line of a C++ string literal
+                        argument = re.sub(r'\s*\n\s*///\s*', ' ', raw_comment[end + 1:i]).strip()
+                        break
+
+        tags.append((name, argument))
+
+    return tags
 
 
 def extract_all_special_tags_comment_data(node, tag):
@@ -468,6 +513,8 @@ def process_property(property_obj: reflection_utils.CPPProperty, clang_child):
     property_obj.dontSave = has_special_tag_comment(clang_child, 'dontSave')
     property_obj.dontClone = has_special_tag_comment(clang_child, 'dontClone')
     property_obj.dontScript = has_special_tag_comment(clang_child, 'dontScript')
+
+    property_obj.tags = extract_runtime_property_tags(clang_child)
 
     if property_obj.dontSave:
         property_obj.dontLoad = True

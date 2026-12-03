@@ -199,6 +199,10 @@ def generate_class_meta_properties(f, class_structures, class_obj, tabs):
         if prop.display_name:
             f.write('\n' + '\t' * (tabs + 4) + f'.SetDisplayName("{prop.display_name}")')
 
+        # the parse cache can hold properties from before tags were added
+        for tag_name, tag_argument in getattr(prop, 'tags', []):
+            f.write('\n' + '\t' * (tabs + 3) + f'.AddTag("{tag_name}", "{escape_cpp_string(tag_argument)}")')
+
         # editor params
 
         if not any((prop.custom_args, prop.no_header, prop.range, prop.enum_filter,

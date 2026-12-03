@@ -82,6 +82,8 @@ class CPPProperty:
         self.dontScript = False
         self.dontInitNull = False
         self.dont_save_tags = []
+        # (name, argument) - Reflection::Property::AddTag, see clang_utils.extract_runtime_property_tags
+        self.tags = []
         self.virtual = False
 
     def __str__(self):
