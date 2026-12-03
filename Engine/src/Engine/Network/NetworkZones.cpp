@@ -26,7 +26,8 @@ namespace SR_CORE_NS {
 
     void NetworkZones::Update(float_t dt, SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, const SR_UTILS_NS::Vector<uint32_t>& players,
         const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t owner)>& changeOwner,
-        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver
+        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver,
+        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onLostReceiver
     ) {
         m_updateTimer -= dt;
         if (m_updateTimer > 0.f) {
@@ -48,7 +49,7 @@ namespace SR_CORE_NS {
         }
 
         /// После владельцев: новый получатель узнает уже нового владельца
-        UpdateReceivers(pScene, settings, players, onNewReceiver);
+        UpdateReceivers(pScene, settings, players, onNewReceiver, onLostReceiver);
     }
 
     bool NetworkZones::TakeOver(SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, NetworkObject* pObject, uint32_t player, double_t time,
@@ -233,7 +234,8 @@ namespace SR_CORE_NS {
     }
 
     void NetworkZones::UpdateReceivers(SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, const SR_UTILS_NS::Vector<uint32_t>& players,
-        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver
+        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver,
+        const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onLostReceiver
     ) {
         if (!pScene) {
             return;
@@ -251,18 +253,26 @@ namespace SR_CORE_NS {
             }
 
             const Cell cell = GetCell(pose, settings);
+            const uint32_t owner = pObject->GetOwner();
+            auto&& previous = pObject->m_interestedPlayers;
 
             m_receivers.clear();
             for (auto&& player : players) {
-                if (IsReceiver(player, cell, settings)) {
+                const bool isReceiving = std::find(previous.begin(), previous.end(), player) != previous.end();
+                if (IsReceiver(player, cell, settings, isReceiving)) {
                     m_receivers.emplace_back(player);
                 }
             }
 
-            auto&& previous = pObject->m_interestedPlayers;
             for (auto&& player : m_receivers) {
-                if (player != pObject->GetOwner() && std::find(previous.begin(), previous.end(), player) == previous.end()) {
+                if (player != owner && std::find(previous.begin(), previous.end(), player) == previous.end()) {
                     onNewReceiver(pObject, player);
+                }
+            }
+
+            for (auto&& player : previous) {
+                if (player != owner && std::find(m_receivers.begin(), m_receivers.end(), player) == m_receivers.end()) {
+                    onLostReceiver(pObject, player);
                 }
             }
 
@@ -270,8 +280,8 @@ namespace SR_CORE_NS {
         }
     }
 
-    bool NetworkZones::IsReceiver(uint32_t player, const Cell& cell, const NetworkZoneSettings& settings) const {
-        const uint32_t radius = SR_MAX(settings.interestRadius, settings.ownershipRadius);
+    bool NetworkZones::IsReceiver(uint32_t player, const Cell& cell, const NetworkZoneSettings& settings, bool isReceiving) const {
+        const uint32_t radius = SR_MAX(settings.interestRadius, settings.ownershipRadius) + (isReceiving ? 1 : 0);
 
         bool hasObserver = false;
         for (auto&& observer : m_observers) {

@@ -34,11 +34,14 @@ namespace SR_CORE_NS {
     public:
         /// Сервер. Владелец объектов сцены в клетке - игрок, наблюдатель которого не дальше ownershipRadius клеток:
         /// прежний владелец остается, пока он рядом (из нескольких - последний получивший объект), без игроков рядом -
-        /// никто. Получатели состояний объекта - игроки, наблюдатель которых не дальше interestRadius клеток, и игроки
-        /// без наблюдателя; onNewReceiver - игрок только что стал получателем
+        /// никто. Получатели объекта - игроки, наблюдатель которых не дальше interestRadius клеток (уже получающий
+        /// перестает им быть на клетку дальше, чтобы объект на границе не появлялся и не пропадал каждое обновление),
+        /// и игроки без наблюдателя. onNewReceiver/onLostReceiver - игрок, кроме владельца, стал или перестал быть
+        /// получателем (в том числе отключился)
         void Update(float_t dt, SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, const SR_UTILS_NS::Vector<uint32_t>& players,
             const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t owner)>& changeOwner,
-            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver);
+            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver,
+            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onLostReceiver);
 
         /// Сервер: объекты сцены в клетке объекта переходят к игроку, который его толкает, - дальше он симулирует их
         /// сам, без задержки на пересылку толчков. Объект, у которого владелец сменился раньше time, не забирается:
@@ -93,8 +96,9 @@ namespace SR_CORE_NS {
         void AssignOwner(SR_UTILS_NS::SizeType begin, SR_UTILS_NS::SizeType end, const NetworkZoneSettings& settings,
             const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t owner)>& changeOwner) const;
         void UpdateReceivers(SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, const SR_UTILS_NS::Vector<uint32_t>& players,
-            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver);
-        SR_NODISCARD bool IsReceiver(uint32_t player, const Cell& cell, const NetworkZoneSettings& settings) const;
+            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onNewReceiver,
+            const SR_HTYPES_NS::Function<void(NetworkObject* pObject, uint32_t player)>& onLostReceiver);
+        SR_NODISCARD bool IsReceiver(uint32_t player, const Cell& cell, const NetworkZoneSettings& settings, bool isReceiving) const;
         void DrawBox(SR_WORLD_NS::Scene* pScene, const NetworkZoneSettings& settings, SR_UTILS_NS::SizeType index, const Cell& cell,
             float_t halfSize, const SR_MATH_NS::FColor& color);
 

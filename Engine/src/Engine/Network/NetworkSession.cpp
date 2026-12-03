@@ -20,7 +20,7 @@
 
 namespace SR_CORE_NS {
     /// Формат сообщений сессии и репликации. Входит в версию рукопожатия вместе с версией игры
-    static constexpr uint32_t SESSION_PROTOCOL_VERSION = 8;
+    static constexpr uint32_t SESSION_PROTOCOL_VERSION = 9;
 
     /// Первый байт сообщения сессии
     enum class SessionMessageType : uint8_t {
@@ -96,7 +96,10 @@ namespace SR_CORE_NS {
                     ChangeOwner(pObject, owner);
                 },
                 [this](NetworkObject* pObject, uint32_t player) {
-                    SendLastState(pObject, player);
+                    AddReceiver(pObject, player);
+                },
+                [this](NetworkObject* pObject, uint32_t player) {
+                    RemoveReceiver(pObject, player);
                 }
             );
             UpdateServerObjects(dt);
@@ -450,7 +453,6 @@ namespace SR_CORE_NS {
                     SendWelcome(event.connection);
                     SendClock(event.connection);
                     SendSceneObjects(event.connection);
-                    SendExistingObjects(event.connection);
                 }
                 break;
             case SR_NETWORK_NS::TransportEventType::Disconnected: {
@@ -595,14 +597,11 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        /// Остальным сервер объявит объект сам, когда он попадет в их зону интереса (NetworkZones)
         if (!NetworkObject::Find(TryGetScene(), networkId)) {
             if (auto&& pObject = SpawnObject(networkId, owner, prefab, pose)) {
                 pObject->SetObserver((flags & SPAWN_FLAG_OBSERVER) != 0);
             }
-        }
-
-        if (m_role == NetworkRole::ListenServer) {
-            SendRaw(SR_NETWORK_NS::INVALID_CONNECTION_ID, event.connection, event.data.data(), event.data.size());
         }
 
         return true;
@@ -771,23 +770,29 @@ namespace SR_CORE_NS {
         SendRaw(connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
     }
 
-    void NetworkSession::SendExistingObjects(SR_NETWORK_NS::ConnectionId connection) {
-        auto&& pScene = TryGetScene();
-        if (!pScene) {
+    void NetworkSession::AddReceiver(NetworkObject* pObject, uint32_t player) {
+        if (!HasPeer(player)) {
             return;
         }
 
-        for (auto&& pComponent : pScene->GetActiveComponents<NetworkObject>()) {
-            auto&& pObject = static_cast<const NetworkObject*>(pComponent);
-            /// Объекты сцены у клиента уже есть, их состояние придет обычной рассылкой
-            if (!pObject->IsNetworked() || pObject->IsSceneObject() || pObject->GetOwner() == connection) {
-                continue;
-            }
-
-            if (WriteSpawn(pObject)) {
-                SendRaw(connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
-            }
+        /// Объекты сцены у клиента уже есть - из файла сцены
+        if (!pObject->IsSceneObject() && WriteSpawn(pObject)) {
+            SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
         }
+
+        SendLastState(pObject, player);
+    }
+
+    void NetworkSession::RemoveReceiver(const NetworkObject* pObject, uint32_t player) {
+        if (pObject->IsSceneObject() || !HasPeer(player)) {
+            return;
+        }
+
+        NetworkMessageWriter writer(m_sendBuffer);
+        writer.WriteUInt8(static_cast<uint8_t>(SessionMessageType::Despawn));
+        writer.WriteUInt64(pObject->GetNetworkId());
+
+        SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
     }
 
     bool NetworkSession::WriteSpawn(const NetworkObject* pObject) {

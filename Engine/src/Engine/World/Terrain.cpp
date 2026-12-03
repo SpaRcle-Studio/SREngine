@@ -296,12 +296,58 @@ namespace SR_CORE_NS {
     }
 
     void Terrain::AddDeformation(const TerrainDeformation& deformation) {
+        /// Правки плотности - в координатах террейна, иначе после сдвига мира они уехали бы вместе с ним
+        TerrainDeformation local = deformation;
+        local.position = ToTerrainSpace(deformation.position);
+        AddLocalDeformation(local);
+    }
+
+    void Terrain::AddLocalDeformation(const TerrainDeformation& deformation) {
         if (deformation.strength <= 0.f) {
             return;
         }
-        /// Правки плотности - в координатах террейна, иначе после сдвига мира они уехали бы вместе с ним
-        auto&& pending = m_pendingDeformations.emplace_back(deformation);
-        pending.position = ToTerrainSpace(deformation.position);
+        m_pendingDeformations.emplace_back(deformation);
+    }
+
+    void Terrain::ClearDeformations() {
+        m_pendingDeformations.clear();
+
+        if (m_editBlocks.empty()) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        SR_MATH_NS::IVector3 minBlock = m_editBlocks.begin()->first;
+        SR_MATH_NS::IVector3 maxBlock = minBlock;
+        for (auto&& [blockCoord, pBlock] : m_editBlocks) {
+            minBlock = SR_MATH_NS::IVector3(std::min(minBlock.x, blockCoord.x), std::min(minBlock.y, blockCoord.y), std::min(minBlock.z, blockCoord.z));
+            maxBlock = SR_MATH_NS::IVector3(std::max(maxBlock.x, blockCoord.x), std::max(maxBlock.y, blockCoord.y), std::max(maxBlock.z, blockCoord.z));
+        }
+
+        m_editBlocks.clear();
+
+        if (!m_chunkGenerator) {
+            return;
+        }
+
+        /// Точки блока - [coord * size, coord * size + size - 1], точка d лежит на (d - 0.5) * voxelSize
+        constexpr int32_t blockSize = SR_TERRAIN_EDIT_BLOCK_SIZE;
+        const SR_MATH_NS::FVector3 voxelSize = m_chunkGenerator->GetVoxelSize();
+        const SR_MATH_NS::AABB region(
+            SR_MATH_NS::FVector3(
+                (static_cast<float_t>(minBlock.x * blockSize) - 0.5f) * voxelSize.x,
+                (static_cast<float_t>(minBlock.y * blockSize) - 0.5f) * voxelSize.y,
+                (static_cast<float_t>(minBlock.z * blockSize) - 0.5f) * voxelSize.z
+            ),
+            SR_MATH_NS::FVector3(
+                (static_cast<float_t>(maxBlock.x * blockSize + blockSize - 1) - 0.5f) * voxelSize.x,
+                (static_cast<float_t>(maxBlock.y * blockSize + blockSize - 1) - 0.5f) * voxelSize.y,
+                (static_cast<float_t>(maxBlock.z * blockSize + blockSize - 1) - 0.5f) * voxelSize.z
+            )
+        );
+
+        m_chunkGenerator->InvalidateRegion(region);
     }
 
     void Terrain::LateUpdate() {
