@@ -294,7 +294,12 @@ namespace SR_SCRIPTING_NS {
         if (definition) {
             SR_UTILS_NS::String declaration;
             deserializer.ReadString(declaration, SR_UTILS_NS::SerializationId::Create("objectType"));
-            auto&& pActual = pExpected->GetModule()->GetTypeInfoByDecl(declaration.c_str());
+            /// Зарегистрированный движком тип (интерфейс) не принадлежит модулю - сохраненный класс искать негде
+            auto&& pModule = pExpected->GetModule();
+            if (!pModule) {
+                return false;
+            }
+            auto&& pActual = pModule->GetTypeInfoByDecl(declaration.c_str());
             if (!pActual || (pActual != pExpected && !pActual->DerivesFrom(pExpected) && !pActual->Implements(pExpected))) {
                 return false;
             }
