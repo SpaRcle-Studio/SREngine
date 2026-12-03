@@ -207,6 +207,8 @@ namespace SR_CORE_NS {
     void NetworkObject::Attach(uint64_t networkId, uint32_t owner) {
         m_networkId = networkId;
         m_owner = owner;
+        m_ownerHoldEnd = 0.0;
+        m_interestedPlayers.clear();
         m_sequence = 0;
         m_isSequenceReset = false;
         m_sendTimer = 0.f;
@@ -376,6 +378,31 @@ namespace SR_CORE_NS {
         return true;
     }
 
+    bool NetworkObject::FrameToScene(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, const SR_MATH_NS::Vector3<double_t>& point,
+        SR_MATH_NS::FVector3& position, SR_MATH_NS::Quaternion& rotation
+    ) {
+        if (!pScene) {
+            return false;
+        }
+
+        if (frame.empty()) {
+            position = SR_UTILS_NS::FloatingOrigin::FindLocal(pScene, point);
+            rotation = SR_MATH_NS::Quaternion::Identity();
+            return true;
+        }
+
+        auto&& pSystem = SR_UTILS_NS::CelestialSystem::Find(pScene);
+        auto&& pBody = pSystem ? pSystem->FindBody(frame) : nullptr;
+        if (!pBody) {
+            return false;
+        }
+
+        position = pSystem->BodyToScene(pBody, point);
+        rotation = pSystem->BodyToSceneRotation(pBody, SR_MATH_NS::Quaternion::Identity());
+
+        return true;
+    }
+
     SR_PTYPES_NS::Rigidbody3D* NetworkObject::GetBody() const {
         if (!IsAttached()) {
             return nullptr;
@@ -406,6 +433,8 @@ namespace SR_CORE_NS {
         if (isFollowing) {
             m_isBodyKinematic = pBody->IsKinematic();
             pBody->SetIsKinematic(true);
+            /// Состояния, полученные до того, как объект стал своим, вернули бы его туда, где он был тогда
+            m_snapshots.clear();
             return;
         }
 

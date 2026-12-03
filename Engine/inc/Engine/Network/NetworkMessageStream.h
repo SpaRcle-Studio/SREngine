@@ -48,6 +48,8 @@ namespace SR_CORE_NS {
 
         /// Все прочитано без ошибок
         SR_NODISCARD bool IsComplete() const noexcept { return !m_isFailed && m_offset == m_size; }
+        /// Сколько байт прочитано
+        SR_NODISCARD SR_UTILS_NS::SizeType GetOffset() const noexcept { return m_offset; }
 
     private:
         bool ReadLittleEndian(uint64_t& value, uint32_t bytes);

@@ -40,7 +40,8 @@ namespace SR_CORE_NS {
     /// - объект сцены (без prefab): есть у всех, кто загрузил файл сцены, и находится по sceneId - постоянному ID,
     ///   который назначается в редакторе. Владельца выбирает сервер по зонам: игрок рядом (isObserver) или никто.
     /// Пока объект не в сети, им управляет этот процесс (IsMine).
-    /// Персонаж, упершийся в чужой объект, не двигает его сам: толчок (Rigidbody::TakeKinematicPush) уходит владельцу
+    /// Персонаж, упершийся в чужой объект, не двигает его сам: толчок (Rigidbody::TakeKinematicPush) уходит серверу.
+    /// Объект сцены сервер отдает толкнувшему вместе с клеткой зоны, иначе толчок пересылается владельцу
     /// @category(Network)
     class NetworkObject : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
@@ -121,6 +122,9 @@ namespace SR_CORE_NS {
         static void ApplyPose(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::Transform* pTransform, const NetworkPose& pose);
         /// Поворот из осей системы отсчета состояния в оси сцены, false - такой системы в сцене нет
         static bool GetFrameRotation(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, SR_MATH_NS::Quaternion& rotation);
+        /// Точка системы отсчета состояния в координатах сцены и поворот осей системы в оси сцены
+        static bool FrameToScene(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, const SR_MATH_NS::Vector3<double_t>& point,
+            SR_MATH_NS::FVector3& position, SR_MATH_NS::Quaternion& rotation);
 
         /// Пора ли владельцу отправлять состояние
         bool UpdateSendTimer(float_t dt);
@@ -151,6 +155,10 @@ namespace SR_CORE_NS {
 
         uint64_t m_networkId = 0;
         uint32_t m_owner = 0;
+        /// Сервер: время сессии, до которого толчок не забирает объект у владельца (NetworkSession::TakeOverZone)
+        double_t m_ownerHoldEnd = 0.0;
+        /// Сервер: игроки, которым пересылаются состояния объекта (NetworkSession::UpdateInterest)
+        SR_UTILS_NS::Vector<uint32_t> m_interestedPlayers;
         /// Свой объект - номер последнего отправленного состояния, чужой - последнего принятого
         uint32_t m_sequence = 0;
         bool m_isSequenceReset = false;

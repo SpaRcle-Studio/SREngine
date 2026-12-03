@@ -18,6 +18,9 @@
     <Project>/Shaders/...
 ```
 
+- Аргументы `+команда параметры` (до следующего `+`/`-`) движок не разбирает, а отдает игре строками
+  (`CLIManager::GetLaunchCommands`, скриптам — `Engine::GetLaunchCommandsCount/GetLaunchCommand`); Voidworks выполняет
+  их как консольные команды в первом кадре (`DevConsole.as`).
 - Запуск: путь к `.srproject` аргументом командной строки (`CLIManager`: аргумент, оканчивающийся на `.srproject`). `Resources` проекта монтируется в VFS поверх ресурсов движка (приоритет 100 против 0, движок — только чтение), поэтому пути ресурсов единые: `Engine/Shaders/...` из движка, `Voidworks/Scenes/...` из проекта. Своё имя-подпапка — чтобы не перекрыть файлы движка.
 - Минимальный `.srproject` — см. `Voidworks/.srproject`. `mainScene` — путь относительно `Resources`. Без C++ скриптов `enableCppScripts: false`.
 
