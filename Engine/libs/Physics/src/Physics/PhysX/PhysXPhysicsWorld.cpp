@@ -3,6 +3,7 @@
 //
 
 #include <Physics/PhysX/PhysXPhysicsWorld.h>
+#include <Physics/PhysX/PhysXCharacterControllerImpl.h>
 #include <Physics/PhysX/PhysXLibraryImpl.h>
 #include <Physics/PhysX/PhysXSimulationCallback.h>
 #include <Physics/PhysX/PhysXRaycast3DImpl.h>
@@ -30,12 +31,20 @@ namespace SR_PHYSICS_NS {
         }
 
         pairFlags =
-                physx::PxPairFlag::eSOLVE_CONTACT
-                | physx::PxPairFlag::eDETECT_DISCRETE_CONTACT
+                physx::PxPairFlag::eDETECT_DISCRETE_CONTACT
                 | physx::PxPairFlag::eNOTIFY_TOUCH_FOUND
                 | physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS
                 | physx::PxPairFlag::eNOTIFY_TOUCH_LOST
                 | physx::PxPairFlag::eNOTIFY_CONTACT_POINTS;
+
+        /// Пары кинематических и статических тел остаются ради уведомлений (kineKineFilteringMode = eKEEP),
+        /// но решать контакт между ними нельзя: PhysX предупреждает об этом каждый шаг
+        const bool isSimulated0 = !physx::PxFilterObjectIsKinematic(attributes0) && physx::PxGetFilterObjectType(attributes0) != physx::PxFilterObjectType::eRIGID_STATIC;
+        const bool isSimulated1 = !physx::PxFilterObjectIsKinematic(attributes1) && physx::PxGetFilterObjectType(attributes1) != physx::PxFilterObjectType::eRIGID_STATIC;
+
+        if (isSimulated0 || isSimulated1) {
+            pairFlags |= physx::PxPairFlag::eSOLVE_CONTACT;
+        }
 
         return physx::PxFilterFlag::eDEFAULT;
     }
@@ -251,6 +260,7 @@ namespace SR_PHYSICS_NS {
         desc.contactOffset = pController->GetConfig().contactOffset;
         desc.invisibleWallHeight = pController->GetConfig().invisibleWallHeight;
         desc.maxJumpHeight = pController->GetConfig().maxJumpHeight;
+        desc.reportCallback = PhysXCharacterControllerImpl::GetHitReport();
 
         auto&& pControllerImpl = m_controllerManager->createController(desc);
         if (!pControllerImpl) {

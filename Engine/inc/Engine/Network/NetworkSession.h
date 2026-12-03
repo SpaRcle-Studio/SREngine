@@ -33,6 +33,8 @@ namespace SR_CORE_NS {
     /// Сессия реплицирует объекты своей сцены (NetworkObject): клиент объявляет свои объекты и отправляет их состояние,
     /// сервер создает у себя и пересылает остальным, новому игроку - все существующие. У хоста сервер и его клиент
     /// в одной сцене: объект, который уже есть в сцене, второй раз не создается.
+    /// Игровое время (GameClock) ведет сервер: клиенты получают его время, скорость и паузу. Изменить их клиент
+    /// может только попросив сервер (сообщением игры)
     /// Подключаются только стороны с одинаковыми версиями движка (формат сессии) и игры (ProjectSettings::networkVersion)
     /// @category(Network)
     class NetworkSession : public SR_UTILS_NS::Component {
@@ -109,6 +111,42 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Ref<SR_UTILS_NS::SceneObject> pSceneObject;
         };
 
+        /// Клетка зоны: система отсчета состояний и номер клетки сетки zoneSize
+        struct ZoneCell {
+            SR_UTILS_NS::StringAtom frame;
+            int64_t x = 0;
+            int64_t y = 0;
+            int64_t z = 0;
+
+            SR_NODISCARD bool operator==(const ZoneCell& other) const noexcept {
+                return frame == other.frame && x == other.x && y == other.y && z == other.z;
+            }
+
+            SR_NODISCARD bool operator<(const ZoneCell& other) const noexcept {
+                if (!(frame == other.frame)) {
+                    return frame < other.frame;
+                }
+                if (x != other.x) {
+                    return x < other.x;
+                }
+                if (y != other.y) {
+                    return y < other.y;
+                }
+                return z < other.z;
+            }
+        };
+
+        struct ZoneObject {
+            ZoneCell cell;
+            NetworkObject* pObject = nullptr;
+        };
+
+        struct ZoneObserver {
+            ZoneCell cell;
+            SR_MATH_NS::Vector3<double_t> position;
+            uint32_t player = 0;
+        };
+
     private:
         bool StartServer(uint16_t port, bool allowRemote);
         /// Забирает транспорт во владение, при ошибке удаляет
@@ -127,6 +165,33 @@ namespace SR_CORE_NS {
         bool HandleSpawn(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader);
         bool HandleDespawn(NetworkMessageReader& reader);
         bool HandleState(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader);
+        /// Игровое время (GameClock) общее: его ведет сервер, клиент подстраивается
+        bool HandleClock(NetworkMessageReader& reader);
+        void UpdateClockSync(float_t dt);
+        /// INVALID_CONNECTION_ID - всем
+        void SendClock(SR_NETWORK_NS::ConnectionId connection);
+
+        /// Объекты сцены (NetworkObject::IsSceneObject) в сети, пока сессия работает; владелец - сервер
+        void AttachSceneObjects();
+        /// Сервер: рассылает состояния своих объектов
+        void UpdateServerObjects(float_t dt);
+        void SendSceneObjects(SR_NETWORK_NS::ConnectionId connection);
+        /// Клиент: расхождение объектов сцены с сервером - только предупреждение. Заодно - текущие владельцы
+        bool HandleSceneObjects(NetworkMessageReader& reader);
+
+        /// Сервер: владелец объектов сцены в клетке - игрок, наблюдатель (NetworkObject::IsObserver) которого не дальше
+        /// zoneRadius клеток; прежний владелец сохраняется, пока он рядом. Без игроков рядом - никто (объекты стоят)
+        void UpdateZones(float_t dt);
+        void AssignZoneOwner(SR_UTILS_NS::SizeType begin, SR_UTILS_NS::SizeType end);
+        SR_NODISCARD bool IsNearCell(const ZoneObserver& observer, const ZoneCell& cell) const;
+        SR_NODISCARD ZoneCell GetZoneCell(const NetworkPose& pose) const;
+        /// Сервер: новый владелец у себя и у всех
+        void ChangeOwner(NetworkObject* pObject, uint32_t owner);
+        bool HandleOwner(NetworkMessageReader& reader);
+
+        /// Толчок чужого объекта: клиент отправляет серверу, сервер применяет у себя или пересылает владельцу
+        void SendPush(const NetworkObject* pObject, const SR_MATH_NS::FVector3& velocity);
+        bool HandlePush(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader);
         /// Испорченное сообщение или нарушение протокола: сервер отключает клиента
         void RejectMessage(SR_NETWORK_NS::ConnectionId connection);
 
@@ -153,6 +218,11 @@ namespace SR_CORE_NS {
         void ReleaseObjects();
 
     private:
+        /// @property @tooltip(Size of a zone cell, meters. Objects of one cell are simulated by one player)
+        float_t m_zoneSize = 32.f;
+        /// @property @tooltip(A player gets zones within this many cells around their characters)
+        uint32_t m_zoneRadius = 1;
+
         NetworkRole m_role = NetworkRole::None;
         SR_NETWORK_NS::ITransport* m_pTransport = nullptr;
 
@@ -171,6 +241,14 @@ namespace SR_CORE_NS {
         /// Младшая часть сетевых ID своих объектов, старшая - номер игрока
         uint32_t m_nextObjectIndex = 0;
         SR_UTILS_NS::Vector<SpawnedObject> m_spawnedObjects;
+
+        float_t m_clockSyncTimer = 0.f;
+        float_t m_sentTimeScale = -1.f;
+        bool m_sentPaused = false;
+
+        float_t m_zoneTimer = 0.f;
+        SR_UTILS_NS::Vector<ZoneObject> m_zoneObjects;
+        SR_UTILS_NS::Vector<ZoneObserver> m_zoneObservers;
 
     };
 }

@@ -78,6 +78,7 @@ namespace SR_PTYPES_NS {
         //}
 
         UpdateLocks();
+        UpdateKinematic();
 
         m_userData.pUserData = (void*)m_rigidbody;
         m_userData.type = RigidActorUserData::Type::Rigidbody;
@@ -191,7 +192,14 @@ namespace SR_PTYPES_NS {
         transform.p = physx::PxVec3(translation.x, translation.y, translation.z);
         transform.q = physx::PxQuat(q.X(), q.Y(), q.Z(), q.W());
 
-        m_rigidActor->setGlobalPose(transform);
+        /// Цель, а не телепорт: за шаг тело проходит путь со скоростью, и динамические тела на пути толкаются
+        auto&& pDynamic = m_rigidActor->is<physx::PxRigidDynamic>();
+        if (pDynamic && m_rigidbody->IsKinematic() && pDynamic->getScene()) {
+            pDynamic->setKinematicTarget(transform);
+        }
+        else {
+            m_rigidActor->setGlobalPose(transform);
+        }
 
         // TODO: воостановить для редактора ClearForces();
 
@@ -236,6 +244,29 @@ namespace SR_PTYPES_NS {
         }
 
         return true;
+    }
+
+    void PhysXRigidbody3DImpl::UpdateKinematic() {
+        if (!m_rigidActor) {
+            return;
+        }
+
+        auto&& pDynamic = m_rigidActor->is<physx::PxRigidDynamic>();
+        if (!pDynamic) {
+            return;
+        }
+
+        const bool isKinematic = m_rigidbody->IsKinematic();
+        pDynamic->setRigidBodyFlag(physx::PxRigidBodyFlag::eKINEMATIC, isKinematic);
+
+        auto&& pScene = pDynamic->getScene();
+        if (!pScene) {
+            return;
+        }
+
+        /// Пары фильтруются при создании: без этого ставшее динамическим тело не решало бы контакты с соседями,
+        /// которые были отфильтрованы как пары двух кинематических тел. Заодно будит актор
+        pScene->resetFiltering(*pDynamic);
     }
 
     void PhysXRigidbody3DImpl::SetLinearLock(const SR_MATH_NS::BVector3& lock) {
@@ -291,6 +322,15 @@ namespace SR_PTYPES_NS {
 
         auto&& pTransform = m_rigidbody->GetTransform();
         if (!pTransform) {
+            return;
+        }
+
+        /// Кинематическое тело ведет трансформ, физика его не двигает: поза только отправляется в физику
+        if (m_rigidbody->IsKinematic()) {
+            m_rigidbody->UpdateMatrix();
+            m_rigidbodyTranslation = m_rigidbody->GetTranslation();
+            m_rigidbodyRotation = m_rigidbody->GetRotation();
+            Super::Synchronize();
             return;
         }
 

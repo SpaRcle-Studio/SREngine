@@ -74,4 +74,5 @@
 - террейн и трава — [.claude/docs/Terrain.md](.claude/docs/Terrain.md);
 - рендер, пайплайн, G-buffer, пост-эффекты — [.claude/docs/Render.md](.claude/docs/Render.md);
 - физика — [.claude/docs/Physics.md](.claude/docs/Physics.md);
-- игровые проекты (`.srproject`, сцены sra, скрипты AngelScript, граница движок/игра) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md).
+- игровые проекты (`.srproject`, сцены sra, скрипты AngelScript, граница движок/игра) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md);
+- ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md).
