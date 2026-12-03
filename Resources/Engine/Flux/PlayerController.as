@@ -47,7 +47,6 @@ class PlayerController : ScriptBehaviour
     void FixedUpdate()
     {
         Input@ input = Input::Instance();
-        MathUtils@ math = MathUtils::Instance();
 
         if (m_animator is null || m_controller is null || (!input.IsPlayMode() && onlyPlayMode))
             return;
@@ -78,9 +77,8 @@ class PlayerController : ScriptBehaviour
             m_bodyYawTarget = angle * (backward ? -1.0f : 1.0f) * (right ? 1.0f : -1.0f);
         }
 
-        const float length = MathUtils::Instance().Length(direction);
-        direction = movementTransform.TransformDirection(direction);
-        direction = math.Normalize(direction);
+        const float length = direction.Length();
+        direction = movementTransform.TransformDirection(direction).Normalized();
         direction.x *= speed * dt;
         direction.z *= speed * dt;
 
@@ -120,7 +118,6 @@ class PlayerController : ScriptBehaviour
     void Update(float dt)
     {
         Input@ input = Input::Instance();
-        MathUtils@ math = MathUtils::Instance();
         if (!input.IsPlayMode() && onlyPlayMode)
             return;
 
@@ -151,8 +148,8 @@ class PlayerController : ScriptBehaviour
 
         Transform@ bodyTransform = bodyObject.GetTransform();
 
-        const float rotationFactor = math.ClampFloat(rotationSpeed * Time::Instance().DeltaTime(), 0.0f, 1.0f);
-        m_bodyYaw = math.LerpAngle(m_bodyYaw, m_bodyYawTarget, rotationFactor);
+        const float rotationFactor = Math::Clamp(rotationSpeed * Time::Instance().DeltaTime(), 0.0f, 1.0f);
+        m_bodyYaw = Math::LerpAngle(m_bodyYaw, m_bodyYawTarget, rotationFactor);
         bodyTransform.SetRotationXYZ(0.0f, m_bodyYaw, 0.0f);
 
         GameObject@ headBoneObject = headBone.get();
@@ -163,13 +160,13 @@ class PlayerController : ScriptBehaviour
             if (cameraTransform is null || headTransform is null)
                 return;
 
-            Quaternion quat = math.InverseQuaternion(math.QuaternionFromEulerAngles(0.f, m_bodyYaw, 0.f));
-            FVector3 dir = headTransform.TransformDirection(math.MakeFVector3(0.13f, -0.21f, 0.f));
-            FVector3 offset = math.MultiplyFVector3Quat(dir, quat);
+            Quaternion quat = Quaternion::FromEulerAngles(FVector3(0.f, m_bodyYaw, 0.f)).Inverse();
+            FVector3 dir = headTransform.TransformDirection(FVector3(0.13f, -0.21f, 0.f));
+            FVector3 offset = quat * dir;
 
-            const float smoothingStep = math.ClampFloat(cameraSmoothing, 0.0f, 1000.0f)
-                * math.ClampFloat(dt, 0.0f, 1.0f);
-            const float followFactor = math.ClampFloat(cameraFollowSpeed, 0.0f, 1.0f)
+            const float smoothingStep = Math::Clamp(cameraSmoothing, 0.0f, 1000.0f)
+                * Math::Clamp(dt, 0.0f, 1.0f);
+            const float followFactor = Math::Clamp(cameraFollowSpeed, 0.0f, 1.0f)
                 * smoothingStep / (1.0f + smoothingStep);
             cameraTransform.Follow(headTransform, offset, followFactor);
         }

@@ -94,11 +94,31 @@ namespace SR_AUDIO_NS {
         return m_rawSound ? m_rawSound->GetSampleRate() : 0;
     }
 
+    double_t Sound::GetDuration() const {
+        return m_rawSound ? m_rawSound->GetDuration() : 0.0;
+    }
+
+    bool Sound::IsStreaming() const {
+        return m_rawSound && m_rawSound->IsStreaming();
+    }
+
+    IWaveDataProvider::Ptr Sound::CreateStream() const {
+        return m_rawSound ? m_rawSound->CreateStream() : nullptr;
+    }
+
     SoundData* Sound::GetData() const {
         return m_data;
     }
 
     bool Sound::IsAllowedToRevive() const {
         return true;
+    }
+
+    bool Sound::CanBeUsed() const {
+        return m_rawSound && m_rawSound->IsDataReady();
+    }
+
+    bool Sound::IsLoadFailed() const {
+        return !m_rawSound || m_rawSound->IsDataFailed();
     }
 }

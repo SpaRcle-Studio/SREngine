@@ -33,8 +33,24 @@ namespace SR_CORE_NS {
     static constexpr uint32_t SR_TERRAIN_GRASS_SEGMENT_TIERS = 3;
     static constexpr uint32_t SR_TERRAIN_GRASS_MAX_SEGMENTS = 7;
     /// Индексы ступени сдвинуты на номер ступени * это значение: по VERTEX_INDEX шейдер узнаёт число сегментов draw call'а.
-    /// Больше числа вершин травинки при SR_TERRAIN_GRASS_MAX_SEGMENTS (3 * 7 + 1)
-    static constexpr uint32_t SR_TERRAIN_GRASS_TIER_VERTEX_BASE = 32;
+    /// Не меньше числа вершин травинки при SR_TERRAIN_GRASS_MAX_SEGMENTS (3 * 7 + 1) и пучка (static_assert ниже)
+    static constexpr uint32_t SR_TERRAIN_GRASS_TIER_VERTEX_BASE = 64;
+
+    /// Пучок травы - пересекающиеся квады: 3 ряда (средний для изгиба по высоте) по 3 вершины.
+    /// Плоский квад использует только крайние столбцы, изогнутый - и средний (дуга поперёк квада).
+    /// Ступени детализации - префиксы одного буфера индексов с разным числом квадов
+    static constexpr uint32_t SR_TERRAIN_GRASS_MAX_CARD_QUADS = 4;
+    static constexpr uint32_t SR_TERRAIN_GRASS_CARD_QUAD_VERTICES = 9;
+    static constexpr uint32_t SR_TERRAIN_GRASS_CARD_QUAD_INDICES = 12;
+    static constexpr uint32_t SR_TERRAIN_GRASS_CURVED_CARD_QUAD_INDICES = 24;
+    static_assert(SR_TERRAIN_GRASS_MAX_CARD_QUADS * SR_TERRAIN_GRASS_CARD_QUAD_VERTICES <= SR_TERRAIN_GRASS_TIER_VERTEX_BASE);
+
+    /// Blades - каждая травинка строится геометрией. Cards - инстанс является пучком из текстурированных квадов:
+    /// при той же густоте поля инстансов и вершин в разы меньше
+    SR_ENUM_NS_CLASS_T(TerrainGrassRenderMode, uint8_t,
+        Blades,
+        Cards
+    )
 
     /// Количество корзин по rank. Позволяет рисовать префикс ячейки, отбрасывая "лишние" травинки вдали.
     static constexpr uint32_t SR_TERRAIN_GRASS_RANK_BUCKETS = 32;
@@ -62,6 +78,10 @@ namespace SR_CORE_NS {
         uint32_t segments = 5;              /// сегментов у ближней травинки (1..7)
         uint32_t lowSegments = 2;           /// сегментов у средней травинки (1..segments)
         uint32_t farSegments = 1;           /// сегментов у дальней травинки (1..lowSegments)
+        uint32_t cardQuads = 3;             /// квадов у ближнего пучка (1..SR_TERRAIN_GRASS_MAX_CARD_QUADS)
+        uint32_t lowCardQuads = 2;          /// квадов у среднего пучка (1..cardQuads)
+        uint32_t farCardQuads = 1;          /// квадов у дальнего пучка (1..lowCardQuads), один квад разворачивается к камере
+        bool curvedCards = false;           /// квады пучка изогнуты дугой и наклонены (вдвое больше треугольников)
         /// Доля рисуемых травинок поверх дистанционного LOD. Только при отрисовке (префикс по rank):
         /// генерация не зависит от неё, поэтому смена не требует перегенерации
         float_t densityScale = 1.f;
@@ -73,6 +93,7 @@ namespace SR_CORE_NS {
         /// Ступень детализации ячейки на дистанции (0 - ближняя)
         SR_NODISCARD uint32_t GetSegmentsTier(float_t distance) const noexcept;
         SR_NODISCARD uint32_t GetTierSegments(uint32_t tier) const noexcept;
+        SR_NODISCARD uint32_t GetTierCardQuads(uint32_t tier) const noexcept;
         SR_NODISCARD bool operator==(const TerrainGrassLodParams& other) const noexcept = default;
     };
 
@@ -157,6 +178,9 @@ namespace SR_CORE_NS {
         void SetUpDirection(const SR_MATH_NS::FVector3& up);
         /// Поток сцены. Не рисоваться, оставаясь готовым: место чанка ещё закрывает заменяемый чанк со своей травой
         void SetSuppressed(bool suppressed);
+        /// Поток сцены. Материал режима выставляет TerrainGrass: шейдеры травинок и пучков строят разную геометрию
+        void SetRenderMode(TerrainGrassRenderMode mode);
+        SR_NODISCARD TerrainGrassRenderMode GetRenderMode() const noexcept { return m_renderMode; }
 
         SR_NODISCARD uint32_t GetInstancesCount() const noexcept { return m_instancesCount; }
         SR_NODISCARD uint32_t GetDrawnInstancesCount() const noexcept { return m_drawnCount; }
@@ -196,6 +220,7 @@ namespace SR_CORE_NS {
         void Calculate();
         /// Индексы ступеней не зависят от настроек и создаются один раз. Только поток рендера.
         bool EnsureIBOs(SR_GRAPH_NS::Pipeline* pPipeline);
+        bool EnsureCardIBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         /// Под m_mutex, во время записи командного буфера текущего кадра.
         void FreeRetiredVBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         /// Под m_mutex.
@@ -220,6 +245,7 @@ namespace SR_CORE_NS {
         std::atomic<uint32_t> m_instancesCount = 0;
         std::atomic<uint32_t> m_drawnCount = 0;
         std::atomic<bool> m_isSuppressed = false;
+        std::atomic<TerrainGrassRenderMode> m_renderMode = TerrainGrassRenderMode::Blades;
 
         uint32_t m_uploadedCount = 0;
 
@@ -233,6 +259,8 @@ namespace SR_CORE_NS {
 
         int32_t m_VBO = SR_ID_INVALID;
         std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_IBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
+        std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_cardIBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
+        std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_curvedCardIBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
         int32_t m_virtualUBO = SR_ID_INVALID;
         int32_t m_virtualDescriptor = SR_ID_INVALID;
 

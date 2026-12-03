@@ -29,6 +29,7 @@ def main(logger: logger_utils.Logger, context: codegen_context.CodegenContext) -
 
     logger.log_info(f'Count of sparcle classes: {len(code_structures.sparcle_classes)}')
     logger.log_info(f'Count of enums: {len(code_structures.enums)}')
+    logger.log_info(f'Count of native functions: {len(code_structures.native_functions)}')
 
     start = perf_counter()
     meta_code_generator.generate_classes_code(logger, context, code_structures.sparcle_classes)
@@ -39,6 +40,8 @@ def main(logger: logger_utils.Logger, context: codegen_context.CodegenContext) -
     meta_code_generator.generate_enums_code(logger, context, code_structures.enums)
     end = perf_counter()
     logger.log_info(f'Enums code generation time: {end - start:.2f} sec')
+
+    meta_code_generator.generate_native_api_code(logger, context, code_structures.native_functions)
 
     if not context.is_script:
         try:

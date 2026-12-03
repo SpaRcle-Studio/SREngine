@@ -11,7 +11,7 @@
 #include <vorbis/vorbisfile.h>
 
 namespace SR_AUDIO_NS {
-    OGGVorbisDataProvider::OGGVorbisDataProvider(const RawSoundDataPtr& pData)
+    OGGVorbisDataProvider::OGGVorbisDataProvider(const RawSoundDataPtr& pData, const bool streaming)
         : Super()
         , m_data(pData)
     {
@@ -51,6 +51,12 @@ namespace SR_AUDIO_NS {
         }
         else {
             SR_ERROR("OGGDataProvider::OGGDataProvider() : failed to get vorbis info!");
+            return;
+        }
+
+        m_duration = std::max(ov_time_total(m_vorbisFile.Get(), -1), 0.0);
+
+        if (streaming) {
             return;
         }
 
@@ -114,6 +120,15 @@ namespace SR_AUDIO_NS {
 
     size_t OGGVorbisDataProvider::GetWaveDataSize() const {
         return m_bufferUsed;
+    }
+
+    IWaveDataProvider::Ptr OGGVorbisDataProvider::CreateStream() const {
+        if (!CanCreateStream()) {
+            return nullptr;
+        }
+
+        auto&& pStream = std::make_shared<OGGVorbisDataProvider>(m_data, true);
+        return pStream->CanCreateStream() ? pStream : nullptr;
     }
 
     void OGGVorbisDataProvider::Seek(const float_t seconds) {

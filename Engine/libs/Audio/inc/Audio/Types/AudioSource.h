@@ -47,6 +47,8 @@ namespace SR_AUDIO_NS
         /// @method @evaluate
         bool IsPaused() const;
         /// @method @evaluate
+        bool IsPending() const;
+        /// @method @evaluate
         bool HasFinished() const;
 
     public:

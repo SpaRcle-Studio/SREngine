@@ -3,6 +3,8 @@
 //
 
 #include <Physics/PhysX/PhysXCharacterControllerImpl.h>
+#include <Physics/PhysX/PhysXUtils.h>
+#include <Physics/Rigidbody.h>
 
 #include <Enum/CharacterControllerCollisionFlags.hpp>
 
@@ -64,10 +66,87 @@ namespace SR_PHYSICS_NS {
         bool hasHit = false;
     };
 
+    class ControllerPushReport final : public physx::PxUserControllerHitReport {
+    public:
+        void onShapeHit(const physx::PxControllerShapeHit& hit) override {
+            auto&& pDynamic = hit.actor ? hit.actor->is<physx::PxRigidDynamic>() : nullptr;
+            if (!pDynamic || !hit.controller) {
+                return;
+            }
+
+            /// Кинематическое тело копит толчок, если его ведущий об этом попросил (Rigidbody::SetCollectKinematicPush)
+            SR_PTYPES_NS::Rigidbody* pKinematicBody = nullptr;
+            if (pDynamic->getRigidBodyFlags() & physx::PxRigidBodyFlag::eKINEMATIC) {
+                auto&& pBodyData = static_cast<RigidActorUserData*>(pDynamic->userData);
+                if (!pBodyData || !pBodyData->pUserData || pBodyData->type != RigidActorUserData::Type::Rigidbody) {
+                    return;
+                }
+
+                pKinematicBody = static_cast<SR_PTYPES_NS::Rigidbody*>(pBodyData->pUserData);
+                if (!pKinematicBody->IsCollectKinematicPush()) {
+                    return;
+                }
+            }
+
+            auto&& pUserData = static_cast<RigidActorUserData*>(hit.controller->getUserData());
+            if (!pUserData || !pUserData->pUserData || pUserData->type != RigidActorUserData::Type::CharacterController) {
+                return;
+            }
+
+            auto&& pController = static_cast<CharacterController*>(pUserData->pUserData);
+            auto&& pImpl = static_cast<PhysXCharacterControllerImpl*>(pController->GetImpl());
+            const float_t strength = pController->GetConfig().pushStrength;
+            const float_t deltaTime = pImpl ? pImpl->GetMoveDeltaTime() : 0.f;
+            if (strength <= 0.f || deltaTime <= 0.f) {
+                return;
+            }
+
+            /// Только вдоль поверхности: стоящий на теле персонаж не вдавливает его вниз
+            const physx::PxVec3 up = hit.controller->getUpDirection();
+            physx::PxVec3 direction = hit.dir - up * hit.dir.dot(up);
+            if (direction.magnitudeSquared() < 1e-6f) {
+                return;
+            }
+            direction.normalize();
+
+            /// Разгон до скорости, а не импульс на каждом касании: иначе толчок зависел бы от числа шагов физики
+            const float_t targetSpeed = hit.length / deltaTime * strength;
+
+            /// Скорость кинематического тела задает не толчок: до нее разгонит тот, кто тело симулирует
+            if (pKinematicBody) {
+                pKinematicBody->AddKinematicPush(SR_PHYSICS_UTILS_NS::PxV3ToFV3(direction * targetSpeed));
+                return;
+            }
+
+            const float_t currentSpeed = pDynamic->getLinearVelocity().dot(direction);
+            if (currentSpeed >= targetSpeed) {
+                return;
+            }
+
+            const physx::PxVec3 impulse = direction * ((targetSpeed - currentSpeed) * pDynamic->getMass());
+
+            const physx::PxVec3 position(static_cast<float_t>(hit.worldPos.x), static_cast<float_t>(hit.worldPos.y), static_cast<float_t>(hit.worldPos.z));
+            physx::PxRigidBodyExt::addForceAtPos(*pDynamic, impulse, position, physx::PxForceMode::eIMPULSE);
+        }
+
+        void onControllerHit(const physx::PxControllersHit& hit) override {
+        }
+
+        void onObstacleHit(const physx::PxControllerObstacleHit& hit) override {
+        }
+    };
+
+    physx::PxUserControllerHitReport* PhysXCharacterControllerImpl::GetHitReport() {
+        static ControllerPushReport report;
+        return &report;
+    }
+
     CharacterControllerCollisionFlags PhysXCharacterControllerImpl::Move(const SR_MATH_NS::FVector3& displacement, float_t skinWidth, float_t deltaTime) {
         if (!m_pxController) {
             return CharacterControllerCollisionFlags::None;
         }
+
+        m_moveDeltaTime = deltaTime;
 
         physx::PxControllerFilters filters = physx::PxControllerFilters();
 

@@ -72,7 +72,9 @@ namespace SR_AUDIO_NS {
         ALuint* alBuffer = reinterpret_cast<ALuint*>(buffer);
 
         SR_AL_CALL(alGenSources, 1, alSource);
-        SR_AL_CALL(alSourcei, *alSource, AL_BUFFER, *alBuffer);
+        if (alBuffer) {
+            SR_AL_CALL(alSourcei, *alSource, AL_BUFFER, *alBuffer);
+        }
 
         return reinterpret_cast<void*>(alSource);
     }
@@ -114,6 +116,18 @@ namespace SR_AUDIO_NS {
 
         SR_AL_CALL(alGenBuffers, 1, alBuffer);
 
+        SoundBuffer buffer = reinterpret_cast<void*>(alBuffer);
+        if (!SetBufferData(buffer, data, dataSize, sampleRate, format)) {
+            FreeBuffer(&buffer);
+            return nullptr;
+        }
+
+        return buffer;
+    }
+
+    bool OpenALSoundContext::SetBufferData(SoundBuffer buffer, const void* pData, uint64_t dataSize, int32_t sampleRate, SoundFormat format) {
+        SR_TRACY_ZONE;
+
         ALenum alFormat;
 
         switch (format) {
@@ -122,13 +136,38 @@ namespace SR_AUDIO_NS {
             case SR_SOUND_FORMAT_STEREO_8: alFormat = AL_FORMAT_STEREO8; break;
             case SR_SOUND_FORMAT_STEREO_16: alFormat = AL_FORMAT_STEREO16; break;
             default:
-                SR_ERROR("OpenALContext::AllocateBuffer() : unsupported audio format!");
-                return nullptr;
+                SR_ERROR("OpenALContext::SetBufferData() : unsupported audio format!");
+                return false;
         }
 
-        SR_AL_CALL(alBufferData, *alBuffer, alFormat, data, dataSize, sampleRate);
+        SR_AL_CALL(alBufferData, *reinterpret_cast<ALuint*>(buffer), alFormat, pData, static_cast<ALsizei>(dataSize), sampleRate);
 
-        return reinterpret_cast<void*>(alBuffer);
+        return true;
+    }
+
+    bool OpenALSoundContext::QueueBuffer(SoundSource pSource, SoundBuffer buffer) {
+        SR_TRACY_ZONE;
+        return SR_AL_CALL(alSourceQueueBuffers, *static_cast<ALuint*>(pSource), 1, reinterpret_cast<ALuint*>(buffer));
+    }
+
+    bool OpenALSoundContext::UnqueueBuffer(SoundSource pSource) {
+        SR_TRACY_ZONE;
+        ALuint alBuffer = 0;
+        return SR_AL_CALL(alSourceUnqueueBuffers, *static_cast<ALuint*>(pSource), 1, &alBuffer);
+    }
+
+    uint32_t OpenALSoundContext::GetProcessedBuffersCount(SoundSource pSource) const {
+        SR_TRACY_ZONE;
+        ALint processed = 0;
+        SR_AL_CALL(alGetSourcei, *static_cast<ALuint*>(pSource), AL_BUFFERS_PROCESSED, &processed);
+        return processed > 0 ? static_cast<uint32_t>(processed) : 0;
+    }
+
+    void OpenALSoundContext::ClearQueue(SoundSource pSource) {
+        SR_TRACY_ZONE;
+        /// после Rewind все буферы считаются проигранными, а AL_BUFFER = 0 допустим только для неиграющего источника
+        SR_AL_CALL(alSourceRewind, *static_cast<ALuint*>(pSource));
+        SR_AL_CALL(alSourcei, *static_cast<ALuint*>(pSource), AL_BUFFER, 0);
     }
 
     bool OpenALSoundContext::FreeBuffer(SoundBuffer* buffer) {

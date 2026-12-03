@@ -83,6 +83,8 @@ namespace SR_PHYSICS_NS {
         float_t groundProbeOffset = 0.f;
         /// @property @tooltip(Плавно двигать объект между шагами физики. Физика шагает с фиксированной частотой и без интерполяции объект двигается ступеньками)
         bool interpolate = true;
+        /// @property @tooltip(Динамические тела на пути разгоняются до скорости персонажа, умноженной на это число. 0 - не толкать)
+        float_t pushStrength = 0.f;
     };
 
     /// @category(Physics)

@@ -15,6 +15,8 @@
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Serialization/Serializable.h>
 #include <Utils/Serialization/JsonSerialization.h>
+#include <Utils/Serialization/BinarySerialization.h>
+#include <Utils/Serialization/SerializedValue.h>
 #include <Utils/TypeTraits/Factory.h>
 #include <Utils/TypeTraits/SRClassMeta.h>
 #include <Utils/Types/Optional.h>
@@ -71,6 +73,113 @@ namespace SR_SCRIPTING_NS {
             SR_UTILS_NS::JsonDeserializer deserializer;
             pCall->SetReturnByte(value && !value.IsConst() && pText && CanSerializeAngelScriptValue(value.GetTypeInfo()) &&
                 deserializer.LoadFromStringView(*pText) && LoadAngelScriptValue(value, deserializer));
+        }
+
+        const auto storedTypeId = SR_UTILS_NS::SerializationId::Create("type");
+        const auto storedPayloadId = SR_UTILS_NS::SerializationId::Create("payload");
+
+        SR_UTILS_NS::SerializedValue* SerializedValueSelf(asIScriptGeneric* pCall, bool isMutable) {
+            auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
+            if (!pObject || !pObject->IsAlive()) {
+                AngelScriptBindingHelpers::Exception("Engine object has been destroyed");
+                return nullptr;
+            }
+
+            if (isMutable && pObject->value.IsConst()) {
+                AngelScriptBindingHelpers::Exception("Cannot modify a const native view");
+                return nullptr;
+            }
+
+            if (&pObject->value.GetTypeInfo() != SR_UTILS_NS::Reflection::TypeOf<SR_UTILS_NS::SerializedValue>()) {
+                AngelScriptBindingHelpers::Exception("SerializedValue: unexpected native storage");
+                return nullptr;
+            }
+
+            return pObject->value.Cast<SR_UTILS_NS::SerializedValue>();
+        }
+
+        SR_UTILS_NS::String ArgumentDeclaration(asIScriptGeneric* pCall) {
+            const auto typeId = pCall->GetArgTypeId(0) & ~asTYPEID_HANDLETOCONST;
+            return SR_UTILS_NS::String(pCall->GetEngine()->GetTypeDeclaration(typeId, true));
+        }
+
+        /// Скриптовый класс восстанавливается и в переменную базового класса, остальные типы - только в такой же
+        bool IsScriptClass(const SR_UTILS_NS::Reflection::TypeInfo& info) {
+            return info.kind == SR_UTILS_NS::Reflection::TypeKind::ScriptObject || info.kind == SR_UTILS_NS::Reflection::TypeKind::ScriptHandle;
+        }
+
+        void StoreSerializedValue(asIScriptGeneric* pCall) {
+            SR_TRACY_ZONE;
+            pCall->SetReturnByte(false);
+
+            auto&& pTarget = SerializedValueSelf(pCall, true);
+            if (!pTarget) {
+                return;
+            }
+
+            void* pScriptObject = nullptr;
+            auto value = Argument(pCall, 0, pScriptObject);
+            if (!value || !CanSerializeAngelScriptValue(value.GetTypeInfo())) {
+                AngelScriptBindingHelpers::Exception("SerializedValue.Store: unsupported value type");
+                return;
+            }
+
+            SR_UTILS_NS::BinarySerializer serializer;
+            serializer.WriteString(ArgumentDeclaration(pCall).ToStringView(), storedTypeId);
+            serializer.BeginObject(storedPayloadId);
+            SaveAngelScriptValue(value, serializer);
+            serializer.EndObject();
+            serializer.ToBytes(pTarget->GetData());
+
+            pCall->SetReturnByte(true);
+        }
+
+        void RestoreSerializedValue(asIScriptGeneric* pCall) {
+            SR_TRACY_ZONE;
+            pCall->SetReturnByte(false);
+
+            auto&& pSource = SerializedValueSelf(pCall, false);
+            if (!pSource || pSource->IsEmpty()) {
+                return;
+            }
+
+            void* pScriptObject = nullptr;
+            auto value = Argument(pCall, 0, pScriptObject);
+            if (!value || value.IsConst() || !CanSerializeAngelScriptValue(value.GetTypeInfo())) {
+                AngelScriptBindingHelpers::Exception("SerializedValue.Restore: unsupported value type");
+                return;
+            }
+
+            /// Сохраненный класс ищется в модуле ожидаемого типа, а у зарегистрированного движком типа модуля нет
+            if (IsScriptClass(value.GetTypeInfo())) {
+                auto&& pExpected = static_cast<asITypeInfo*>(value.GetTypeInfo().vtable.pRuntimeData);
+                if (!pExpected || !pExpected->GetModule()) {
+                    AngelScriptBindingHelpers::Exception("SerializedValue.Restore: expected a script class");
+                    return;
+                }
+            }
+
+            /// Испорченные или чужие данные - обычный отказ, а не исключение: они могут прийти по сети
+            auto&& data = pSource->GetData();
+            SR_UTILS_NS::BinaryDeserializer deserializer;
+            if (!deserializer.LoadFromBytes(data.data(), data.size())) {
+                return;
+            }
+
+            SR_UTILS_NS::String declaration;
+            deserializer.ReadString(declaration, storedTypeId);
+            if (!IsScriptClass(value.GetTypeInfo()) && declaration != ArgumentDeclaration(pCall)) {
+                return;
+            }
+
+            if (!deserializer.BeginObject(storedPayloadId)) {
+                return;
+            }
+
+            const bool success = LoadAngelScriptValue(value, deserializer);
+            deserializer.EndObject();
+
+            pCall->SetReturnByte(success);
         }
 
         const auto valueId = SR_UTILS_NS::SerializationId::Create("value");
@@ -491,10 +600,24 @@ namespace SR_SCRIPTING_NS {
     }
 
     bool RegisterAngelScriptValueSerialization(AngelScriptBindings* pBindings, asIScriptEngine* pEngine) {
-        return pEngine->RegisterGlobalFunction("String SerializeScriptValue(const ?&in)",
-                asFUNCTION(AngelScriptSerializationHelpers::Serialize), asCALL_GENERIC, pBindings) >= 0 &&
+        if (pEngine->RegisterGlobalFunction("String SerializeScriptValue(const ?&in)",
+                asFUNCTION(AngelScriptSerializationHelpers::Serialize), asCALL_GENERIC, pBindings) < 0 ||
             pEngine->RegisterGlobalFunction("bool DeserializeScriptValue(const String&in, ?&inout)",
-                asFUNCTION(AngelScriptSerializationHelpers::Deserialize), asCALL_GENERIC, pBindings) >= 0;
+                asFUNCTION(AngelScriptSerializationHelpers::Deserialize), asCALL_GENERIC, pBindings) < 0) {
+            return false;
+        }
+
+        auto&& pSerializedValue = pBindings->FindType(*SR_UTILS_NS::Reflection::TypeOf<SR_UTILS_NS::SerializedValue>());
+        if (!pSerializedValue) {
+            SR_ERROR("RegisterAngelScriptValueSerialization() : SerializedValue is not registered in scripts!");
+            return false;
+        }
+
+        /// Методы с "?" нельзя описать через @method, поэтому их добавляет скриптовая система
+        return pEngine->RegisterObjectMethod(pSerializedValue->name.c_str(), "bool Store(const ?&in value)",
+                asFUNCTION(AngelScriptSerializationHelpers::StoreSerializedValue), asCALL_GENERIC, pBindings) >= 0 &&
+            pEngine->RegisterObjectMethod(pSerializedValue->name.c_str(), "bool Restore(?&out value) const",
+                asFUNCTION(AngelScriptSerializationHelpers::RestoreSerializedValue), asCALL_GENERIC, pBindings) >= 0;
     }
 }
 

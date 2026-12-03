@@ -131,13 +131,17 @@ namespace SR_CORE_NS {
         params.segments = std::clamp<uint32_t>(m_segments, 1, SR_TERRAIN_GRASS_MAX_SEGMENTS);
         params.lowSegments = std::clamp<uint32_t>(m_lowSegments, 1, params.segments);
         params.farSegments = std::clamp<uint32_t>(m_farSegments, 1, params.lowSegments);
+        params.cardQuads = std::clamp<uint32_t>(m_cardQuads, 1, SR_TERRAIN_GRASS_MAX_CARD_QUADS);
+        params.lowCardQuads = std::clamp<uint32_t>(m_lowCardQuads, 1, params.cardQuads);
+        params.farCardQuads = std::clamp<uint32_t>(m_farCardQuads, 1, params.lowCardQuads);
+        params.curvedCards = m_curvedCards;
         params.densityScale = std::clamp(m_densityScale, 0.f, 1.f);
         return params;
     }
 
     TerrainGrass::Settings TerrainGrass::MakeSettings() const {
         Settings settings;
-        settings.density = std::max(0.f, m_density);
+        settings.density = std::max(0.f, m_renderMode == TerrainGrassRenderMode::Cards ? m_cardsDensity : m_density);
         settings.cellSize = std::max(1.f, m_cellSize);
         settings.slopeMin = m_slopeMin;
         settings.slopeMax = m_slopeMax;
@@ -309,11 +313,51 @@ namespace SR_CORE_NS {
             return nullptr;
         }
 
-        if (!m_material.empty()) {
-            pRenderer->SetMaterial(m_material);
-        }
+        ApplyRenderMode(*pRenderer, true);
 
         return pRenderer;
+    }
+
+    void TerrainGrass::ApplyRenderMode(TerrainGrassRenderer& renderer, bool force) const {
+        if (!force && renderer.GetRenderMode() == m_renderMode) {
+            return;
+        }
+
+        renderer.SetRenderMode(m_renderMode);
+
+        const SR_UTILS_NS::Path& material = m_renderMode == TerrainGrassRenderMode::Cards ? m_cardsMaterial : m_material;
+        if (!material.empty()) {
+            renderer.SetMaterial(material);
+        }
+    }
+
+    void TerrainGrass::UpdateRenderMode() {
+        if (m_appliedRenderMode == m_renderMode) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        m_appliedRenderMode = m_renderMode;
+
+        for (auto&& pRenderer : m_renderers) {
+            if (pRenderer->GetRenderMode() == m_renderMode) {
+                continue;
+            }
+
+            ApplyRenderMode(*pRenderer, false);
+
+            auto&& pIt = m_sources.find(pRenderer.Get());
+            if (pIt == m_sources.end()) {
+                continue;
+            }
+
+            /// Плотность режимов различается на порядок: старые инстансы новым материалом не рисуем
+            pRenderer->ClearInstances();
+            QueueGeneration(pRenderer, pIt->second, pIt->second.observer);
+        }
+
+        m_forceLodUpdate = true;
     }
 
     void TerrainGrass::OnChunkGenerated(Terrain& terrain, ITerrainChunk& chunk, const SourceMeshPtr& pMesh) {
@@ -335,6 +379,8 @@ namespace SR_CORE_NS {
         if (!pRenderer) {
             return;
         }
+
+        ApplyRenderMode(*pRenderer, false);
 
         if (m_renderers.find(pRenderer) == m_renderers.end()) {
             m_renderers.emplace_back(pRenderer);
@@ -550,6 +596,9 @@ namespace SR_CORE_NS {
             }
             return;
         }
+
+        /// До применения результатов: перегенерация сменит поколение, и результаты со старой плотностью отбросятся
+        UpdateRenderMode();
 
         /// ---- применяем готовые результаты генерации
         {
