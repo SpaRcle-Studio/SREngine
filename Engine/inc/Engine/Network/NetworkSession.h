@@ -5,10 +5,9 @@
 #ifndef SR_ENGINE_CORE_NETWORK_SESSION_H
 #define SR_ENGINE_CORE_NETWORK_SESSION_H
 
-#include <Engine/stdInclude.h>
+#include <Engine/Network/NetworkZones.h>
 
 #include <Utils/ECS/Component.h>
-#include <Utils/Math/Vector4.h>
 #include <Utils/Network/SimulatedTransport.h>
 #include <Utils/Serialization/SerializedValue.h>
 
@@ -151,42 +150,6 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Ref<SR_UTILS_NS::SceneObject> pSceneObject;
         };
 
-        /// Клетка зоны: система отсчета состояний и номер клетки сетки zoneSize
-        struct ZoneCell {
-            SR_UTILS_NS::StringAtom frame;
-            int64_t x = 0;
-            int64_t y = 0;
-            int64_t z = 0;
-
-            SR_NODISCARD bool operator==(const ZoneCell& other) const noexcept {
-                return frame == other.frame && x == other.x && y == other.y && z == other.z;
-            }
-
-            SR_NODISCARD bool operator<(const ZoneCell& other) const noexcept {
-                if (!(frame == other.frame)) {
-                    return frame < other.frame;
-                }
-                if (x != other.x) {
-                    return x < other.x;
-                }
-                if (y != other.y) {
-                    return y < other.y;
-                }
-                return z < other.z;
-            }
-        };
-
-        struct ZoneObject {
-            ZoneCell cell;
-            NetworkObject* pObject = nullptr;
-        };
-
-        struct ZoneObserver {
-            ZoneCell cell;
-            SR_MATH_NS::Vector3<double_t> position;
-            uint32_t player = 0;
-        };
-
         /// Сообщение State с записями для одного соединения
         struct StateBatch {
             SR_NETWORK_NS::ConnectionId connection = SR_NETWORK_NS::INVALID_CONNECTION_ID;
@@ -196,6 +159,13 @@ namespace SR_CORE_NS {
         struct TrafficCounter {
             uint32_t bytes = 0;
             uint32_t messages = 0;
+
+            SR_NODISCARD TrafficCounter PerSecond(float_t seconds) const noexcept {
+                TrafficCounter result;
+                result.bytes = static_cast<uint32_t>(static_cast<float_t>(bytes) / seconds);
+                result.messages = static_cast<uint32_t>(static_cast<float_t>(messages) / seconds);
+                return result;
+            }
         };
 
     private:
@@ -205,10 +175,7 @@ namespace SR_CORE_NS {
         /// Транспорт сессии - всегда обертка, которая умеет изображать плохую сеть
         SR_NETWORK_NS::SimulatedTransport* WrapTransport(SR_NETWORK_NS::ITransport* pTransport) const;
         void UpdateTraffic(float_t dt);
-        void DrawZones(float_t dt);
-        /// center - в системе отсчета frame (NetworkPose), index - номер фигуры, чтобы обновлять ее, а не плодить новые
-        void DrawZoneBox(SR_UTILS_NS::SizeType index, SR_UTILS_NS::StringAtom frame, const SR_MATH_NS::Vector3<double_t>& center,
-            float_t halfSize, const SR_MATH_NS::FColor& color);
+        SR_NODISCARD NetworkZoneSettings GetZoneSettings() const;
         SR_NODISCARD static SR_NETWORK_NS::SocketTransportSettings GetSocketSettings();
         SR_NODISCARD static uint32_t GetGameNetworkVersion();
         SR_NODISCARD static SR_NETWORK_NS::LoopbackNetwork& GetLocalNetwork();
@@ -237,30 +204,14 @@ namespace SR_CORE_NS {
         /// Клиент: расхождение объектов сцены с сервером - только предупреждение. Заодно - текущие владельцы
         bool HandleSceneObjects(NetworkMessageReader& reader);
 
-        /// Сервер: владелец объектов сцены в клетке - игрок, наблюдатель (NetworkObject::IsObserver) которого не дальше
-        /// zoneRadius клеток; прежний владелец сохраняется, пока он рядом (из нескольких - последний получивший объект).
-        /// Без игроков рядом - никто (объекты стоят)
-        void UpdateZones(float_t dt);
-        void AssignZoneOwner(SR_UTILS_NS::SizeType begin, SR_UTILS_NS::SizeType end);
-        SR_NODISCARD static bool IsNearCell(const ZoneObserver& observer, const ZoneCell& cell, uint32_t cellsRadius);
-        /// Сервер: кому пересылать состояния каждого объекта. Тому, кто только что стал получателем, - сразу
-        /// последнее состояние: объект без владельца стоит, и новых состояний не будет
-        void UpdateInterest();
-        /// Игрок без персонажа получает состояния всех объектов
-        SR_NODISCARD bool IsInterested(uint32_t player, const ZoneCell& cell) const;
-        SR_NODISCARD ZoneCell GetZoneCell(const NetworkPose& pose) const;
         /// Сервер: новый владелец у себя и у всех
         void ChangeOwner(NetworkObject* pObject, uint32_t owner);
         bool HandleOwner(NetworkMessageReader& reader);
 
-        /// Толчок чужого объекта: клиент отправляет серверу, сервер отдает клетку толкнувшему (TakeOverZone),
+        /// Толчок чужого объекта: клиент отправляет серверу, сервер отдает клетку толкнувшему (NetworkZones::TakeOver),
         /// а если нельзя - применяет у себя или пересылает владельцу
         void SendPush(const NetworkObject* pObject, const SR_MATH_NS::FVector3& velocity);
         bool HandlePush(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader);
-        /// Сервер: объекты сцены в клетке объекта переходят к игроку, который его толкает, - дальше он симулирует их
-        /// сам, без задержки на пересылку толчков. Недавно переданный объект не забирается: два игрока, толкающие
-        /// одно и то же, не перебрасывают владение каждый толчок. false - владелец не сменился
-        bool TakeOverZone(NetworkObject* pObject, uint32_t player);
         /// Испорченное сообщение или нарушение протокола: сервер отключает клиента
         void RejectMessage(SR_NETWORK_NS::ConnectionId connection);
 
@@ -279,14 +230,20 @@ namespace SR_CORE_NS {
         bool WriteSpawn(const NetworkObject* pObject);
         /// Свой объект: новое состояние серверу (клиент) или получателям объекта (сервер)
         void SendState(NetworkObject* pObject);
-        /// Сервер: текущее состояние своей копии объекта одному игроку
+        /// Сервер, новому получателю объекта: текущее состояние и все реплицируемые свойства своей копии объекта.
+        /// Объект без владельца стоит, и новых состояний от него не будет
         void SendLastState(NetworkObject* pObject, uint32_t player);
-        /// Запись сообщения State в m_stateEntry
+        /// Реплицируемые свойства объекта: свой объект - изменившиеся серверу (клиент) или получателям объекта (сервер);
+        /// isFull - все, одному player
+        void SendProperties(NetworkObject* pObject, bool isFull, SR_NETWORK_NS::ConnectionId player);
+        bool HandleProperties(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader);
+        /// Сервер: надежно получателям объекта (NetworkObject::m_interestedPlayers), кроме except
+        void SendToInterested(const NetworkObject* pObject, const uint8_t* pData, SR_UTILS_NS::SizeType size, SR_NETWORK_NS::ConnectionId except);
         void WriteStateEntry(const NetworkObject* pObject, const NetworkPose& pose, uint32_t sequence);
         /// Сервер: запись State получателям объекта (NetworkObject::m_interestedPlayers), кроме except
         void ForwardState(const NetworkObject* pObject, const uint8_t* pEntry, SR_UTILS_NS::SizeType size, SR_NETWORK_NS::ConnectionId except);
-        /// Записи State одному соединению копятся до конца кадра (FlushStates) и уходят одним сообщением,
-        /// которое помещается в датаграмму
+        /// Записи State одному соединению копятся до конца кадра (FlushStates) и уходят сообщениями, которые
+        /// помещаются в датаграмму транспорта
         void QueueState(SR_NETWORK_NS::ConnectionId connection, const uint8_t* pEntry, SR_UTILS_NS::SizeType size);
         void FlushStates();
         /// Сервер: объекты ушедшего игрока удаляются у всех
@@ -333,10 +290,7 @@ namespace SR_CORE_NS {
         /// Секунды с начала сессии, реальное время
         double_t m_sessionTime = 0.0;
 
-        float_t m_zoneTimer = 0.f;
-        SR_UTILS_NS::Vector<ZoneObject> m_zoneObjects;
-        SR_UTILS_NS::Vector<ZoneObserver> m_zoneObservers;
-        SR_UTILS_NS::Vector<uint32_t> m_interestedPlayers;
+        NetworkZones m_zones;
 
         SR_UTILS_NS::Vector<StateBatch> m_stateBatches;
         SR_UTILS_NS::Vector<uint8_t> m_stateEntry;
@@ -348,8 +302,6 @@ namespace SR_CORE_NS {
         float_t m_trafficTimer = 0.f;
 
         bool m_isDrawZones = false;
-        float_t m_drawZonesTimer = 0.f;
-        SR_UTILS_NS::Vector<uint64_t> m_zoneDebugIds;
 
     };
 }

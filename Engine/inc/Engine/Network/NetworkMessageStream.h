@@ -22,6 +22,7 @@ namespace SR_CORE_NS {
         void WriteDouble(double_t value);
         /// Длиннее uint16 обрезается
         void WriteString(SR_UTILS_NS::StringView value);
+        void WriteBytes(const uint8_t* pData, uint32_t size);
 
     private:
         void WriteLittleEndian(uint64_t value, uint32_t bytes);
@@ -45,8 +46,8 @@ namespace SR_CORE_NS {
         bool ReadDouble(double_t& value);
         /// Строка указывает в данные сообщения
         bool ReadString(SR_UTILS_NS::StringView& value);
+        bool ReadBytes(const uint8_t*& pData, uint32_t& size);
 
-        /// Все прочитано без ошибок
         SR_NODISCARD bool IsComplete() const noexcept { return !m_isFailed && m_offset == m_size; }
         /// Сколько байт прочитано
         SR_NODISCARD SR_UTILS_NS::SizeType GetOffset() const noexcept { return m_offset; }

@@ -21,6 +21,7 @@
 #include <Utils/FileSystem/VFS.h>
 #include <Utils/Common/StringAtomLiterals.h>
 #include <Utils/Memory/MemoryLiterals.h>
+#include <Utils/Reflection/PropertyTags.h>
 
 #include <scriptbuilder.h>
 
@@ -352,6 +353,69 @@ namespace SR_SCRIPTING_NS {
         m_contextPool.emplace_back(pContext);
     }
 
+    const SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::PropertyTag>* AngelScriptRuntime::GetFieldTags(SR_UTILS_NS::StringAtom type, uint32_t field) const {
+        auto&& pIt = m_fieldTags.find(type);
+        if (pIt == m_fieldTags.end() || field >= pIt->second.fields.size()) {
+            return nullptr;
+        }
+
+        auto&& tags = pIt->second.fields[field];
+        return tags.empty() ? nullptr : &tags;
+    }
+
+    void AngelScriptRuntime::CollectFieldTags(CScriptBuilder& builder, asIScriptModule* pModule, SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, TypeFieldTags>& fieldTags) const {
+        SR_TRACY_ZONE;
+
+        for (uint32_t i = 0; i < pModule->GetObjectTypeCount(); ++i) {
+            auto&& pType = pModule->GetObjectTypeByIndex(i);
+            const SR_UTILS_NS::StringAtom typeName = AngelScriptSourceHelpers::FullName(pType);
+
+            TypeFieldTags typeTags;
+            bool hasTags = false;
+
+            for (uint32_t field = 0; field < pType->GetPropertyCount(); ++field) {
+                auto&& tags = typeTags.fields.emplace_back();
+
+                for (auto&& metadata : builder.GetMetadataForTypeProperty(pType->GetTypeId(), static_cast<int32_t>(field))) {
+                    if (!SR_UTILS_NS::Reflection::PropertyTags::Parse(SR_UTILS_NS::StringView(metadata.data(), metadata.size()), tags)) {
+                        SR_WARN("AngelScriptRuntime::CollectFieldTags() : {}::{} has invalid metadata \"{}\"",
+                            typeName, pType->GetPropertyDeclaration(field), metadata.c_str());
+                    }
+                }
+
+                if (tags.empty()) {
+                    continue;
+                }
+
+                const char* pName = nullptr;
+                int32_t typeId = 0;
+                bool isPrivate = false;
+                bool isProtected = false;
+                pType->GetProperty(field, &pName, &typeId, &isPrivate, &isProtected);
+
+                for (auto&& tag : tags) {
+                    if (!SR_UTILS_NS::Reflection::PropertyTags::IsRegistered(tag.name)) {
+                        SR_WARN("AngelScriptRuntime::CollectFieldTags() : unknown tag [{}] on {}::{}", tag.name, typeName, pName);
+                    }
+                }
+
+                /// Теги получают только поля, которые видны как свойства поведения (AngelScriptBehaviourInstance::RefreshProperties)
+                if (isPrivate || isProtected || (typeId & asTYPEID_SCRIPTOBJECT) != 0) {
+                    SR_WARN("AngelScriptRuntime::CollectFieldTags() : tags of {}::{} are ignored: only public fields of non-script types have them",
+                        typeName, pName);
+                    tags.clear();
+                    continue;
+                }
+
+                hasTags = true;
+            }
+
+            if (hasTags) {
+                fieldTags.insert(SR_UTILS_NS::StringAtom(typeName), std::move(typeTags));
+            }
+        }
+    }
+
     asIScriptObject* AngelScriptRuntime::CreateObject(asIScriptModule* pModule, SR_UTILS_NS::StringAtom name) {
         auto&& pType = pModule->GetTypeInfoByDecl(name.c_str());
         if (!pType) {
@@ -495,6 +559,10 @@ namespace SR_SCRIPTING_NS {
             names.emplace_back(name);
         }
 
+        /// Метаданные есть только у сборщика, а он живет до конца сборки
+        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, TypeFieldTags> fieldTags;
+        CollectFieldTags(builder, pCandidate, fieldTags);
+
         auto&& pContext = m_pEngine->RequestContext();
         if (!pContext) {
             return fail();
@@ -538,6 +606,8 @@ namespace SR_SCRIPTING_NS {
         m_pModule = pCandidate;
         m_behaviourNames = std::move(names);
         m_namesDirty = false;
+        /// До SetInstance: свойства поведений получают теги полей нового модуля
+        m_fieldTags = std::move(fieldTags);
 
         {
             AngelScriptObjectGraph reloadGraph;

@@ -41,15 +41,21 @@ namespace SR_CORE_NS {
     ///   который назначается в редакторе. Владельца выбирает сервер по зонам: игрок рядом (isObserver) или никто.
     /// Пока объект не в сети, им управляет этот процесс (IsMine).
     /// Персонаж, упершийся в чужой объект, не двигает его сам: толчок (Rigidbody::TakeKinematicPush) уходит серверу.
-    /// Объект сцены сервер отдает толкнувшему вместе с клеткой зоны, иначе толчок пересылается владельцу
+    /// Объект сцены сервер отдает толкнувшему вместе с клеткой зоны, иначе толчок пересылается владельцу.
+    /// Свойства компонентов объекта с тегом replicated (в C++ - "@replicated", у полей скриптов - "[replicated]")
+    /// владелец отправляет при изменении, остальные получают их значения
     /// @category(Network)
     class NetworkObject : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
         SR_CLASS()
         friend class NetworkSession;
+        friend class NetworkZones;
     public:
         /// Объект никто не симулирует: у всех он стоит на месте (в зоне нет игроков)
         static constexpr uint32_t NO_OWNER = UINT32_MAX;
+
+        /// Тег свойства, значение которого уходит по сети
+        SR_NODISCARD static const SR_UTILS_NS::StringAtom& GetReplicatedTag();
 
     public:
         void OnEnable() override;
@@ -69,6 +75,9 @@ namespace SR_CORE_NS {
         /// Игрок-владелец (NetworkSession::GetLocalPlayer у его клиента), 0 - сервер или не в сети, NO_OWNER - никто
         /// @method @evaluate
         SR_NODISCARD uint32_t GetOwner() const noexcept { return m_owner; }
+        /// false - объект никто не симулирует (NO_OWNER)
+        /// @method @evaluate
+        SR_NODISCARD bool HasOwner() const noexcept { return m_owner != NO_OWNER; }
         /// @method @evaluate
         SR_NODISCARD bool IsSceneObject() const noexcept { return m_sceneId != 0 && m_prefab.empty(); }
         /// @method @evaluate
@@ -89,6 +98,12 @@ namespace SR_CORE_NS {
         struct Snapshot {
             double_t time = 0.0;
             NetworkPose pose;
+        };
+
+        /// Значение реплицируемого свойства в байтах: свой объект - последнее отправленное, чужой - последнее примененное
+        struct ReplicatedValue {
+            uint32_t id = 0;
+            SR_UTILS_NS::Vector<uint8_t> data;
         };
 
     private:
@@ -133,6 +148,19 @@ namespace SR_CORE_NS {
         void AddSnapshot(uint32_t sequence, const NetworkPose& pose);
         void UpdateInterpolation(float_t dt);
 
+        /// Записи "ID свойства, байты значения" реплицируемых свойств в сообщение Properties: все или только изменившиеся
+        /// с прошлой записи без isFull. Полный набор (новому получателю) отправленными не считается: остальные
+        /// получат изменение обычной записью. Возвращает число записей
+        uint32_t WriteProperties(NetworkMessageWriter& writer, bool isFull);
+        /// Записи до конца сообщения, false - испорченные данные. Незнакомое или не прочитавшееся значение пропускается
+        bool ReadProperties(NetworkMessageReader& reader);
+        /// callback(свойство, объект свойств, ID). ID одинаков у всех участников: хеш класса свойств (у скрипта - его
+        /// класс), номера среди компонентов того же класса и имени свойства
+        void ForEachReplicatedProperty(const SR_HTYPES_NS::Function<void(const SR_UTILS_NS::Reflection::Property&, SR_UTILS_NS::SRClass*, uint32_t)>& callback) const;
+        ReplicatedValue& GetReplicatedValue(uint32_t id);
+        static void SerializeProperty(const SR_UTILS_NS::Reflection::Value& value, SR_UTILS_NS::Vector<uint8_t>& bytes);
+        static bool DeserializeProperty(SR_UTILS_NS::Reflection::Value& value, const uint8_t* pData, uint32_t size);
+
         SR_NODISCARD SR_PTYPES_NS::Rigidbody3D* GetBody() const;
         /// Чужой объект - тело кинематическое, свой - как было; ставший своим продолжает движение с последней скоростью
         void UpdateBody();
@@ -155,9 +183,9 @@ namespace SR_CORE_NS {
 
         uint64_t m_networkId = 0;
         uint32_t m_owner = 0;
-        /// Сервер: время сессии, до которого толчок не забирает объект у владельца (NetworkSession::TakeOverZone)
+        /// Сервер: время сессии, до которого толчок не забирает объект у владельца (NetworkZones::TakeOver)
         double_t m_ownerHoldEnd = 0.0;
-        /// Сервер: игроки, которым пересылаются состояния объекта (NetworkSession::UpdateInterest)
+        /// Сервер: игроки, которым пересылаются состояния объекта (NetworkZones::Update)
         SR_UTILS_NS::Vector<uint32_t> m_interestedPlayers;
         /// Свой объект - номер последнего отправленного состояния, чужой - последнего принятого
         uint32_t m_sequence = 0;
@@ -169,6 +197,9 @@ namespace SR_CORE_NS {
 
         double_t m_time = 0.0;
         SR_UTILS_NS::Vector<Snapshot> m_snapshots;
+
+        SR_UTILS_NS::Vector<ReplicatedValue> m_replicatedValues;
+        SR_UTILS_NS::Vector<uint8_t> m_propertyBytes;
 
         /// Тело сделано кинематическим, потому что объект чужой; m_isBodyKinematic - каким оно было до этого
         bool m_isBodyFollowing = false;

@@ -9,10 +9,14 @@
 
 #include <Physics/3D/Rigidbody3D.h>
 
+#include <Utils/Common/Hashes.h>
 #include <Utils/Common/Numeric.h>
 #include <Utils/Common/StoreUtils.h>
 #include <Utils/ECS/GameObject.h>
 #include <Utils/ECS/Transform.h>
+#include <Utils/Reflection/PropertyTags.h>
+#include <Utils/Reflection/TypeInfoSerialization.h>
+#include <Utils/Serialization/BinarySerialization.h>
 #include <Utils/World/CelestialSystem.h>
 #include <Utils/World/FloatingOrigin.h>
 #include <Utils/World/Scene.h>
@@ -26,6 +30,14 @@ namespace SR_CORE_NS {
 
     /// Старший бит sceneId: ID созданных в игре объектов (номер игрока << 32 | счетчик) с ним не совпадают
     static constexpr uint64_t SCENE_ID_FLAG = 1ull << 63;
+
+    /// До сборки скриптов: их метаданные проверяются по зарегистрированным тегам
+    SR_MAYBE_UNUSED static const bool IS_REPLICATED_TAG_REGISTERED = SR_UTILS_NS::Reflection::PropertyTags::Register(NetworkObject::GetReplicatedTag());
+
+    const SR_UTILS_NS::StringAtom& NetworkObject::GetReplicatedTag() {
+        static const SR_UTILS_NS::StringAtom tag = "replicated";
+        return tag;
+    }
 
     void NetworkObject::OnEnable() {
         auto&& pScene = TryGetScene();
@@ -209,6 +221,7 @@ namespace SR_CORE_NS {
         m_owner = owner;
         m_ownerHoldEnd = 0.0;
         m_interestedPlayers.clear();
+        m_replicatedValues.clear();
         m_sequence = 0;
         m_isSequenceReset = false;
         m_sendTimer = 0.f;
@@ -401,6 +414,161 @@ namespace SR_CORE_NS {
         rotation = pSystem->BodyToSceneRotation(pBody, SR_MATH_NS::Quaternion::Identity());
 
         return true;
+    }
+
+    uint32_t NetworkObject::WriteProperties(NetworkMessageWriter& writer, bool isFull) {
+        uint32_t count = 0;
+
+        ForEachReplicatedProperty([this, &writer, isFull, &count](const SR_UTILS_NS::Reflection::Property& property, SR_UTILS_NS::SRClass* pOwner, uint32_t id) {
+            const SR_UTILS_NS::Reflection::Value value = property.Get(pOwner);
+            if (!value) {
+                return;
+            }
+
+            SerializeProperty(value, m_propertyBytes);
+
+            if (!isFull) {
+                auto&& stored = GetReplicatedValue(id);
+                if (stored.data == m_propertyBytes) {
+                    return;
+                }
+
+                stored.data = m_propertyBytes;
+            }
+
+            writer.WriteUInt32(id);
+            writer.WriteBytes(m_propertyBytes.data(), static_cast<uint32_t>(m_propertyBytes.size()));
+            ++count;
+        });
+
+        return count;
+    }
+
+    bool NetworkObject::ReadProperties(NetworkMessageReader& reader) {
+        while (!reader.IsComplete()) {
+            uint32_t id = 0;
+            const uint8_t* pData = nullptr;
+            uint32_t size = 0;
+
+            if (!reader.ReadUInt32(id) || !reader.ReadBytes(pData, size)) {
+                return false;
+            }
+
+            bool isApplied = false;
+
+            ForEachReplicatedProperty([pData, size, id, &isApplied](const SR_UTILS_NS::Reflection::Property& property, SR_UTILS_NS::SRClass* pOwner, uint32_t propertyId) {
+                if (isApplied || propertyId != id) {
+                    return;
+                }
+
+                /// Текущее значение задает тип, в который читаются байты
+                SR_UTILS_NS::Reflection::Value value = property.Get(pOwner);
+                if (!value || !DeserializeProperty(value, pData, size)) {
+                    return;
+                }
+
+                property.Set(pOwner, value);
+                property.OnChanged(pOwner);
+                isApplied = true;
+            });
+
+            /// Не ошибка протокола: у участника может не быть этого компонента или скрипт еще не перезагрузился
+            if (!isApplied) {
+                SR_WARN("NetworkObject::ReadProperties() : replicated property {} of \"{}\" is not applied", id, GetGameObject() ? GetGameObject()->GetName().c_str() : "");
+                continue;
+            }
+
+            auto&& stored = GetReplicatedValue(id);
+            stored.data.resize(size);
+            if (size > 0) {
+                memcpy(stored.data.data(), pData, size);
+            }
+        }
+
+        return true;
+    }
+
+    void NetworkObject::ForEachReplicatedProperty(const SR_HTYPES_NS::Function<void(const SR_UTILS_NS::Reflection::Property&, SR_UTILS_NS::SRClass*, uint32_t)>& callback) const {
+        auto&& pGameObject = GetGameObject();
+        if (!pGameObject) {
+            return;
+        }
+
+        auto&& components = pGameObject->GetComponents();
+
+        for (SR_UTILS_NS::SizeType i = 0; i < components.size(); ++i) {
+            auto&& pProperties = components[i] ? components[i]->GetPropertiesObject() : nullptr;
+            auto&& pMeta = pProperties ? pProperties->GetMeta() : nullptr;
+            if (!pMeta) {
+                continue;
+            }
+
+            const SR_UTILS_NS::StringAtom className = pMeta->GetFactoryName();
+
+            /// Несколько компонентов одного класса на объекте различаются порядком среди них
+            uint32_t ordinal = 0;
+            for (SR_UTILS_NS::SizeType j = 0; j < i; ++j) {
+                auto&& pOtherProperties = components[j] ? components[j]->GetPropertiesObject() : nullptr;
+                auto&& pOtherMeta = pOtherProperties ? pOtherProperties->GetMeta() : nullptr;
+                if (pOtherMeta && pOtherMeta->GetFactoryName() == className) {
+                    ++ordinal;
+                }
+            }
+
+            const SR_UTILS_NS::StringView classNameView = className.ToStringView();
+            uint64_t classHash = SR_UTILS_NS::FNV1AAppendBytes(SR_UTILS_NS::SR_FNV_OFFSET_BASIS,
+                reinterpret_cast<const unsigned char*>(classNameView.data()), classNameView.size());
+            classHash = SR_UTILS_NS::FNV1AAppendValue(classHash, ordinal);
+
+            pMeta->ForEachProperty([&callback, pProperties, classHash](const SR_UTILS_NS::Reflection::Property& property, uint64_t) {
+                if (!property.HasTag(GetReplicatedTag())) {
+                    return;
+                }
+
+                const SR_UTILS_NS::StringView propertyName = property.GetName().ToStringView();
+                const uint64_t hash = SR_UTILS_NS::FNV1AAppendBytes(classHash,
+                    reinterpret_cast<const unsigned char*>(propertyName.data()), propertyName.size());
+
+                callback(property, pProperties, static_cast<uint32_t>(hash ^ (hash >> 32)));
+            });
+        }
+    }
+
+    NetworkObject::ReplicatedValue& NetworkObject::GetReplicatedValue(uint32_t id) {
+        for (auto&& value : m_replicatedValues) {
+            if (value.id == id) {
+                return value;
+            }
+        }
+
+        auto&& value = m_replicatedValues.emplace_back();
+        value.id = id;
+
+        return value;
+    }
+
+    void NetworkObject::SerializeProperty(const SR_UTILS_NS::Reflection::Value& value, SR_UTILS_NS::Vector<uint8_t>& bytes) {
+        static const auto valueId = SR_UTILS_NS::SerializationId::Create("value");
+
+        SR_UTILS_NS::BinarySerializer serializer;
+        serializer.BeginObject(valueId);
+        SR_UTILS_NS::Reflection::SerializeValue(value, serializer);
+        serializer.EndObject();
+        serializer.ToBytes(bytes);
+    }
+
+    bool NetworkObject::DeserializeProperty(SR_UTILS_NS::Reflection::Value& value, const uint8_t* pData, uint32_t size) {
+        static const auto valueId = SR_UTILS_NS::SerializationId::Create("value");
+
+        SR_UTILS_NS::BinaryDeserializer deserializer;
+        if (!deserializer.LoadFromBytes(pData, size) || !deserializer.BeginObject(valueId)) {
+            return false;
+        }
+
+        const bool isLoaded = SR_UTILS_NS::Reflection::DeserializeValue(value, deserializer);
+        deserializer.EndObject();
+
+        return isLoaded;
     }
 
     SR_PTYPES_NS::Rigidbody3D* NetworkObject::GetBody() const {

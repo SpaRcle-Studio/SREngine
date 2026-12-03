@@ -560,9 +560,9 @@ namespace SR_CORE_GUI_NS {
             void* pMin = nullptr;
             void* pMax = nullptr;
 
-            if (range) {
-                minValue = SR_IMMEDIATE_GUI_NS::FloatToDataType(range.value().first, dataType);
-                maxValue = SR_IMMEDIATE_GUI_NS::FloatToDataType(range.value().second, dataType);
+            if (context.GetEditorParams().HasRange()) {
+                minValue = SR_IMMEDIATE_GUI_NS::FloatToDataType(range.first, dataType);
+                maxValue = SR_IMMEDIATE_GUI_NS::FloatToDataType(range.second, dataType);
                 pMin = &minValue;
                 pMax = &maxValue;
             }
