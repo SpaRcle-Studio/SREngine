@@ -261,7 +261,7 @@ namespace SR_CORE_NS::GUI {
         }
         if (SR_IMMEDIATE_GUI_NS::Selectable("Copy")) {
             SR_UTILS_NS::Path path = m_selectedDir.Concat(filename);
-            std::list<SR_UTILS_NS::Path> paths({path}); ///TODO: убрать, когда будет сделано выделение нескольких файлов и их передача в метод
+            SR_UTILS_NS::Vector<SR_UTILS_NS::Path> paths = {path}; ///TODO: убрать, когда будет сделано выделение нескольких файлов и их передача в метод
             SR_UTILS_NS::Platform::CopyFilesToClipboard(paths);
         }
         if (SR_IMMEDIATE_GUI_NS::Selectable("Cut")) {
@@ -471,7 +471,8 @@ namespace SR_CORE_NS::GUI {
             if (doUpdatePath) {
                 m_newAssetPath = m_selectedDir.Concat(m_newAssetName);
                 if (m_newAssetIndex >= 0 && m_newAssetIndex < (int32_t)m_availableAssets.size()) {
-                    std::string_view extension = SR_UTILS_NS::Factory::Instance().GetType(m_availableAssets[m_newAssetIndex])->GetExtension();
+                    auto&& extensionAtom = SR_UTILS_NS::Factory::Instance().GetType(m_availableAssets[m_newAssetIndex])->GetExtension();
+                    const SR_UTILS_NS::StringView extension = extensionAtom.ToStringView();
                     if (m_newAssetName.ends_with(extension) && m_newAssetName.size() > extension.size() && m_newAssetName[m_newAssetName.size() - extension.size() - 1] == '.') {
                         /// ok
                     }

@@ -144,7 +144,7 @@ namespace SR_CORE_NS {
             return nullptr;
         }
         else {
-            std::string logResolutions;
+            SR_UTILS_NS::String logResolutions;
             uint32_t index = 0;
             for (auto&& resolution : resolutions) {
                 logResolutions += "\n\t{}: {}x{}"_format(++index, resolution.x, resolution.y);
@@ -583,7 +583,7 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Input::Instance().SetFocusedWindowRect(pFocusedWindow->GetWindowRect());
         }
         else {
-            SR_UTILS_NS::Input::Instance().SetFocusedWindowRect(std::nullopt);
+            SR_UTILS_NS::Input::Instance().SetFocusedWindowRect({});
         }
 
         SR_UTILS_NS::Input::Instance().SetPlayMode(!IsPaused() && IsGameMode());

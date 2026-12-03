@@ -37,7 +37,9 @@ MAX_REPORTED_LINES = 40
 
 
 def FindExecutable(buildDirectory):
-    executables = glob.glob(os.path.join(buildDirectory, "Bin", "SREngine_*.exe"))
+    pattern = "SREngine_*.exe" if sys.platform == "win32" else "SREngine_*"
+    executables = glob.glob(os.path.join(buildDirectory, "Bin", pattern))
+    executables = [path for path in executables if os.path.isfile(path) and os.access(path, os.X_OK)]
     if not executables:
         return None
     return max(executables, key=os.path.getmtime)

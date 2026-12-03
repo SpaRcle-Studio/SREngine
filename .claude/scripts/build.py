@@ -26,7 +26,7 @@ DEFAULT_BUILD_DIRECTORIES = {
 
 VSWHERE_PATH = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
 
-ERROR_PATTERN = re.compile(r"\berror [A-Z]+\d+|fatal error|^FAILED:|CMake Error|unresolved external|LINK : fatal", re.IGNORECASE)
+ERROR_PATTERN = re.compile(r"\berror [A-Z]+\d+|fatal error|\berror:|^FAILED:|CMake Error|unresolved external|LINK : fatal", re.IGNORECASE)
 
 # Errors that a stale precompiled header produces: members/identifiers missing although the header declares them,
 # or a missing .pch whose producing cmake_pch.cxx.obj ninja still considers up to date.
@@ -141,15 +141,18 @@ def Main():
 
     cmakePath = cache.get("CMAKE_COMMAND") or "cmake"
 
-    vcvarsPath = FindVcvars(cache)
-    if not vcvarsPath:
-        print("build.py : vcvars64.bat not found (neither near CMAKE_CXX_COMPILER nor via vswhere).")
-        return 2
+    if sys.platform == "win32":
+        vcvarsPath = FindVcvars(cache)
+        if not vcvarsPath:
+            print("build.py : vcvars64.bat not found (neither near CMAKE_CXX_COMPILER nor via vswhere).")
+            return 2
 
-    environment = GetMsvcEnvironment(vcvarsPath)
-    if environment is None:
-        print(f"build.py : failed to initialize the MSVC environment from {vcvarsPath}.")
-        return 2
+        environment = GetMsvcEnvironment(vcvarsPath)
+        if environment is None:
+            print(f"build.py : failed to initialize the MSVC environment from {vcvarsPath}.")
+            return 2
+    else:
+        environment = os.environ.copy()
 
     logPath = os.path.join(buildDirectory, "claude-build.log")
     print(f"build.py : {buildDirectory} ({cache.get('CMAKE_BUILD_TYPE', '?')}), target {arguments.target}, log {logPath}")
