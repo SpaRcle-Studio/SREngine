@@ -8,6 +8,7 @@
 #include <Scripting/stdInclude.h>
 
 #include <Utils/FileSystem/Path.h>
+#include <Utils/Types/Map.h>
 #include <Utils/Types/Set.h>
 #include <Utils/Types/Vector.h>
 #include <Utils/Types/Time.h>
@@ -17,6 +18,7 @@ class asIScriptEngine;
 class asIScriptModule;
 class asIScriptObject;
 class asIScriptContext;
+class CScriptBuilder;
 #endif
 
 namespace SR_SCRIPTING_NS {
@@ -62,11 +64,22 @@ namespace SR_SCRIPTING_NS {
         /// контексты переиспользуются всеми поведениями, вложенные вызовы берут следующий свободный
         SR_NODISCARD asIScriptContext* AcquireContext();
         void ReleaseContext(asIScriptContext* pContext);
+
+        /// Теги поля скриптового класса из метаданных перед полем ("[replicated] int health;"), nullptr - тегов нет.
+        /// field - номер поля в типе
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::PropertyTag>* GetFieldTags(SR_UTILS_NS::StringAtom type, uint32_t field) const;
     #endif
 
     private:
     #if defined(SR_ENGINE_ANGELSCRIPT_SUPPORT)
+        /// Теги полей одного скриптового класса по номеру поля
+        struct TypeFieldTags {
+            SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::PropertyTag>> fields;
+        };
+
         bool BuildModule();
+        /// Неизвестные теги и теги, которые к полю не применятся, - предупреждения: скорее всего опечатка
+        void CollectFieldTags(CScriptBuilder& builder, asIScriptModule* pModule, SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, TypeFieldTags>& fieldTags) const;
         void GeneratePredefined(const SR_UTILS_NS::String& behaviourDeclaration) const;
         void DiscoverSourceNames() const;
         asIScriptObject* CreateObject(asIScriptModule* pModule, SR_UTILS_NS::StringAtom name);
@@ -89,6 +102,7 @@ namespace SR_SCRIPTING_NS {
         asIScriptModule* m_pModule = nullptr;
         AngelScriptBindings* m_pBindings = nullptr;
         AngelScriptDebugger* m_pDebugger = nullptr;
+        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, TypeFieldTags> m_fieldTags;
         std::mutex m_contextPoolMutex;
         SR_UTILS_NS::Vector<asIScriptContext*> m_contextPool;
     #endif

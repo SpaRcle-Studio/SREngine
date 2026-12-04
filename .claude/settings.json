@@ -1,5 +1,11 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(python .claude/scripts/build.py*)",
+      "Bash(python .claude/scripts/run.py*)",
+      "PowerShell(python .claude/scripts/build.py*)",
+      "PowerShell(python .claude/scripts/run.py*)"
+    ],
     "ask": [
       "Bash(git commit *)",
       "Bash(git reset *)",

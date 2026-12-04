@@ -338,6 +338,13 @@ namespace SR_SCRIPTING_NS {
             // Script defaults can construct new objects and retain a graph outside the VM's GC.
             if (!AngelScriptBindingHelpers::ContainsScriptType(value.GetTypeInfo())) {
                 property.SetDefaultValue(value.Copy());
+
+                /// Значения со скриптовыми объектами внутри движок не умеет копировать в байты (репликация)
+                if (auto&& pTags = m_pRuntime->GetFieldTags(m_name, i)) {
+                    for (auto&& tag : *pTags) {
+                        property.AddTag(tag.name, tag.argument.ToStringView());
+                    }
+                }
             }
             property.SetDynamicGetter([i](SR_UTILS_NS::SRClass* pOwner) {
                 auto&& pInstance = static_cast<AngelScriptBehaviourInstance*>(pOwner);

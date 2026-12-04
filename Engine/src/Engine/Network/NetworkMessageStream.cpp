@@ -46,6 +46,16 @@ namespace SR_CORE_NS {
         }
     }
 
+    void NetworkMessageWriter::WriteBytes(const uint8_t* pData, uint32_t size) {
+        WriteLittleEndian(size, 4);
+
+        const SR_UTILS_NS::SizeType offset = m_buffer.size();
+        m_buffer.resize(offset + size);
+        if (size > 0) {
+            memcpy(m_buffer.data() + offset, pData, size);
+        }
+    }
+
     void NetworkMessageWriter::WriteLittleEndian(uint64_t value, uint32_t bytes) {
         for (uint32_t i = 0; i < bytes; ++i) {
             m_buffer.emplace_back(static_cast<uint8_t>((value >> (i * 8)) & 0xFF));
@@ -127,6 +137,24 @@ namespace SR_CORE_NS {
 
         value = SR_UTILS_NS::StringView(reinterpret_cast<const char*>(m_pData + m_offset), static_cast<SR_UTILS_NS::SizeType>(size));
         m_offset += static_cast<SR_UTILS_NS::SizeType>(size);
+
+        return true;
+    }
+
+    bool NetworkMessageReader::ReadBytes(const uint8_t*& pData, uint32_t& size) {
+        uint64_t rawSize = 0;
+        if (!ReadLittleEndian(rawSize, 4)) {
+            return false;
+        }
+
+        if (rawSize > m_size - m_offset) {
+            m_isFailed = true;
+            return false;
+        }
+
+        pData = m_pData + m_offset;
+        size = static_cast<uint32_t>(rawSize);
+        m_offset += static_cast<SR_UTILS_NS::SizeType>(rawSize);
 
         return true;
     }

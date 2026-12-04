@@ -20,7 +20,7 @@
 
 namespace SR_CORE_NS {
     /// Формат сообщений сессии и репликации. Входит в версию рукопожатия вместе с версией игры
-    static constexpr uint32_t SESSION_PROTOCOL_VERSION = 5;
+    static constexpr uint32_t SESSION_PROTOCOL_VERSION = 9;
 
     /// Первый байт сообщения сессии
     enum class SessionMessageType : uint8_t {
@@ -31,7 +31,8 @@ namespace SR_CORE_NS {
         Spawn = 3,
         /// Сервер клиентам: объект удален
         Despawn = 4,
-        /// Владелец остальным через сервер: номер состояния, положение
+        /// Владелец остальным через сервер по ненадежному каналу, записи подряд: сетевой ID, владелец, номер состояния,
+        /// положение. Владелец в записи - потому что смена владельца идет по надежному каналу и может прийти раньше или позже
         State = 5,
         /// Сервер клиентам: игровое время, его скорость и пауза
         Clock = 6,
@@ -40,15 +41,18 @@ namespace SR_CORE_NS {
         /// Сервер клиентам: сетевой ID, новый владелец
         Owner = 8,
         /// Толчок чужого объекта: сетевой ID, система отсчета, скорость, до которой разогнать. Клиент серверу, сервер владельцу
-        Push = 9
+        Push = 9,
+        /// Реплицируемые свойства по надежному каналу: сетевой ID, владелец, записи "ID свойства, байты" до конца
+        /// (NetworkObject::WriteProperties). Владелец через сервер получателям объекта; сервер новому получателю - все
+        Properties = 10
     };
 
     enum SpawnFlags : uint8_t {
         SPAWN_FLAG_OBSERVER = 1 << 0
     };
 
-    /// Зоны пересчитываются реже кадра: владение меняется только при переходах между клетками
-    static constexpr float_t ZONE_UPDATE_INTERVAL = 0.25f;
+    /// Сколько секунд после смены владельца толчок другого игрока не забирает объект
+    static constexpr double_t OWNER_HOLD_TIME = 1.0;
 
     /// Сообщения копятся, пока их никто не забирает Receive; старые сверх предела выбрасываются
     static constexpr SR_UTILS_NS::SizeType MAX_RECEIVED_MESSAGES = 4096;
@@ -63,6 +67,7 @@ namespace SR_CORE_NS {
 
         /// До разбора сообщений: состояния объектов сцены находят их по сетевому ID
         if (m_role != NetworkRole::None) {
+            m_sessionTime += static_cast<double_t>(dt);
             AttachSceneObjects();
         }
 
@@ -86,9 +91,26 @@ namespace SR_CORE_NS {
         }
 
         if (m_role == NetworkRole::ListenServer) {
-            UpdateZones(dt);
+            m_zones.Update(dt, TryGetScene(), GetZoneSettings(), m_peers,
+                [this](NetworkObject* pObject, uint32_t owner) {
+                    ChangeOwner(pObject, owner);
+                },
+                [this](NetworkObject* pObject, uint32_t player) {
+                    AddReceiver(pObject, player);
+                },
+                [this](NetworkObject* pObject, uint32_t player) {
+                    RemoveReceiver(pObject, player);
+                }
+            );
             UpdateServerObjects(dt);
             UpdateClockSync(dt);
+        }
+
+        FlushStates();
+        UpdateTraffic(dt);
+
+        if (m_isDrawZones && m_role == NetworkRole::Client) {
+            m_zones.Draw(dt, TryGetScene(), GetZoneSettings(), m_localPlayer);
         }
 
         Super::Update(dt);
@@ -140,12 +162,14 @@ namespace SR_CORE_NS {
             return false;
         }
 
-        auto&& pTransport = new SR_NETWORK_NS::CompositeTransport();
-        pTransport->AddTransport(new SR_NETWORK_NS::LoopbackTransport(&GetLocalNetwork()));
+        auto&& pComposite = new SR_NETWORK_NS::CompositeTransport();
+        pComposite->AddTransport(new SR_NETWORK_NS::LoopbackTransport(&GetLocalNetwork()));
 
         if (allowRemote) {
-            pTransport->AddTransport(new SR_NETWORK_NS::SocketTransport(GetSocketSettings()));
+            pComposite->AddTransport(new SR_NETWORK_NS::SocketTransport(GetSocketSettings()));
         }
+
+        auto&& pTransport = WrapTransport(pComposite);
 
         if (!pTransport->Listen(port)) {
             delete pTransport;
@@ -162,7 +186,9 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    bool NetworkSession::StartClient(SR_NETWORK_NS::ITransport* pTransport, SR_UTILS_NS::StringView address, uint16_t port) {
+    bool NetworkSession::StartClient(SR_NETWORK_NS::ITransport* pClientTransport, SR_UTILS_NS::StringView address, uint16_t port) {
+        auto&& pTransport = WrapTransport(pClientTransport);
+
         const SR_NETWORK_NS::ConnectionId connection = pTransport->Connect(address, port);
         if (connection == SR_NETWORK_NS::INVALID_CONNECTION_ID) {
             delete pTransport;
@@ -176,6 +202,49 @@ namespace SR_CORE_NS {
         RegisterSession();
 
         return true;
+    }
+
+    SR_NETWORK_NS::SimulatedTransport* NetworkSession::WrapTransport(SR_NETWORK_NS::ITransport* pTransport) const {
+        auto&& pSimulated = new SR_NETWORK_NS::SimulatedTransport(pTransport);
+        pSimulated->SetConditions(m_simulatedNetwork);
+        return pSimulated;
+    }
+
+    void NetworkSession::SetSimulatedNetwork(float_t latency, float_t jitter, float_t lossRate) {
+        m_simulatedNetwork.latency = SR_MAX(latency, 0.f);
+        m_simulatedNetwork.jitter = SR_MAX(jitter, 0.f);
+        m_simulatedNetwork.lossRate = SR_CLAMP(lossRate, 0.f, 1.f);
+
+        if (m_pTransport) {
+            m_pTransport->SetConditions(m_simulatedNetwork);
+        }
+    }
+
+    bool NetworkSession::IsUnreliableOverDatagrams() const {
+        return m_role == NetworkRole::Client && m_pTransport && m_pTransport->IsDatagramActive(m_serverConnection);
+    }
+
+    void NetworkSession::UpdateTraffic(float_t dt) {
+        m_trafficTimer += dt;
+        if (m_trafficTimer < 1.f) {
+            return;
+        }
+
+        /// На прошедшее время, а не на секунду: кадр мог быть длиннее
+        m_sentTrafficPerSecond = m_sentTraffic.PerSecond(m_trafficTimer);
+        m_receivedTrafficPerSecond = m_receivedTraffic.PerSecond(m_trafficTimer);
+
+        m_sentTraffic = TrafficCounter();
+        m_receivedTraffic = TrafficCounter();
+        m_trafficTimer = 0.f;
+    }
+
+    NetworkZoneSettings NetworkSession::GetZoneSettings() const {
+        NetworkZoneSettings settings;
+        settings.cellSize = static_cast<double_t>(SR_MAX(m_zoneSize, 1.f));
+        settings.ownershipRadius = m_zoneRadius;
+        settings.interestRadius = m_interestRadius;
+        return settings;
     }
 
     SR_NETWORK_NS::SocketTransportSettings NetworkSession::GetSocketSettings() {
@@ -244,9 +313,13 @@ namespace SR_CORE_NS {
         m_clockSyncTimer = 0.f;
         m_sentTimeScale = -1.f;
         m_sentPaused = false;
-        m_zoneTimer = 0.f;
-        m_zoneObjects.clear();
-        m_zoneObservers.clear();
+        m_sessionTime = 0.0;
+        m_zones.Clear();
+        m_stateBatches.clear();
+        m_sentTraffic = TrafficCounter();
+        m_receivedTraffic = TrafficCounter();
+        m_sentTrafficPerSecond = TrafficCounter();
+        m_receivedTrafficPerSecond = TrafficCounter();
     }
 
     bool NetworkSession::IsConnected() const {
@@ -308,6 +381,29 @@ namespace SR_CORE_NS {
         return true;
     }
 
+    uint32_t NetworkSession::GetNetworkObjectsCount() const {
+        auto&& pScene = TryGetScene();
+        if (!pScene) {
+            return 0;
+        }
+
+        return static_cast<uint32_t>(pScene->GetActiveComponents<NetworkObject>().size());
+    }
+
+    SR_HTYPES_NS::Ref<NetworkObject> NetworkSession::GetNetworkObject(uint32_t index) const {
+        auto&& pScene = TryGetScene();
+        if (!pScene) {
+            return nullptr;
+        }
+
+        auto&& objects = pScene->GetActiveComponents<NetworkObject>();
+        if (index >= objects.size()) {
+            return nullptr;
+        }
+
+        return static_cast<NetworkObject*>(objects[index]);
+    }
+
     bool NetworkSession::SendData(SR_NETWORK_NS::ConnectionId target, SR_NETWORK_NS::ConnectionId except, const SR_UTILS_NS::SerializedValue& message) {
         if (!IsConnected() || message.IsEmpty()) {
             return false;
@@ -321,7 +417,9 @@ namespace SR_CORE_NS {
         return SendRaw(target, except, m_sendBuffer.data(), m_sendBuffer.size());
     }
 
-    bool NetworkSession::SendRaw(SR_NETWORK_NS::ConnectionId target, SR_NETWORK_NS::ConnectionId except, const uint8_t* pData, SR_UTILS_NS::SizeType size) {
+    bool NetworkSession::SendRaw(SR_NETWORK_NS::ConnectionId target, SR_NETWORK_NS::ConnectionId except, const uint8_t* pData, SR_UTILS_NS::SizeType size,
+        SR_NETWORK_NS::NetworkChannel channel
+    ) {
         if (!m_pTransport) {
             return false;
         }
@@ -329,12 +427,16 @@ namespace SR_CORE_NS {
         const auto messageSize = static_cast<uint32_t>(size);
 
         if (target != SR_NETWORK_NS::INVALID_CONNECTION_ID) {
-            return m_pTransport->Send(target, SR_NETWORK_NS::NetworkChannel::Reliable, pData, messageSize);
+            m_sentTraffic.bytes += messageSize;
+            ++m_sentTraffic.messages;
+            return m_pTransport->Send(target, channel, pData, messageSize);
         }
 
         for (auto&& connection : m_peers) {
             if (connection != except) {
-                m_pTransport->Send(connection, SR_NETWORK_NS::NetworkChannel::Reliable, pData, messageSize);
+                m_sentTraffic.bytes += messageSize;
+                ++m_sentTraffic.messages;
+                m_pTransport->Send(connection, channel, pData, messageSize);
             }
         }
 
@@ -351,7 +453,6 @@ namespace SR_CORE_NS {
                     SendWelcome(event.connection);
                     SendClock(event.connection);
                     SendSceneObjects(event.connection);
-                    SendExistingObjects(event.connection);
                 }
                 break;
             case SR_NETWORK_NS::TransportEventType::Disconnected: {
@@ -372,6 +473,8 @@ namespace SR_CORE_NS {
                 break;
             }
             case SR_NETWORK_NS::TransportEventType::Message:
+                m_receivedTraffic.bytes += static_cast<uint32_t>(event.data.size());
+                ++m_receivedTraffic.messages;
                 HandleMessage(event);
                 break;
             default:
@@ -419,6 +522,9 @@ namespace SR_CORE_NS {
                 break;
             case SessionMessageType::Push:
                 isValid = HandlePush(event, reader);
+                break;
+            case SessionMessageType::Properties:
+                isValid = HandleProperties(event, reader);
                 break;
             default:
                 break;
@@ -491,14 +597,11 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        /// Остальным сервер объявит объект сам, когда он попадет в их зону интереса (NetworkZones)
         if (!NetworkObject::Find(TryGetScene(), networkId)) {
             if (auto&& pObject = SpawnObject(networkId, owner, prefab, pose)) {
                 pObject->SetObserver((flags & SPAWN_FLAG_OBSERVER) != 0);
             }
-        }
-
-        if (m_role == NetworkRole::ListenServer) {
-            SendRaw(SR_NETWORK_NS::INVALID_CONNECTION_ID, event.connection, event.data.data(), event.data.size());
         }
 
         return true;
@@ -516,37 +619,44 @@ namespace SR_CORE_NS {
     }
 
     bool NetworkSession::HandleState(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader) {
-        uint64_t networkId = 0;
-        uint32_t sequence = 0;
-        NetworkPose pose;
+        /// Записи пересылаются как есть: тело сообщения идет после байта типа
+        const uint8_t* pBody = event.data.data() + 1;
 
-        const bool isRead = reader.ReadUInt64(networkId)
-            && reader.ReadUInt32(sequence)
-            && NetworkObject::ReadPose(reader, pose)
-            && reader.IsComplete();
+        do {
+            const SR_UTILS_NS::SizeType begin = reader.GetOffset();
 
-        if (!isRead) {
-            return false;
+            uint64_t networkId = 0;
+            uint32_t owner = 0;
+            uint32_t sequence = 0;
+            NetworkPose pose;
+
+            const bool isRead = reader.ReadUInt64(networkId)
+                && reader.ReadUInt32(owner)
+                && reader.ReadUInt32(sequence)
+                && NetworkObject::ReadPose(reader, pose);
+
+            /// Клиент отправляет только состояния своих объектов
+            if (!isRead || (m_role == NetworkRole::ListenServer && owner != event.connection)) {
+                return false;
+            }
+
+            /// Объект еще не создан или уже удален - состояние не нужно.
+            /// Не ошибка и другой владелец: состояния прежнего владельца, отправленные до смены владельца, еще в пути,
+            /// а состояния нового могут обогнать сообщение о смене
+            auto&& pObject = NetworkObject::Find(TryGetScene(), networkId);
+            if (!pObject || pObject->GetOwner() != owner) {
+                continue;
+            }
+
+            if (!pObject->IsMine()) {
+                pObject->AddSnapshot(sequence, pose);
+            }
+
+            if (m_role == NetworkRole::ListenServer) {
+                ForwardState(pObject, pBody + begin, reader.GetOffset() - begin, event.connection);
+            }
         }
-
-        /// Объект еще не создан или уже удален - состояние не нужно
-        auto&& pObject = NetworkObject::Find(TryGetScene(), networkId);
-        if (!pObject) {
-            return true;
-        }
-
-        /// Не ошибка: состояния прежнего владельца, отправленные до смены владельца, еще в пути
-        if (m_role == NetworkRole::ListenServer && pObject->GetOwner() != event.connection) {
-            return true;
-        }
-
-        if (!pObject->IsMine()) {
-            pObject->AddSnapshot(sequence, pose);
-        }
-
-        if (m_role == NetworkRole::ListenServer) {
-            SendRaw(SR_NETWORK_NS::INVALID_CONNECTION_ID, event.connection, event.data.data(), event.data.size());
-        }
+        while (!reader.IsComplete());
 
         return true;
     }
@@ -639,6 +749,7 @@ namespace SR_CORE_NS {
             if (pObject->GetOwner() == m_localPlayer) {
                 if (pObject->UpdateSendTimer(dt)) {
                     SendState(pObject);
+                    SendProperties(pObject, false, SR_NETWORK_NS::INVALID_CONNECTION_ID);
                 }
                 continue;
             }
@@ -659,23 +770,29 @@ namespace SR_CORE_NS {
         SendRaw(connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
     }
 
-    void NetworkSession::SendExistingObjects(SR_NETWORK_NS::ConnectionId connection) {
-        auto&& pScene = TryGetScene();
-        if (!pScene) {
+    void NetworkSession::AddReceiver(NetworkObject* pObject, uint32_t player) {
+        if (!HasPeer(player)) {
             return;
         }
 
-        for (auto&& pComponent : pScene->GetActiveComponents<NetworkObject>()) {
-            auto&& pObject = static_cast<const NetworkObject*>(pComponent);
-            /// Объекты сцены у клиента уже есть, их состояние придет обычной рассылкой
-            if (!pObject->IsNetworked() || pObject->IsSceneObject() || pObject->GetOwner() == connection) {
-                continue;
-            }
-
-            if (WriteSpawn(pObject)) {
-                SendRaw(connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
-            }
+        /// Объекты сцены у клиента уже есть - из файла сцены
+        if (!pObject->IsSceneObject() && WriteSpawn(pObject)) {
+            SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
         }
+
+        SendLastState(pObject, player);
+    }
+
+    void NetworkSession::RemoveReceiver(const NetworkObject* pObject, uint32_t player) {
+        if (pObject->IsSceneObject() || !HasPeer(player)) {
+            return;
+        }
+
+        NetworkMessageWriter writer(m_sendBuffer);
+        writer.WriteUInt8(static_cast<uint8_t>(SessionMessageType::Despawn));
+        writer.WriteUInt64(pObject->GetNetworkId());
+
+        SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
     }
 
     bool NetworkSession::WriteSpawn(const NetworkObject* pObject) {
@@ -701,15 +818,153 @@ namespace SR_CORE_NS {
             return;
         }
 
-        NetworkMessageWriter writer(m_sendBuffer);
-        writer.WriteUInt8(static_cast<uint8_t>(SessionMessageType::State));
-        writer.WriteUInt64(pObject->GetNetworkId());
-        writer.WriteUInt32(pObject->NextSequence());
-        NetworkObject::WritePose(writer, pose);
+        WriteStateEntry(pObject, pose, pObject->NextSequence());
 
-        /// Сервер рассылает состояния своих объектов всем, клиент отправляет серверу
-        const SR_NETWORK_NS::ConnectionId target = m_role == NetworkRole::Client ? m_serverConnection : SR_NETWORK_NS::INVALID_CONNECTION_ID;
-        SendRaw(target, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
+        if (m_role == NetworkRole::Client) {
+            QueueState(m_serverConnection, m_stateEntry.data(), m_stateEntry.size());
+            return;
+        }
+
+        ForwardState(pObject, m_stateEntry.data(), m_stateEntry.size(), SR_NETWORK_NS::INVALID_CONNECTION_ID);
+    }
+
+    void NetworkSession::SendLastState(NetworkObject* pObject, uint32_t player) {
+        NetworkPose pose;
+        if (!pObject->GetPose(pose)) {
+            return;
+        }
+
+        /// Копия чужого объекта не новее последнего принятого состояния: номер тот же, и следующее от владельца примется
+        const uint32_t sequence = pObject->IsMine() ? pObject->NextSequence() : pObject->m_sequence;
+
+        WriteStateEntry(pObject, pose, sequence);
+        QueueState(player, m_stateEntry.data(), m_stateEntry.size());
+
+        SendProperties(pObject, true, player);
+    }
+
+    void NetworkSession::SendProperties(NetworkObject* pObject, bool isFull, SR_NETWORK_NS::ConnectionId player) {
+        NetworkMessageWriter writer(m_sendBuffer);
+        writer.WriteUInt8(static_cast<uint8_t>(SessionMessageType::Properties));
+        writer.WriteUInt64(pObject->GetNetworkId());
+        writer.WriteUInt32(pObject->GetOwner());
+
+        if (pObject->WriteProperties(writer, isFull) == 0) {
+            return;
+        }
+
+        if (player != SR_NETWORK_NS::INVALID_CONNECTION_ID) {
+            SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
+            return;
+        }
+
+        if (m_role == NetworkRole::Client) {
+            SendRaw(m_serverConnection, SR_NETWORK_NS::INVALID_CONNECTION_ID, m_sendBuffer.data(), m_sendBuffer.size());
+            return;
+        }
+
+        SendToInterested(pObject, m_sendBuffer.data(), m_sendBuffer.size(), SR_NETWORK_NS::INVALID_CONNECTION_ID);
+    }
+
+    void NetworkSession::SendToInterested(const NetworkObject* pObject, const uint8_t* pData, SR_UTILS_NS::SizeType size, SR_NETWORK_NS::ConnectionId except) {
+        for (auto&& player : pObject->m_interestedPlayers) {
+            if (player != except && HasPeer(player)) {
+                SendRaw(player, SR_NETWORK_NS::INVALID_CONNECTION_ID, pData, size);
+            }
+        }
+    }
+
+    bool NetworkSession::HandleProperties(SR_NETWORK_NS::TransportEvent& event, NetworkMessageReader& reader) {
+        uint64_t networkId = 0;
+        uint32_t owner = 0;
+        if (!reader.ReadUInt64(networkId) || !reader.ReadUInt32(owner)) {
+            return false;
+        }
+
+        /// Клиент отправляет только свойства своих объектов
+        if (m_role == NetworkRole::ListenServer && owner != event.connection) {
+            return false;
+        }
+
+        /// Как у State: свойства прежнего владельца, отправленные до смены владельца, не нужны
+        auto&& pObject = NetworkObject::Find(TryGetScene(), networkId);
+        if (!pObject || pObject->GetOwner() != owner) {
+            return true;
+        }
+
+        /// У хоста свой объект уже с этими значениями
+        if (!pObject->IsMine() && !pObject->ReadProperties(reader)) {
+            return false;
+        }
+
+        if (m_role == NetworkRole::ListenServer) {
+            SendToInterested(pObject, event.data.data(), event.data.size(), event.connection);
+        }
+
+        return true;
+    }
+
+    void NetworkSession::WriteStateEntry(const NetworkObject* pObject, const NetworkPose& pose, uint32_t sequence) {
+        NetworkMessageWriter writer(m_stateEntry);
+        writer.WriteUInt64(pObject->GetNetworkId());
+        writer.WriteUInt32(pObject->GetOwner());
+        writer.WriteUInt32(sequence);
+        NetworkObject::WritePose(writer, pose);
+    }
+
+    void NetworkSession::ForwardState(const NetworkObject* pObject, const uint8_t* pEntry, SR_UTILS_NS::SizeType size, SR_NETWORK_NS::ConnectionId except) {
+        for (auto&& player : pObject->m_interestedPlayers) {
+            if (player != except && HasPeer(player)) {
+                QueueState(player, pEntry, size);
+            }
+        }
+    }
+
+    void NetworkSession::QueueState(SR_NETWORK_NS::ConnectionId connection, const uint8_t* pEntry, SR_UTILS_NS::SizeType size) {
+        StateBatch* pBatch = nullptr;
+        for (auto&& batch : m_stateBatches) {
+            if (batch.connection == connection) {
+                pBatch = &batch;
+                break;
+            }
+        }
+
+        if (!pBatch) {
+            pBatch = &m_stateBatches.emplace_back();
+            pBatch->connection = connection;
+        }
+
+        auto&& data = pBatch->data;
+        const SR_UTILS_NS::SizeType maxSize = m_pTransport->GetMaxDatagramMessageSize(connection);
+
+        /// Не помещается в датаграмму - то, что уже накоплено, уходит отдельным сообщением
+        if (maxSize > 0 && !data.empty() && data.size() + size > maxSize) {
+            SendRaw(connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, data.data(), data.size(), SR_NETWORK_NS::NetworkChannel::Unreliable);
+            data.clear();
+        }
+
+        if (data.empty()) {
+            data.emplace_back(static_cast<uint8_t>(SessionMessageType::State));
+        }
+
+        const SR_UTILS_NS::SizeType offset = data.size();
+        data.resize(offset + size);
+        memcpy(data.data() + offset, pEntry, size);
+    }
+
+    void NetworkSession::FlushStates() {
+        /// Потерянное состояние не нужно: следующее новее
+        for (auto&& batch : m_stateBatches) {
+            if (batch.data.empty()) {
+                continue;
+            }
+
+            if (HasPeer(batch.connection)) {
+                SendRaw(batch.connection, SR_NETWORK_NS::INVALID_CONNECTION_ID, batch.data.data(), batch.data.size(), SR_NETWORK_NS::NetworkChannel::Unreliable);
+            }
+
+            batch.data.clear();
+        }
     }
 
     void NetworkSession::AttachSceneObjects() {
@@ -738,6 +993,7 @@ namespace SR_CORE_NS {
             auto&& pObject = static_cast<NetworkObject*>(pComponent);
             if (pObject->IsNetworked() && pObject->GetOwner() == 0 && pObject->UpdateSendTimer(dt)) {
                 SendState(pObject);
+                SendProperties(pObject, false, SR_NETWORK_NS::INVALID_CONNECTION_ID);
             }
         }
     }
@@ -830,152 +1086,13 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    void NetworkSession::UpdateZones(float_t dt) {
-        m_zoneTimer -= dt;
-        if (m_zoneTimer > 0.f) {
-            return;
-        }
-
-        m_zoneTimer = ZONE_UPDATE_INTERVAL;
-
-        auto&& pScene = TryGetScene();
-        if (!pScene) {
-            return;
-        }
-
-        SR_TRACY_ZONE;
-
-        m_zoneObjects.clear();
-        m_zoneObservers.clear();
-
-        for (auto&& pComponent : pScene->GetActiveComponents<NetworkObject>()) {
-            auto&& pObject = static_cast<NetworkObject*>(pComponent);
-            if (!pObject->IsNetworked()) {
-                continue;
-            }
-
-            const uint32_t owner = pObject->GetOwner();
-            const bool isObserver = pObject->IsObserver() && owner != 0 && owner != NetworkObject::NO_OWNER && HasPeer(owner);
-            if (!isObserver && !pObject->IsSceneObject()) {
-                continue;
-            }
-
-            /// У сервера своя копия объекта: у чужих - последнее полученное положение
-            NetworkPose pose;
-            if (!pObject->GetPose(pose)) {
-                continue;
-            }
-
-            if (isObserver) {
-                auto&& observer = m_zoneObservers.emplace_back();
-                observer.cell = GetZoneCell(pose);
-                observer.position = pose.position;
-                observer.player = owner;
-            }
-
-            if (pObject->IsSceneObject()) {
-                auto&& zoneObject = m_zoneObjects.emplace_back();
-                zoneObject.cell = GetZoneCell(pose);
-                zoneObject.pObject = pObject;
-            }
-        }
-
-        if (m_zoneObjects.empty()) {
-            return;
-        }
-
-        std::sort(m_zoneObjects.begin(), m_zoneObjects.end(), [](const ZoneObject& left, const ZoneObject& right) {
-            return left.cell < right.cell;
-        });
-
-        SR_UTILS_NS::SizeType begin = 0;
-        for (SR_UTILS_NS::SizeType i = 1; i < m_zoneObjects.size(); ++i) {
-            if (!(m_zoneObjects[i].cell == m_zoneObjects[begin].cell)) {
-                AssignZoneOwner(begin, i);
-                begin = i;
-            }
-        }
-
-        AssignZoneOwner(begin, m_zoneObjects.size());
-    }
-
-    void NetworkSession::AssignZoneOwner(SR_UTILS_NS::SizeType begin, SR_UTILS_NS::SizeType end) {
-        const ZoneCell cell = m_zoneObjects[begin].cell;
-
-        /// Прежний владелец клетки остается, пока он рядом: владение не прыгает между соседями на границе
-        uint32_t owner = NetworkObject::NO_OWNER;
-        for (SR_UTILS_NS::SizeType i = begin; i < end && owner == NetworkObject::NO_OWNER; ++i) {
-            const uint32_t current = m_zoneObjects[i].pObject->GetOwner();
-            if (current == 0 || current == NetworkObject::NO_OWNER) {
-                continue;
-            }
-
-            for (auto&& observer : m_zoneObservers) {
-                if (observer.player == current && IsNearCell(observer, cell)) {
-                    owner = current;
-                    break;
-                }
-            }
-        }
-
-        if (owner == NetworkObject::NO_OWNER) {
-            const double_t size = static_cast<double_t>(SR_MAX(m_zoneSize, 1.f));
-            const SR_MATH_NS::Vector3<double_t> center(
-                (static_cast<double_t>(cell.x) + 0.5) * size,
-                (static_cast<double_t>(cell.y) + 0.5) * size,
-                (static_cast<double_t>(cell.z) + 0.5) * size
-            );
-
-            double_t bestDistance = 0.0;
-            for (auto&& observer : m_zoneObservers) {
-                if (!IsNearCell(observer, cell)) {
-                    continue;
-                }
-
-                const double_t distance = (observer.position - center).SqrMagnitude();
-                if (owner == NetworkObject::NO_OWNER || distance < bestDistance) {
-                    owner = observer.player;
-                    bestDistance = distance;
-                }
-            }
-        }
-
-        for (SR_UTILS_NS::SizeType i = begin; i < end; ++i) {
-            ChangeOwner(m_zoneObjects[i].pObject, owner);
-        }
-    }
-
-    bool NetworkSession::IsNearCell(const ZoneObserver& observer, const ZoneCell& cell) const {
-        if (!(observer.cell.frame == cell.frame)) {
-            return false;
-        }
-
-        const auto radius = static_cast<int64_t>(m_zoneRadius);
-        const int64_t dx = observer.cell.x - cell.x;
-        const int64_t dy = observer.cell.y - cell.y;
-        const int64_t dz = observer.cell.z - cell.z;
-
-        return dx >= -radius && dx <= radius && dy >= -radius && dy <= radius && dz >= -radius && dz <= radius;
-    }
-
-    NetworkSession::ZoneCell NetworkSession::GetZoneCell(const NetworkPose& pose) const {
-        const double_t size = static_cast<double_t>(SR_MAX(m_zoneSize, 1.f));
-
-        ZoneCell cell;
-        cell.frame = pose.frame;
-        cell.x = static_cast<int64_t>(std::floor(pose.position.x / size));
-        cell.y = static_cast<int64_t>(std::floor(pose.position.y / size));
-        cell.z = static_cast<int64_t>(std::floor(pose.position.z / size));
-
-        return cell;
-    }
-
     void NetworkSession::ChangeOwner(NetworkObject* pObject, uint32_t owner) {
         if (pObject->GetOwner() == owner) {
             return;
         }
 
         pObject->SetOwner(owner);
+        pObject->m_ownerHoldEnd = m_sessionTime + OWNER_HOLD_TIME;
 
         NetworkMessageWriter writer(m_sendBuffer);
         writer.WriteUInt8(static_cast<uint8_t>(SessionMessageType::Owner));
@@ -1030,6 +1147,14 @@ namespace SR_CORE_NS {
 
         auto&& pObject = NetworkObject::Find(TryGetScene(), networkId);
         if (!pObject) {
+            return true;
+        }
+
+        auto&& changeOwner = [this](NetworkObject* pCellObject, uint32_t owner) {
+            ChangeOwner(pCellObject, owner);
+        };
+
+        if (m_role == NetworkRole::ListenServer && m_zones.TakeOver(TryGetScene(), GetZoneSettings(), pObject, event.connection, m_sessionTime, changeOwner)) {
             return true;
         }
 
@@ -1189,6 +1314,13 @@ namespace SR_CORE_NS {
     }
 
     void NetworkSession::RemovePeer(SR_NETWORK_NS::ConnectionId connection) {
+        for (auto&& pIt = m_stateBatches.begin(); pIt != m_stateBatches.end(); ++pIt) {
+            if (pIt->connection == connection) {
+                m_stateBatches.erase(pIt);
+                break;
+            }
+        }
+
         for (auto&& pIt = m_peers.begin(); pIt != m_peers.end(); ++pIt) {
             if (*pIt == connection) {
                 m_peers.erase(pIt);

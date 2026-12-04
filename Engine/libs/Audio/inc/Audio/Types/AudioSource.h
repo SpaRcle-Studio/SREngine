@@ -15,7 +15,7 @@
 
 namespace SR_AUDIO_NS
 {
-    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SR_SUPPORTED_AUDIO_FORMATS = "wav,mp3,ogg";
+    SR_INLINE SR_UTILS_NS::StringAtom SR_SUPPORTED_AUDIO_FORMATS = "wav,mp3,ogg";
 
     /// @category(Sound)
     class SR_AUDIO_DLL_API AudioSource : public SR_UTILS_NS::Component {

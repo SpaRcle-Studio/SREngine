@@ -3,26 +3,26 @@
 #
 # Builds SREngine the same way the IDE does: CMake reconfigure (runs CI/scripts/codegen.py) and
 # `cmake --build` of an existing build directory inside the MSVC environment.
-# The full log goes to <build dir>/claude-build.log, stdout gets only a short summary of errors.
+# Reconfigure is skipped when the engine source file set, headers and codegen inputs did not change since the last
+# configure made by this script (<build dir>/claude-configure-manifest.json).
+# The full log goes to <build dir>/claude-build.log (lines prefixed with seconds since the step start),
+# stdout gets only a short summary of errors.
 #
-# Usage: python .claude/scripts/build.py [--config debug|release|release-monolithic] [--dir <build dir>]
-#                                        [--target SREngine|all|<target>] [--no-configure] [--keep-going] [--clean-pch]
+# Usage: python .claude/scripts/build.py [--config auto|debug|release|release-monolithic] [--dir <build dir>]
+#                                        [--target SREngine|all|<target>] [--no-configure|--force-configure]
+#                                        [--keep-going] [--clean-pch]
+#   --config auto (default) -> the build directory of the profile the user has selected in CLion
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
 import sys
 import time
 
-ROOT_DIRECTORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-
-DEFAULT_BUILD_DIRECTORIES = {
-    "debug": "cmake-build-debug-visual-studio",
-    "release": "cmake-build-release-visual-studio",
-    "release-monolithic": "cmake-build-release-monolithic",
-}
+from build_config import DEFAULT_BUILD_DIRECTORIES, ROOT_DIRECTORY, FindRunningBuildProcesses, GetBuildDirectory
 
 VSWHERE_PATH = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
 
@@ -33,6 +33,13 @@ ERROR_PATTERN = re.compile(r"\berror [A-Z]+\d+|fatal error|\berror:|^FAILED:|CMa
 STALE_PCH_PATTERN = re.compile(r"error C2039|error C3861|error C2511|cmake_pch\.cxx\.pch", re.IGNORECASE)
 
 MAX_REPORTED_ERRORS = 40
+
+CONFIGURE_MANIFEST_NAME = "claude-configure-manifest.json"
+
+# Only the presence of these files matters to configure (BuildGenerator lists them); their content is ninja's business.
+SOURCE_EXTENSIONS = (".cpp", ".c", ".cc", ".cxx")
+
+MODULE_TRACKED_SUBDIRECTORIES = ("inc", "src", "cxx", "py")
 
 
 def DecodeToolOutput(rawLine):
@@ -51,6 +58,76 @@ def CleanPrecompiledHeaders(buildDirectory):
             os.remove(path)
             removed += 1
     print(f"build.py : removed {removed} precompiled header file(s)")
+
+
+def AddManifestFile(manifest, path):
+    relative = os.path.relpath(path, ROOT_DIRECTORY).replace("\\", "/")
+    manifest[relative] = 0 if path.endswith(SOURCE_EXTENSIONS) else os.stat(path).st_mtime_ns
+
+
+def AddManifestDirectory(manifest, directory, recursive):
+    if not os.path.isdir(directory):
+        return
+
+    if not recursive:
+        for entry in os.scandir(directory):
+            if entry.is_file():
+                AddManifestFile(manifest, entry.path)
+        return
+
+    for currentDirectory, directoryNames, fileNames in os.walk(directory):
+        directoryNames[:] = [name for name in directoryNames if name != "__pycache__"]
+        for fileName in fileNames:
+            AddManifestFile(manifest, os.path.join(currentDirectory, fileName))
+
+
+def BuildConfigureManifest():
+    """Inputs of configure that ninja does not track: the engine source file lists (BuildGenerator) and the headers,
+    configs and scripts of codegen. CMake files are not needed: ninja reruns CMake (with codegen) when they change."""
+    manifest = {}
+    engineDirectory = os.path.join(ROOT_DIRECTORY, "Engine")
+    moduleDirectories = [engineDirectory] + [entry.path for entry in os.scandir(os.path.join(engineDirectory, "libs")) if entry.is_dir()]
+
+    for moduleDirectory in moduleDirectories:
+        AddManifestDirectory(manifest, moduleDirectory, recursive=False)
+        for subdirectory in MODULE_TRACKED_SUBDIRECTORIES:
+            AddManifestDirectory(manifest, os.path.join(moduleDirectory, subdirectory), recursive=True)
+
+    AddManifestDirectory(manifest, os.path.join(ROOT_DIRECTORY, "CI", "scripts"), recursive=False)
+    for path in glob.glob(os.path.join(ROOT_DIRECTORY, "Resources", "Engine", "Utilities", "codegen*.json")):
+        AddManifestFile(manifest, path)
+
+    return manifest
+
+
+def ReadConfigureManifest(buildDirectory):
+    try:
+        with open(os.path.join(buildDirectory, CONFIGURE_MANIFEST_NAME), encoding="utf-8") as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+
+
+def WriteConfigureManifest(buildDirectory, manifest):
+    path = os.path.join(buildDirectory, CONFIGURE_MANIFEST_NAME)
+    if manifest is None:
+        if os.path.isfile(path):
+            os.remove(path)
+        return
+
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(manifest, file)
+
+
+def DescribeManifestChanges(previous, current):
+    added = sorted(set(current) - set(previous))
+    removed = sorted(set(previous) - set(current))
+    changed = sorted(path for path in set(current) & set(previous) if current[path] != previous[path])
+    parts = []
+    for name, paths in (("added", added), ("removed", removed), ("changed", changed)):
+        if paths:
+            parts.append(f"{len(paths)} {name} ({paths[0]}{', ...' if len(paths) > 1 else ''})")
+    return ", ".join(parts)
 
 
 def ReadCache(buildDirectory):
@@ -112,7 +189,7 @@ def RunStep(name, command, environment, logFile):
 
     for rawLine in process.stdout:
         line = DecodeToolOutput(rawLine).rstrip()
-        logFile.write(line + "\n")
+        logFile.write(f"[{time.time() - started:7.2f}] {line}\n")
         if ERROR_PATTERN.search(line) and line not in errors:
             errors.append(line)
 
@@ -125,15 +202,24 @@ def RunStep(name, command, environment, logFile):
 
 def Main():
     parser = argparse.ArgumentParser(description="Configure (with codegen) and build SREngine.")
-    parser.add_argument("--config", choices=sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="debug")
+    parser.add_argument("--config", choices=["auto"] + sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="auto")
     parser.add_argument("--dir", help="build directory (absolute or relative to the repo root)")
     parser.add_argument("--target", default="SREngine", help="SREngine (engine with all its modules), all, or any CMake target")
     parser.add_argument("--no-configure", action="store_true", help="skip CMake reconfigure and codegen")
+    parser.add_argument("--force-configure", action="store_true",
+                        help="reconfigure even if no engine file was added/removed and no header or codegen input changed")
     parser.add_argument("--keep-going", action="store_true", help="continue building other targets after an error")
     parser.add_argument("--clean-pch", action="store_true", help="remove precompiled headers so they are rebuilt (stale PCH errors)")
     arguments = parser.parse_args()
 
-    buildDirectory = os.path.join(ROOT_DIRECTORY, arguments.dir or DEFAULT_BUILD_DIRECTORIES[arguments.config])
+    runningProcesses = FindRunningBuildProcesses()
+    if runningProcesses:
+        print(f"build.py : another build is running ({', '.join(runningProcesses)}), probably from the IDE. "
+              "Two builds in one directory corrupt ninja state; wait for it to finish and retry.")
+        return 3
+
+    buildDirectory, source = GetBuildDirectory(arguments.config, arguments.dir)
+    print(f"build.py : build directory from {source}")
     cache = ReadCache(buildDirectory)
     if cache is None:
         print(f"build.py : no CMakeCache.txt in {buildDirectory}. Configure it once from the IDE first.")
@@ -160,11 +246,24 @@ def Main():
     allErrors = []
     with open(logPath, "w", encoding="utf-8") as logFile:
         if not arguments.no_configure:
-            code, errors = RunStep("configure + codegen", [cmakePath, "-S", ROOT_DIRECTORY, "-B", buildDirectory], environment, logFile)
-            allErrors.extend(errors)
-            if code != 0:
-                PrintErrors(allErrors, logPath)
-                return code
+            manifest = BuildConfigureManifest()
+            previousManifest = None if arguments.force_configure else ReadConfigureManifest(buildDirectory)
+
+            if previousManifest == manifest:
+                print("build.py : configure skipped - no engine files added/removed, no headers or codegen inputs changed "
+                      "since the last configure (--force-configure to run it)")
+            else:
+                if previousManifest is not None:
+                    print(f"build.py : configure inputs changed: {DescribeManifestChanges(previousManifest, manifest)}")
+
+                WriteConfigureManifest(buildDirectory, None)
+                code, errors = RunStep("configure + codegen", [cmakePath, "-S", ROOT_DIRECTORY, "-B", buildDirectory], environment, logFile)
+                allErrors.extend(errors)
+                if code != 0:
+                    PrintErrors(allErrors, logPath)
+                    return code
+
+                WriteConfigureManifest(buildDirectory, manifest)
 
         if arguments.clean_pch:
             CleanPrecompiledHeaders(buildDirectory)

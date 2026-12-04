@@ -408,6 +408,10 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestDatagrams()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         if (!TestVersionMismatch()) {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
@@ -503,6 +507,84 @@ namespace SR_CORE_NS::Tests {
         if (!isRoundTripMeasured) {
             SR_ERROR("SocketTransportTest::TestMessages() : round trip time is not measured!");
             return false;
+        }
+
+        return true;
+    }
+
+    bool SocketTransportTest::TestDatagrams() {
+        Peer server(1);
+        Peer client(1);
+
+        if (!ConnectPeers(server, client)) {
+            return false;
+        }
+
+        const bool isBound = PollUntil(server, client, [&server, &client]() {
+            return server.transport.IsDatagramActive(server.connection) && client.transport.IsDatagramActive(client.connection);
+        });
+
+        if (!isBound) {
+            SR_ERROR("SocketTransportTest::TestDatagrams() : UDP is not bound!");
+            return false;
+        }
+
+        /// Последнее не помещается в датаграмму и идет по TCP, поэтому порядок не проверяется
+        constexpr uint32_t messagesCount = 20;
+        constexpr uint32_t largeMessageSize = 4096;
+
+        SR_UTILS_NS::Vector<uint8_t> message;
+        for (uint32_t i = 0; i < messagesCount; ++i) {
+            const uint32_t size = i + 1 == messagesCount ? largeMessageSize : static_cast<uint32_t>(sizeof(uint32_t)) + i;
+            message.resize(size);
+            memcpy(message.data(), &i, sizeof(i));
+
+            for (uint32_t j = sizeof(i); j < size; ++j) {
+                message[j] = static_cast<uint8_t>(i + j);
+            }
+
+            const bool isSent = client.transport.Send(client.connection, SR_NETWORK_NS::NetworkChannel::Unreliable, message.data(), size)
+                && server.transport.Send(server.connection, SR_NETWORK_NS::NetworkChannel::Unreliable, message.data(), size);
+
+            if (!isSent) {
+                SR_ERROR("SocketTransportTest::TestDatagrams() : failed to send message {}!", i);
+                return false;
+            }
+        }
+
+        if (!PollUntil(server, client, [&server, &client]() { return server.events.size() >= messagesCount && client.events.size() >= messagesCount; })) {
+            SR_ERROR("SocketTransportTest::TestDatagrams() : received {} and {} of {} messages!", server.events.size(), client.events.size(), messagesCount);
+            return false;
+        }
+
+        const std::array<Peer*, 2> peers = { &server, &client };
+        for (auto&& pPeer : peers) {
+            std::array<bool, messagesCount> isReceived { };
+
+            for (auto&& event : pPeer->events) {
+                if (event.type != SR_NETWORK_NS::TransportEventType::Message || event.connection != pPeer->connection ||
+                    event.channel != SR_NETWORK_NS::NetworkChannel::Unreliable || event.data.size() < sizeof(uint32_t)
+                ) {
+                    SR_ERROR("SocketTransportTest::TestDatagrams() : unexpected event!");
+                    return false;
+                }
+
+                uint32_t number = 0;
+                memcpy(&number, event.data.data(), sizeof(number));
+
+                const uint32_t size = number + 1 == messagesCount ? largeMessageSize : static_cast<uint32_t>(sizeof(uint32_t)) + number;
+                bool isValid = number < messagesCount && !isReceived[number] && event.data.size() == size;
+                for (uint32_t j = sizeof(number); isValid && j < size; ++j) {
+                    isValid = event.data[j] == static_cast<uint8_t>(number + j);
+                }
+
+                if (!isValid) {
+                    SR_ERROR("SocketTransportTest::TestDatagrams() : message {} is corrupted or repeated!", number);
+                    return false;
+                }
+
+                isReceived[number] = true;
+            }
         }
 
         return true;

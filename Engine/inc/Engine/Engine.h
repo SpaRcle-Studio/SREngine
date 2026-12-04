@@ -120,6 +120,13 @@ namespace SR_CORE_NS {
         /// @method @evaluate
         SR_NODISCARD bool IsFullscreen() const;
 
+        /// Команды запуска для игры - аргументы командной строки "+команда параметры" (CLIManager::GetLaunchCommands)
+        /// @method @evaluate
+        SR_NODISCARD uint32_t GetLaunchCommandsCount() const;
+        /// "команда параметры", пусто - нет такой
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::String GetLaunchCommand(uint32_t index) const;
+
         SR_NODISCARD SR_UTILS_NS::Debug& GetDebugger() const;
 
     public:

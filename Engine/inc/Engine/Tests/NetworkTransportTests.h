@@ -67,6 +67,7 @@ namespace SR_CORE_NS::Tests {
 
     private:
         bool TestMessages();
+        bool TestDatagrams();
         bool TestVersionMismatch();
         bool TestDisconnect();
         bool TestRefused();

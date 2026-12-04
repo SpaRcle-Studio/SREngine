@@ -1200,7 +1200,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::Separator();
 
             if (SR_IMMEDIATE_GUI_NS::MenuItem("Close Project", nullptr, false, isProjectOpened)) {
-                SR_UTILS_NS::CLIManager::Instance().SetProjectPath(std::nullopt);
+                SR_UTILS_NS::CLIManager::Instance().SetProjectPath({});
                 GetEngine()->Reload();
             }
 

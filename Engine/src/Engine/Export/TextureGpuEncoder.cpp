@@ -10,6 +10,7 @@
     #define CL_TARGET_OPENCL_VERSION 120
     #include <CL/cl.h>
     #include <TextureComputeSources.h>
+    #include <zlib/zlib.h>
 #endif
 
 namespace SR_CORE_NS {
@@ -118,13 +119,24 @@ namespace SR_CORE_NS {
                 return codec.encoder && codec.initialize ? &codec : nullptr;
             }
             codec.attempted = true;
-            SR_UTILS_NS::Vector<const char*> sources;
-            TextureComputeSources::Get(index, sources);
-            if (sources.empty()) {
+            auto&& compressedSource = TextureComputeSources::Get(index);
+            if (!compressedSource.pData) {
                 return nullptr;
             }
+
+            SR_UTILS_NS::String source;
+            source.resize(compressedSource.size);
+            uLongf sourceSize = compressedSource.size;
+            if (uncompress(reinterpret_cast<Bytef*>(source.data()), &sourceSize, compressedSource.pData, compressedSource.compressedSize) != Z_OK
+                || sourceSize != compressedSource.size) {
+                SR_WARN("TextureGpuEncoder::State::GetCodec() : failed to unpack OpenCL codec {}; using CPU.", index);
+                return nullptr;
+            }
+
+            const char* pSource = source.data();
+            const size_t sourceLength = source.size();
             cl_int error = CL_SUCCESS;
-            codec.program = clCreateProgramWithSource(context, static_cast<cl_uint>(sources.size()), sources.data(), nullptr, &error);
+            codec.program = clCreateProgramWithSource(context, 1, &pSource, &sourceLength, &error);
             if (!codec.program || error != CL_SUCCESS) {
                 return nullptr;
             }

@@ -18,6 +18,20 @@ except ImportError:
 except Exception:
     print('Failed to import clang.cindex! Please install "clang" package!')
 
+# Property tags consumed by the codegen itself and documentation commands. Every other tag of a property is kept in
+# Reflection::Property (AddTag): its meaning belongs to the runtime system that reads it
+CODEGEN_PROPERTY_TAGS = {
+    'property', 'virtualProperty', 'condition', 'loadCondition', 'customArg', 'customArgs', 'debugOnly',
+    'defaultValue', 'resetValue', 'dontClone', 'dontInitNull', 'dontLoad', 'dontSave', 'dontSaveTags', 'dontScript',
+    'drag', 'editorWidth', 'enumFilter', 'getter', 'setter', 'onChanged', 'group', 'hidden', 'inspector', 'noHeader',
+    'notNull', 'private', 'range', 'readOnly', 'displayName',
+}
+
+DOCUMENTATION_COMMANDS = {
+    'brief', 'details', 'param', 'tparam', 'return', 'returns', 'note', 'warning', 'see', 'sa', 'p', 'todo',
+    'deprecated', 'code', 'endcode',
+}
+
 
 def has_default_constructor(cls):
     """Проверяет, можно ли создать объект без аргументов"""
@@ -134,6 +148,37 @@ def extract_special_tag_comment_data(node, tag):
         return None
 
     return raw_comment[start + 1:end]
+
+
+def extract_runtime_property_tags(node):
+    """ /// @property @replicated @someTag(argument) -> [('replicated', ''), ('someTag', 'argument')] """
+    raw_comment = node.raw_comment
+    if not raw_comment:
+        return []
+
+    tags = []
+    for match in re.finditer(r'(?<![\w@])@([A-Za-z_]\w*)', raw_comment):
+        name = match.group(1)
+        if name in CODEGEN_PROPERTY_TAGS or name in DOCUMENTATION_COMMANDS or any(tag[0] == name for tag in tags):
+            continue
+
+        argument = ''
+        end = match.end()
+        if end < len(raw_comment) and raw_comment[end] == '(':
+            deep = 0
+            for i in range(end, len(raw_comment)):
+                if raw_comment[i] == '(':
+                    deep += 1
+                elif raw_comment[i] == ')':
+                    deep -= 1
+                    if deep == 0:
+                        # an argument continued on the next comment line becomes one line of a C++ string literal
+                        argument = re.sub(r'\s*\n\s*///\s*', ' ', raw_comment[end + 1:i]).strip()
+                        break
+
+        tags.append((name, argument))
+
+    return tags
 
 
 def extract_all_special_tags_comment_data(node, tag):
@@ -468,6 +513,8 @@ def process_property(property_obj: reflection_utils.CPPProperty, clang_child):
     property_obj.dontSave = has_special_tag_comment(clang_child, 'dontSave')
     property_obj.dontClone = has_special_tag_comment(clang_child, 'dontClone')
     property_obj.dontScript = has_special_tag_comment(clang_child, 'dontScript')
+
+    property_obj.tags = extract_runtime_property_tags(clang_child)
 
     if property_obj.dontSave:
         property_obj.dontLoad = True
@@ -1186,10 +1233,18 @@ ALLOWED_NODE_KINDS = {
     clang.cindex.CursorKind.FUNCTION_DECL, clang.cindex.CursorKind.FUNCTION_TEMPLATE
 }
 
-def parse_header_tree(logger, deep, parent_node, code_structure, namespaces, context: codegen_context.CodegenContext):
-    if not parent_node.location.file:
-        return
+_valid_file_cache: dict[str, bool] = {}
 
+
+def is_valid_file_for_codegen(file_name, context: codegen_context.CodegenContext) -> bool:
+    is_valid = _valid_file_cache.get(file_name)
+    if is_valid is None:
+        is_valid = sparcle_utils.normalize_path(file_name) in context.valid_files_for_codegen
+        _valid_file_cache[file_name] = is_valid
+    return is_valid
+
+
+def parse_header_tree(logger, deep, parent_node, code_structure, namespaces, context: codegen_context.CodegenContext):
     try:
         if parent_node.kind not in ALLOWED_NODE_KINDS:
             return
@@ -1203,7 +1258,11 @@ def parse_header_tree(logger, deep, parent_node, code_structure, namespaces, con
     except ValueError:
         return
 
-    if sparcle_utils.normalize_path(parent_node.location.file.name) not in context.valid_files_for_codegen:
+    location_file = parent_node.location.file
+    if not location_file:
+        return
+
+    if not is_valid_file_for_codegen(location_file.name, context):
         for child in parent_node.get_children():
             parse_header_tree(logger, deep + 1, child, code_structure, namespaces, context)
         return
@@ -1250,16 +1309,21 @@ def parse_header_file(logger: logger_utils.Logger, file_path, include_args, cont
     start = perf_counter()
 
     context.valid_files_for_codegen = set(sparcle_utils.normalize_path(os.path.abspath(f)) for f in context.files_for_codegen)
+    _valid_file_cache.clear()
 
     for node in translation_unit.cursor.get_children():
         parse_header_tree(logger, 0, node, code_structure, [], context)
+
+    classes_by_name = {}
+    for cls in code_structure.sparcle_classes:
+        classes_by_name.setdefault(cls.name, cls)
 
     # pass noCopyable, noMovable to inherited classes
     for i in range(8):
         for cls in code_structure.sparcle_classes:
             for inherited_class_name in cls.inherited_classes:
                 inherited_class_name = inherited_class_name.split('::')[-1]
-                inherited_class = code_structure.find_class_by_name(inherited_class_name)
+                inherited_class = classes_by_name.get(inherited_class_name)
                 if inherited_class:
                     if inherited_class.no_copyable:
                         cls.no_copyable = True

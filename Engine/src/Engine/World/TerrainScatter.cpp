@@ -7,6 +7,7 @@
 
 #include <Utils/Platform/Platform.h>
 #include <Utils/FileSystem/PathDataAccessor.h>
+#include <Utils/Math/DeterministicMath.h>
 
 #include <Codegen/TerrainScatter.generated.hpp>
 
@@ -84,6 +85,7 @@ namespace SR_CORE_NS {
         SR_MATH_NS::FVector3 up;
         SR_MATH_NS::FVector3 normal;
         uint32_t hash = 0;
+        uint64_t cellKey = 0;
     };
 
     struct TerrainScatterLayerPass {
@@ -683,7 +685,8 @@ namespace SR_CORE_NS {
                                 .hit = hit,
                                 .up = point.up,
                                 .normal = point.normal,
-                                .hash = h3
+                                .hash = h3,
+                                .cellKey = cellKey
                             });
                         }
                     }
@@ -701,9 +704,14 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<int32_t> groupIndices(layer.prototypes.size(), -1);
 
             /// Зазор и лимит жадные: побеждает обработанный раньше. Порядок треугольников у чанков разного LOD разный,
-            /// поэтому кандидаты идут по хешу - из двух близких объектов на всех LOD остаётся один и тот же
+            /// поэтому кандидаты идут по хешу - из двух близких объектов на всех LOD остаётся один и тот же.
+            /// Хеш общий у ячеек столбца (нависания, обрывы): при равных порядок задаёт ячейка, иначе он зависел бы
+            /// от обхода треугольников и реализации std::sort
             std::sort(candidates.begin(), candidates.end(), [](const TerrainScatterCandidate& left, const TerrainScatterCandidate& right) {
-                return left.hash < right.hash;
+                if (left.hash != right.hash) {
+                    return left.hash < right.hash;
+                }
+                return left.cellKey < right.cellKey;
             });
 
             for (auto&& candidate : candidates) {
@@ -740,7 +748,10 @@ namespace SR_CORE_NS {
 
                 const uint32_t h5 = TerrainScatterNoise::Hash(h4 ^ 0xE6546B64U);
                 const float_t yaw = layer.randomYaw ? TerrainScatterNoise::ToFloat(h5) * 6.28318530718f : 0.f;
-                const SR_MATH_NS::FVector3 axisX = tangent * std::cos(yaw) + bitangent * std::sin(yaw);
+                float_t yawSin = 0.f;
+                float_t yawCos = 1.f;
+                SR_MATH_NS::Deterministic::SinCos(yaw, yawSin, yawCos);
+                const SR_MATH_NS::FVector3 axisX = tangent * yawCos + bitangent * yawSin;
                 /// Z = X x Y: правая тройка, модель не зеркалится
                 const SR_MATH_NS::FVector3 axisZ = axisX.Cross(axisY);
 

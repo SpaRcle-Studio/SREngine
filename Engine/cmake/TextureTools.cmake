@@ -174,7 +174,7 @@ if(SR_TEXTURE_USE_OPENCL AND TARGET OpenCL::OpenCL)
         string(REPLACE "[[maybe_unused]]" "" SR_KERNEL_SOURCE "${SR_KERNEL_SOURCE}")
         set(${SR_OUTPUT} "${SR_KERNEL_SOURCE}" PARENT_SCOPE)
     endfunction()
-    set(SR_CL_CASES "")
+    set(SR_CL_KERNEL_FILES "")
     foreach(SR_BC_CODEC IN ITEMS 1 2 3 4 5 7)
         SR_TEXTURE_EXPAND_KERNEL("${SR_TEXTURE_VENDOR_DIR}/cmp_core/shaders/bc${SR_BC_CODEC}_encode_kernel.cpp" SR_CL_SOURCE)
         # OpenCL C uses ulong for 64-bit integers. Adapt the embedded copy only.
@@ -212,16 +212,22 @@ if(SR_TEXTURE_USE_OPENCL AND TARGET OpenCL::OpenCL)
     *(__global CMP_BC15Options*)storage = options;
 }\n")
         endif()
-        string(APPEND SR_CL_CASES "            case ${SR_BC_CODEC}:\n")
-        string(LENGTH "${SR_CL_SOURCE}" SR_CL_LENGTH)
-        set(SR_CL_POSITION 0)
-        while(SR_CL_POSITION LESS SR_CL_LENGTH)
-            string(SUBSTRING "${SR_CL_SOURCE}" ${SR_CL_POSITION} 8000 SR_CL_CHUNK)
-            string(APPEND SR_CL_CASES "                sources.emplace_back(R\"SR_COMPUTE(${SR_CL_CHUNK})SR_COMPUTE\");\n")
-            math(EXPR SR_CL_POSITION "${SR_CL_POSITION} + 8000")
-        endwhile()
-        string(APPEND SR_CL_CASES "                return;\n")
+        set(SR_CL_KERNEL_FILE "${CMAKE_CURRENT_BINARY_DIR}/TextureTools/OpenCL/bc${SR_BC_CODEC}.cl")
+        file(WRITE "${SR_CL_KERNEL_FILE}" "${SR_CL_SOURCE}")
+        list(APPEND SR_CL_KERNEL_FILES "${SR_BC_CODEC}=${SR_CL_KERNEL_FILE}")
     endforeach()
+    set(SR_CL_PACKED_FILE "${CMAKE_CURRENT_BINARY_DIR}/TextureTools/OpenCL/PackedSources.inl")
+    execute_process(
+        COMMAND "${SR_PYTHON_EXECUTABLE}" "${SR_CMAKE_ROOT_SOURCE_DIRECTORY}/CI/scripts/pack_opencl_kernels.py"
+            --output "${SR_CL_PACKED_FILE}" --sources ${SR_CL_KERNEL_FILES}
+        RESULT_VARIABLE SR_CL_PACK_RESULT
+        OUTPUT_VARIABLE SR_CL_PACK_OUTPUT
+        ERROR_VARIABLE SR_CL_PACK_ERROR)
+    if(NOT SR_CL_PACK_RESULT EQUAL 0)
+        message(FATAL_ERROR "[SpaRcle Engine] Texture export: OpenCL kernel packing failed:\n${SR_CL_PACK_OUTPUT}\n${SR_CL_PACK_ERROR}")
+    endif()
+    message(STATUS "[SpaRcle Engine] Texture export: ${SR_CL_PACK_OUTPUT}")
+    file(READ "${SR_CL_PACKED_FILE}" SR_CL_PACKED_SOURCES)
     configure_file("${CORE_ROOT_DIR}/cmake/TextureComputeSources.h.in"
         "${CMAKE_CURRENT_BINARY_DIR}/TextureTools/TextureComputeSources.h" @ONLY)
     target_include_directories(Engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/TextureTools")

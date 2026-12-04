@@ -548,6 +548,19 @@ namespace SR_CORE_NS {
         return pWindow && pWindow->IsFullScreen();
     }
 
+    uint32_t Engine::GetLaunchCommandsCount() const {
+        return static_cast<uint32_t>(SR_UTILS_NS::CLIManager::Instance().GetLaunchCommands().size());
+    }
+
+    SR_UTILS_NS::String Engine::GetLaunchCommand(uint32_t index) const {
+        auto&& commands = SR_UTILS_NS::CLIManager::Instance().GetLaunchCommands();
+        if (index >= commands.size()) {
+            return SR_UTILS_NS::String();
+        }
+
+        return commands[index];
+    }
+
     float_t Engine::GetFramerate() const {
         if (m_threadsWorker) {
             static const SR_UTILS_NS::StringAtom deltaTimeKey = "DeltaTime";

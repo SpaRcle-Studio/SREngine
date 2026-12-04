@@ -232,6 +232,7 @@ namespace SR_CORE_NS {
         /// Октодерево, чанки, плотность, правки и трава живут в этих координатах, поэтому сдвиг мира
         /// (FloatingOrigin) их не меняет. Поворот и масштаб пула не учитываются
         SR_NODISCARD SR_MATH_NS::FVector3 GetTerrainOrigin() const;
+        /// @method
         SR_NODISCARD SR_MATH_NS::FVector3 ToTerrainSpace(const SR_MATH_NS::FVector3& worldPosition) const;
 
         SR_NODISCARD TerrainGrass* GetGrass() const noexcept;
@@ -245,6 +246,13 @@ namespace SR_CORE_NS {
         /// Позиция - мировая, переводится в координаты террейна сразу
         /// @method
         void AddDeformation(const TerrainDeformation& deformation);
+        /// То же с позицией в координатах террейна (ToTerrainSpace): в отличие от мировых, они не зависят от сдвигов мира
+        /// и одинаковы у всех процессов с той же сценой
+        /// @method
+        void AddLocalDeformation(const TerrainDeformation& deformation);
+        /// Убирает все правки плотности, затронутые чанки перегенерируются
+        /// @method
+        void ClearDeformations();
 
         /// Добавка к плотности в точке сетки самого детального уровня (координаты точки плотности, см. Density.srsl)
         SR_NODISCARD float_t GetDensityOffset(const SR_MATH_NS::IVector3& point) const;
