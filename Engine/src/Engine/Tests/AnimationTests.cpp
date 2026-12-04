@@ -6,6 +6,10 @@
 
 #include <Graphics/Animations/AnimationChannel.h>
 #include <Graphics/Animations/AnimationPose.h>
+#include <Graphics/Animations/AnimationClip.h>
+
+#include <Utils/FileSystem/FileSystem.h>
+#include <Utils/Serialization/SRASerialization.h>
 
 #include <Codegen/AnimationTests.generated.hpp>
 
@@ -77,7 +81,81 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestClipAssetFormat()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    bool AnimationTest::TestClipAssetFormat() const {
+        const SR_UTILS_NS::Path path = CoreResLoader::GetCachePath().Concat("AnimationTestClip.animation");
+
+        const SR_UTILS_NS::StringView clipFile =
+            "sra format\n"
+            "use tabs: true\n"
+            "0-r:Root\n"
+            "\t1-o:asset\n"
+            "\t\t2-v:type\n"
+            "\t\t\t3-s:AnimationClip\n"
+            "\t\t2-o:ptr\n"
+            "\t\t\t3-o:data\n"
+            "\t\t\t\t4-v:type\n"
+            "\t\t\t\t\t5-s:AnimationClipData\n"
+            "\t\t\t\t4-o:ptr\n"
+            "\t\t\t\t\t5-v:clipName\n"
+            "\t\t\t\t\t\t6-s:Test Take\n"
+            "\t\t\t\t\t5-v:speed\n"
+            "\t\t\t\t\t\t6-f:2\n";
+
+        if (!SR_UTILS_NS::FileSystem::WriteToFile(path.View(), clipFile)) {
+            SR_ERROR("AnimationTest::TestClipAssetFormat() : failed to write test file!");
+            return false;
+        }
+
+        auto&& pAsset = SR_UTILS_NS::Asset::Load<SR_ANIMATIONS_NS::AnimationClip>(path);
+        auto&& pClip = pAsset ? pAsset->GetClip() : nullptr;
+        if (!pClip) {
+            SR_ERROR("AnimationTest::TestClipAssetFormat() : failed to load clip data!");
+            return false;
+        }
+
+        if (pClip->GetClipName() != "Test Take" || !SR_EQUALS(pClip->GetSpeed(), 2.f)) {
+            SR_ERROR("AnimationTest::TestClipAssetFormat() : clip settings are lost!");
+            return false;
+        }
+
+        const SR_UTILS_NS::Path clipPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
+
+        SR_UTILS_NS::String stateData =
+            "sra format\n"
+            "use tabs: true\n"
+            "0-r:Root\n"
+            "\t1-o:state\n"
+            "\t\t2-o:clip\n"
+            "\t\t\t3-v:mode\n"
+            "\t\t\t\t4-s:File\n"
+            "\t\t\t3-v:path\n"
+            "\t\t\t\t4-s:";
+        stateData += clipPath.View();
+        stateData += "\n";
+
+        SR_UTILS_NS::SRADeserializer deserializer;
+        if (!deserializer.LoadFromString(stateData)) {
+            SR_ERROR("AnimationTest::TestClipAssetFormat() : failed to parse state!");
+            return false;
+        }
+
+        SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::AnimationClipState> pState = SRNew<SR_ANIMATIONS_NS::AnimationClipState>();
+        SR_UTILS_NS::Serialization::Load(deserializer, *pState, SR_UTILS_NS::SerializationId::Create("state"));
+
+        auto&& slot = pState->GetClipSlot();
+        if (slot.GetMode() != SR_UTILS_NS::AssetSlotMode::File || slot.GetData<SR_ANIMATIONS_NS::AnimationClipData>() != pClip) {
+            SR_ERROR("AnimationTest::TestClipAssetFormat() : clip slot of the state is not loaded!");
+            return false;
+        }
+
+        return true;
     }
 
     bool AnimationTest::TestChannelSampling() const {

@@ -71,6 +71,12 @@ namespace SR_CORE_GUI_NS {
 
         SetValue(context, feedback, value);
 
+        if (feedback.isChanged && context.onObjectChangedCallback) {
+            if (auto&& pChangedSlot = context.GetValue().GetSRClass()) {
+                context.onObjectChangedCallback(pChangedSlot, context.propertyPath);
+            }
+        }
+
         SR_IMMEDIATE_GUI_NS::PopStyleVar();
 
         SR_IMMEDIATE_GUI_NS::PopID();
@@ -199,12 +205,12 @@ namespace SR_CORE_GUI_NS {
         dataContext.noHeader = true;
 
         /// Данные файла общие для всех владельцев: правки сохраняются кнопкой Save, а не в сцену.
-        if (slot.GetMode() == SR_UTILS_NS::AssetSlotMode::File) {
-            dataContext.onPropertyChangedCallback = nullptr;
-            dataContext.onObjectChangedCallback = nullptr;
-            dataContext.isPropertyOverriddenCallback = nullptr;
-            dataContext.revertPropertyCallback = nullptr;
-        }
+        /// Встроенные данные переопределяются в префабе целым слотом (Draw): значения свойств вроде
+        /// векторов Ref не сериализуются как переопределение отдельного свойства.
+        dataContext.onPropertyChangedCallback = nullptr;
+        dataContext.onObjectChangedCallback = nullptr;
+        dataContext.isPropertyOverriddenCallback = nullptr;
+        dataContext.revertPropertyCallback = nullptr;
 
         const float_t totalWidth = context.fieldWidth + context.fieldTitleWidth;
         dataContext.fieldWidth = totalWidth * 0.7f;

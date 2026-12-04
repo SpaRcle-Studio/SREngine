@@ -54,6 +54,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestCrossFade() const;
         SR_NODISCARD bool TestExitTime() const;
         SR_NODISCARD bool TestSharedDefinition() const;
+        SR_NODISCARD bool TestClipAssetFormat() const;
 
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateBoolCondition(SR_UTILS_NS::StringAtom name, bool value);
         SR_NODISCARD static bool IsPoseTranslation(const SR_ANIMATIONS_NS::AnimationPose& pose, float_t x);

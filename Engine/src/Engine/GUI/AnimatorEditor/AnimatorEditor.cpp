@@ -28,6 +28,10 @@ namespace SR_CORE_GUI_NS {
         : Super("Animator")
     { }
 
+    AnimatorEditor::~AnimatorEditor() {
+        ResetActive();
+    }
+
     void AnimatorEditor::Init() {
         Super::Init();
 
@@ -53,54 +57,82 @@ namespace SR_CORE_GUI_NS {
                 return;
             }
             if (auto&& pAnimator = pEntity.DynamicCast<SR_ANIMATIONS_NS::Animator>()) {
-                m_animator = pAnimator;
-                m_live = true;
-                if (auto&& pGraph = pAnimator->GetGraph()) {
-                    m_keepLiveContext = true;
-                    Inspect(pAnimator->GetGraphPath());
-                    m_keepLiveContext = false;
-                    m_animator = pAnimator;
-                    m_live = true;
-                }
-                else {
-                    Inspect(pAnimator->GetGraphPath());
-                }
+                InspectAnimator(pAnimator);
             }
         });
     }
 
-    void AnimatorEditor::Inspect(const SR_UTILS_NS::Path& path) {
-        if (!m_keepLiveContext) {
-            m_animator.Reset();
-            m_live = false;
+    void AnimatorEditor::SetActiveAsset(const SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr& pAsset) {
+        if (m_pActiveAsset == pAsset) {
+            return;
         }
 
+        if (m_pActiveAsset) {
+            m_pActiveAsset->RemoveUsePoint();
+        }
+
+        m_pActiveAsset = pAsset;
+
+        if (m_pActiveAsset) {
+            m_pActiveAsset->AddUsePoint();
+        }
+    }
+
+    void AnimatorEditor::ResetActive() {
+        SetActiveAsset(SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr());
         m_pActiveGraph.Reset();
-        m_currentFile = path;
+        m_animator.Reset();
+        m_live = false;
+        m_currentFile = SR_UTILS_NS::Path();
+    }
+
+    void AnimatorEditor::Inspect(const SR_UTILS_NS::Path& path) {
+        ResetActive();
 
         if (path.IsEmpty()) {
             return;
         }
 
+        m_currentFile = path;
         m_tab = Tab::Graph;
 
         Open();
         Focus();
 
-        if (m_live && m_animator) {
-            m_pActiveGraph = m_animator->GetGraph();
+        auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
+        auto&& pAsset = SR_UTILS_NS::Asset::Load<SR_ANIMATIONS_NS::AnimationGraphAsset>(loadPath);
+        if (!pAsset || !pAsset->GetGraph()) {
+            SR_ERROR("AnimatorEditor::Inspect() : failed to load animation graph asset: {}", loadPath);
             return;
         }
 
-        auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
-        if (auto&& pAsset = SR_UTILS_NS::Asset::Load<SR_GRAPH_NS::Animations::AnimationGraphAsset>(loadPath)) {
-            m_pActiveGraph = new SR_GRAPH_NS::Animations::AnimationGraph();
-            pAsset->GetData().CloneTo(*m_pActiveGraph);
-            m_pActiveGraph->SetAsset(pAsset.Get());
+        SetActiveAsset(pAsset);
+        m_pActiveGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+        pAsset->GetGraph()->CloneTo(*m_pActiveGraph);
+    }
+
+    void AnimatorEditor::InspectAnimator(const SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator>& pAnimator) {
+        ResetActive();
+
+        if (!pAnimator) {
+            return;
         }
-        else {
-            SR_ERROR("AnimatorEditor::SetGraphPath() : failed to load animation graph asset: {}", loadPath);
+
+        pAnimator->SyncSources();
+
+        m_animator = pAnimator;
+        m_live = true;
+        m_pActiveGraph = pAnimator->GetGraph();
+        m_currentFile = pAnimator->GetGraphPath();
+        m_tab = Tab::Graph;
+
+        auto&& slot = pAnimator->GetGraphSlot();
+        if (slot.GetMode() == SR_UTILS_NS::AssetSlotMode::File) {
+            SetActiveAsset(SR_UTILS_NS::DynamicPointerCast<SR_ANIMATIONS_NS::AnimationGraphAsset>(slot.GetAsset()));
         }
+
+        Open();
+        Focus();
     }
 
     void AnimatorEditor::DrawNodeEditor() {
@@ -121,12 +153,16 @@ namespace SR_CORE_GUI_NS {
             m_nodeGraphEditor->ResetEditor();
         }
 
+        /// источник графа у Animator могли сменить в инспекторе
+        if (m_live && m_animator && m_animator->GetGraph() != m_pActiveGraph.Get()) {
+            InspectAnimator(m_animator);
+        }
+
         if (m_pActiveGraph && m_live) {
             SR_IMMEDIATE_GUI_NS::SameLine();
             if (SR_IMMEDIATE_GUI_NS::ButtonColoredText("Disable live mode", SR_MATH_NS::FColor(1.0f, 0.25f, 0.25f, 1.0f), SR_MATH_NS::FVector2(lineHeight * 7.f, 0.f))) {
-                m_live = false;
-                m_animator.Reset();
-                Inspect(m_pActiveGraph->GetPath());
+                /// встроенный граф вне Animator не открыть
+                Inspect(m_currentFile);
             }
         }
 
@@ -139,9 +175,13 @@ namespace SR_CORE_GUI_NS {
         const auto size = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
         if (SR_IMMEDIATE_GUI_NS::BeginChild("Node Editor")) {
             m_backgroundText.clear();
-            if (auto&& pAsset = m_pActiveGraph ? m_pActiveGraph->GetAsset() : nullptr) {
+            if (m_pActiveAsset) {
                 m_backgroundText = "Animator: ";
-                m_backgroundText += pAsset->GetResourcePath().View();
+                m_backgroundText += m_pActiveAsset->GetResourcePath().View();
+            }
+            else if (m_pActiveGraph && m_live && m_animator) {
+                m_backgroundText = "Animator: embedded in ";
+                m_backgroundText += m_animator->GetGameObject()->GetName();
             }
             if (!IsStateMachineActive() && m_tab == Tab::StateMachine) {
                 m_nodeGraphEditor->ClearSelection();
@@ -481,14 +521,23 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        if (auto&& pAsset = m_pActiveGraph->GetAsset()) {
-            /// в live-режиме активный граф и есть данные ассета: CloneTo в самого себя пересоздал бы ноды под ногами редактора
-            if (pAsset->GetDataPtr() != m_pActiveGraph) {
-                m_pActiveGraph->CloneTo(pAsset->GetDataMutable());
-            }
-            if (!pAsset->SaveAsset()) {
-                SR_ERROR("AnimatorEditor::TopPanelSave() : failed to save asset \"{}\"!", pAsset->GetResourcePath());
-            }
+        if (!m_pActiveAsset) {
+            SR_LOG("AnimatorEditor::TopPanelSave() : the graph is embedded, it is saved with the scene or prefab");
+            return;
+        }
+
+        auto&& pAssetGraph = m_pActiveAsset->GetGraph();
+        if (!pAssetGraph) {
+            SR_ERROR("AnimatorEditor::TopPanelSave() : asset \"{}\" has no graph!", m_pActiveAsset->GetResourcePath());
+            return;
+        }
+
+        if (pAssetGraph != m_pActiveGraph.Get()) {
+            m_pActiveGraph->CloneTo(*pAssetGraph);
+        }
+
+        if (!m_pActiveAsset->SaveAsset()) {
+            SR_ERROR("AnimatorEditor::TopPanelSave() : failed to save asset \"{}\"!", m_pActiveAsset->GetResourcePath());
         }
     }
 

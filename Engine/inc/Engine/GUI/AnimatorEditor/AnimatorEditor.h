@@ -31,10 +31,13 @@ namespace SR_CORE_GUI_NS {
         };
     public:
         AnimatorEditor();
-        ~AnimatorEditor() override = default;
+        ~AnimatorEditor() override;
 
     public:
+        /// Копия графа из файла, правки попадают в файл при сохранении
         void Inspect(const SR_UTILS_NS::Path& path);
+        /// Live-режим: граф Animator (из файла или встроенный) правится на месте
+        void InspectAnimator(const SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator>& pAnimator);
         void Init() override;
 
     protected:
@@ -53,8 +56,13 @@ namespace SR_CORE_GUI_NS {
         /// Состояние машины в экземпляре графа инспектируемого Animator, nullptr вне live-режима
         SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetLiveStateMachineRuntime(const SR_ANIMATIONS_NS::AnimationStateMachine* pMachine) const;
 
+        void ResetActive();
+        void SetActiveAsset(const SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr& pAsset);
+
     protected:
         SR_ANIMATIONS_NS::AnimationGraph::Ptr m_pActiveGraph;
+        /// nullptr у встроенного графа: он сохраняется вместе со сценой или префабом
+        SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr m_pActiveAsset;
         SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
         SR_HTYPES_NS::WeakRef<SR_ANIMATIONS_NS::AnimationGraphNodeStateMachine> m_pActiveStateMachine;
 
@@ -66,7 +74,6 @@ namespace SR_CORE_GUI_NS {
 
         bool m_skipInspect = false;
         bool m_skipSync = false;
-        bool m_keepLiveContext = false;
         bool m_live = false;
 
         Tab m_tab = Tab::Graph;
