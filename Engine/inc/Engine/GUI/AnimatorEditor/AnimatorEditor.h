@@ -5,13 +5,19 @@
 #ifndef SR_ENGINE_GUI_ANIMATOR_EDITOR_H
 #define SR_ENGINE_GUI_ANIMATOR_EDITOR_H
 
-#include <Engine/GUI/AnimatorEditor/AnimatorEditorStateMachine.h>
+#include <Engine/stdInclude.h>
 
 #include <Graphics/GUI/NodeWidget.h>
-#include <Graphics/Animations/AnimationGraphNode.h>
+#include <Graphics/Animations/AnimationGraph.h>
 
 #include <Utils/Resources/Asset.h>
 #include <Utils/Types/RefObject.h>
+
+namespace SR_ANIMATIONS_NS {
+    class Animator;
+    class AnimationStateMachine;
+    struct AnimationStateMachineRuntime;
+}
 
 namespace SR_CORE_GUI_NS {
     class ObjectPropertyDrawer;
@@ -44,6 +50,8 @@ namespace SR_CORE_GUI_NS {
         void OnNodeTypeSelected(SR_UTILS_NS::StringAtom type, SR_MATH_NS::FVector2 pos) override;
 
         SR_NODISCARD bool IsStateMachineActive() const { return m_tab == Tab::StateMachine && m_pActiveStateMachine; }
+        /// Состояние машины в экземпляре графа инспектируемого Animator, nullptr вне live-режима
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetLiveStateMachineRuntime(const SR_ANIMATIONS_NS::AnimationStateMachine* pMachine) const;
 
     protected:
         SR_ANIMATIONS_NS::AnimationGraph::Ptr m_pActiveGraph;
