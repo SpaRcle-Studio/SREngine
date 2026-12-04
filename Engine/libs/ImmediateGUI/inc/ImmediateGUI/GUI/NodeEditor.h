@@ -42,6 +42,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     class LinkInstance {
     public:
         LinkInstance() = default;
+        virtual ~LinkInstance() = default;
 
         SR_NODISCARD InputPinInstance* GetInputPin() const { return m_pInputPin; }
         SR_NODISCARD OutputPinInstance* GetOutputPin() const { return m_pOutputPin; }

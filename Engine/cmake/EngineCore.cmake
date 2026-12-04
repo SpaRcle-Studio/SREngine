@@ -156,6 +156,10 @@ list(APPEND SR_CORE_LINK_LIBRARIES ImmediateGUI)
 
 target_link_libraries(Engine PUBLIC ${SR_CORE_LINK_LIBRARIES})
 
+if (SR_COMMON_GIT_METADATA)
+    target_link_libraries(Engine PRIVATE cmake_git_version_tracking)
+endif()
+
 include(${CORE_ROOT_DIR}/cmake/TextureTools.cmake)
 
 target_include_directories(Engine PUBLIC ${CORE_ROOT_DIR}/inc)
