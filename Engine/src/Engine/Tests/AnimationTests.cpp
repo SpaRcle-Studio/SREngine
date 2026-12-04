@@ -18,6 +18,7 @@
 #include <Graphics/Animations/AnimationClipPlayback.h>
 #include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/Skeleton.h>
+#include <Graphics/Animations/Retarget/RetargetReferencePoseDeltaAlgorithm.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -385,6 +386,10 @@ namespace SR_CORE_NS::Tests {
         }
 
         if (!TestBlendByIntRetarget()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestRetargetAlignment()) {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
@@ -1365,6 +1370,58 @@ namespace SR_CORE_NS::Tests {
 
         if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(8.f)) {
             SR_ERROR("AnimationTest::TestMachineWithoutPose() : machine node without pose must not blend the reference pose!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestRetargetAlignment() const {
+        const SR_MATH_NS::Quaternion rotation = SR_MATH_NS::Quaternion::AngleAxis(73.f, SR_MATH_NS::FVector3(1.f, 2.f, -0.5f).Normalized());
+
+        auto&& checkAlignment = [&rotation](const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& from, SR_UTILS_NS::StringView name) {
+            SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> to;
+            for (auto&& direction : from) {
+                to.emplace_back(rotation * direction);
+            }
+
+            const SR_MATH_NS::Quaternion alignment = SR_ANIMATIONS_NS::RetargetReferencePoseDeltaAlgorithm::FitAlignment(from, to);
+            for (uint32_t i = 0; i < from.size(); ++i) {
+                const float_t angle = SR_MATH_NS::FVector3::Angle(alignment * from[i], to[i]);
+                if (angle > 0.1f) {
+                    SR_ERROR("AnimationTest::TestRetargetAlignment() : {} - direction {} is not aligned, error {} degrees!", name, i, angle);
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        /// потомки в близких направлениях: первичное направление - их сумма
+        if (!checkAlignment({ SR_MATH_NS::FVector3(1.f, 0.f, 0.f), SR_MATH_NS::FVector3(0.9f, 0.3f, 0.f).Normalized(), SR_MATH_NS::FVector3(0.8f, -0.2f, 0.4f).Normalized() }, "fan")) {
+            return false;
+        }
+
+        /// потомки в разные стороны: первичное направление - первый потомок
+        if (!checkAlignment({ SR_MATH_NS::FVector3(0.f, 1.f, 0.f), SR_MATH_NS::FVector3(1.f, -0.3f, 0.f).Normalized(), SR_MATH_NS::FVector3(-1.f, -0.3f, 0.f).Normalized() }, "spread")) {
+            return false;
+        }
+
+        if (!checkAlignment({ SR_MATH_NS::FVector3(0.f, 0.f, 1.f) }, "single")) {
+            return false;
+        }
+
+        /// направления симметричны, но не совмещаются одним поворотом: результат не должен наклонять ось симметрии вбок при любом порядке
+        const SR_MATH_NS::FVector3 up = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+        const SR_MATH_NS::FVector3 fromLeft = SR_MATH_NS::FVector3(1.f, -0.15f, 0.07f).Normalized();
+        const SR_MATH_NS::FVector3 fromRight = SR_MATH_NS::FVector3(-1.f, -0.15f, 0.07f).Normalized();
+        const SR_MATH_NS::FVector3 toLeft = SR_MATH_NS::FVector3(0.76f, -0.63f, -0.15f).Normalized();
+        const SR_MATH_NS::FVector3 toRight = SR_MATH_NS::FVector3(-0.76f, -0.63f, -0.15f).Normalized();
+
+        const SR_MATH_NS::Quaternion symmetric = SR_ANIMATIONS_NS::RetargetReferencePoseDeltaAlgorithm::FitAlignment({ fromRight, up, fromLeft }, { toRight, up, toLeft });
+        const SR_MATH_NS::FVector3 alignedUp = symmetric * up;
+        if (SR_MATH_NS::Abs(alignedUp.x) > 0.01f) {
+            SR_ERROR("AnimationTest::TestRetargetAlignment() : symmetric directions tilt the symmetry axis sideways, x = {}!", alignedUp.x);
             return false;
         }
 
