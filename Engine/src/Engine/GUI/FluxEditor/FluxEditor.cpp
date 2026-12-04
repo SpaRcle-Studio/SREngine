@@ -383,11 +383,10 @@ namespace SR_CORE_GUI_NS {
             InspectAnimator(m_animator);
         }
 
-        /// undo загружает граф аниматора заново, граф позы мог стать другим объектом
+        /// undo загружает граф аниматора заново, граф позы мог стать другим объектом; открытая машина
+        /// находится в нём по тому же идентификатору узла
         if (m_animationGraph && m_pGraph.Get() != m_animationGraph->GetPoseGraph()) {
             m_pGraph = m_animationGraph->GetPoseGraph();
-            m_machineNodeId = SR_ID_INVALID;
-            m_subMachinePath.clear();
             m_nodeGraphEditor->ClearSelection();
             m_nodeGraphEditor->ResetEditor();
         }
@@ -651,8 +650,17 @@ namespace SR_CORE_GUI_NS {
 
         const SR_FLUX_NS::FluxGraphDomain domain = m_pGraph->GetDomain();
 
-        auto&& isMatch = [this](SR_UTILS_NS::StringView name) {
-            return m_createNodeSearch.empty() || SR_UTILS_NS::StringUtils::CheckSearchMatch(m_createNodeSearch, name);
+        m_paletteItems.clear();
+
+        auto&& addItem = [this](SR_UTILS_NS::StringAtom category, SR_UTILS_NS::StringAtom label, const SR_FLUX_NS::FluxGraphNode& node, const SR_FLUX_NS::FluxNativeNode* pPrototype) {
+            if (!m_createNodeSearch.empty() && !SR_UTILS_NS::StringUtils::CheckSearchMatch(m_createNodeSearch, label.ToStringView())) {
+                return;
+            }
+            auto&& item = m_paletteItems.emplace_back();
+            item.category = category;
+            item.label = label;
+            item.node = node;
+            item.pPrototype = pPrototype;
         };
 
         for (auto&& name : SR_UTILS_NS::EnumReflector::GetNames<SR_FLUX_NS::FluxGraphNodeType>()) {
@@ -681,35 +689,25 @@ namespace SR_CORE_GUI_NS {
                 if (auto&& pMeta = SR_UTILS_NS::Factory::Instance().GetType(object)) {
                     pMeta->ForEachMethod([&](const SR_UTILS_NS::Reflection::Method& method, uint64_t) {
                         node.SetCallable({ object, method.GetName() });
-                        if (SR_FLUX_NS::FluxGraph::IsNodeAllowed(domain, node) && isMatch(method.GetName().ToStringView()) && SR_IMMEDIATE_GUI_NS::MenuItem(method.GetName().c_str())) {
-                            onSelected(node);
+                        if (SR_FLUX_NS::FluxGraph::IsNodeAllowed(domain, node)) {
+                            addItem("Math", method.GetName(), node, nullptr);
                         }
                     });
                 }
                 continue;
             }
 
-            if (!SR_FLUX_NS::FluxGraph::IsNodeAllowed(domain, node) || !isMatch(name.ToStringView())) {
-                continue;
-            }
-
-            if (SR_IMMEDIATE_GUI_NS::MenuItem(name.c_str())) {
-                onSelected(node);
+            if (SR_FLUX_NS::FluxGraph::IsNodeAllowed(domain, node)) {
+                addItem(GetPaletteCategory(type), name, node, nullptr);
             }
         }
 
         if (domain == SR_FLUX_NS::FluxGraphDomain::Logic) {
             for (auto&& function : m_pGraph->GetFunctions()) {
-                const SR_UTILS_NS::String label = SR_FORMAT("Call {}", function.GetName());
-                if (!isMatch(label)) {
-                    continue;
-                }
-                if (SR_IMMEDIATE_GUI_NS::MenuItem(label.c_str())) {
-                    SR_FLUX_NS::FluxGraphNode node;
-                    node.SetType(SR_FLUX_NS::FluxGraphNodeType::CallFunction);
-                    node.SetName(function.GetName());
-                    onSelected(node);
-                }
+                SR_FLUX_NS::FluxGraphNode node;
+                node.SetType(SR_FLUX_NS::FluxGraphNodeType::CallFunction);
+                node.SetName(function.GetName());
+                addItem("Functions", SR_FORMAT("Call {}", function.GetName()), node, nullptr);
             }
         }
 
@@ -727,16 +725,71 @@ namespace SR_CORE_GUI_NS {
         }
 
         for (auto&& pPrototype : m_nativePrototypes) {
-            const SR_UTILS_NS::StringAtom title = pPrototype->GetTitle();
-            if (!pPrototype->SupportsDomain(domain) || !isMatch(title.ToStringView())) {
+            if (!pPrototype->SupportsDomain(domain)) {
                 continue;
             }
-            if (SR_IMMEDIATE_GUI_NS::MenuItem(title.c_str())) {
-                SR_FLUX_NS::FluxGraphNode node;
-                node.SetType(SR_FLUX_NS::FluxGraphNodeType::Native);
-                node.SetNative(SR_FLUX_NS::FluxNativeNode::Clone(*pPrototype));
-                onSelected(node);
+            auto&& category = pPrototype->GetMeta()->GetCategory();
+            addItem(category.empty() ? SR_UTILS_NS::StringAtom("Native") : category.front(), pPrototype->GetTitle(), SR_FLUX_NS::FluxGraphNode(), pPrototype.Get());
+        }
+
+        auto&& select = [&onSelected](const PaletteItem& item) {
+            if (!item.pPrototype) {
+                onSelected(item.node);
+                return;
             }
+            SR_FLUX_NS::FluxGraphNode node;
+            node.SetType(SR_FLUX_NS::FluxGraphNodeType::Native);
+            node.SetNative(SR_FLUX_NS::FluxNativeNode::Clone(*item.pPrototype));
+            onSelected(node);
+        };
+
+        /// при поиске совпадения показываются сразу, без подменю
+        if (!m_createNodeSearch.empty()) {
+            for (auto&& item : m_paletteItems) {
+                if (SR_IMMEDIATE_GUI_NS::MenuItem(item.label.c_str())) {
+                    select(item);
+                }
+            }
+            return;
+        }
+
+        m_paletteCategories.clear();
+        for (auto&& item : m_paletteItems) {
+            if (m_paletteCategories.find(item.category) == m_paletteCategories.end()) {
+                m_paletteCategories.emplace_back(item.category);
+            }
+        }
+
+        for (auto&& category : m_paletteCategories) {
+            if (!SR_IMMEDIATE_GUI_NS::BeginMenu(category.c_str())) {
+                continue;
+            }
+            for (auto&& item : m_paletteItems) {
+                if (item.category == category && SR_IMMEDIATE_GUI_NS::MenuItem(item.label.c_str())) {
+                    select(item);
+                }
+            }
+            SR_IMMEDIATE_GUI_NS::EndMenu();
+        }
+    }
+
+    SR_UTILS_NS::StringAtom FluxEditor::GetPaletteCategory(const SR_FLUX_NS::FluxGraphNodeType type) {
+        switch (type) {
+            case SR_FLUX_NS::FluxGraphNodeType::Event:
+                return "Events";
+            case SR_FLUX_NS::FluxGraphNodeType::Evaluate:
+            case SR_FLUX_NS::FluxGraphNodeType::Invoke:
+            case SR_FLUX_NS::FluxGraphNodeType::ReadProperty:
+            case SR_FLUX_NS::FluxGraphNodeType::WriteProperty:
+                return "Calls";
+            case SR_FLUX_NS::FluxGraphNodeType::Constant:
+            case SR_FLUX_NS::FluxGraphNodeType::ReadVariable:
+            case SR_FLUX_NS::FluxGraphNodeType::WriteVariable:
+                return "Values";
+            case SR_FLUX_NS::FluxGraphNodeType::FunctionReturn:
+                return "Functions";
+            default:
+                return "Flow";
         }
     }
 
@@ -1032,6 +1085,7 @@ namespace SR_CORE_GUI_NS {
 
         if (SR_IMMEDIATE_GUI_NS::BeginTabBar("InspectorTabs")) {
             if (SR_IMMEDIATE_GUI_NS::BeginTabItem("Inspector")) {
+                DrawLiveParameters();
                 if (GetOpenedMachine()) {
                     if (auto&& pObject = m_machineView.GetSelectedObject(*m_nodeGraphEditor)) {
                         DrawObjectProperties(*pObject);
@@ -1145,6 +1199,57 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_IMMEDIATE_GUI_NS::EndCombo();
+    }
+
+    void FluxEditor::DrawLiveParameters() {
+        if (!m_animator || !m_animator->GetGraphInstance() || !m_animationGraph || m_animationGraph->GetParameters().empty()) {
+            return;
+        }
+
+        if (!SR_IMMEDIATE_GUI_NS::CollapsingHeader("Live parameters", SR_IMMEDIATE_GUI_NS::TreeNodeFlags::DefaultOpen)) {
+            return;
+        }
+
+        for (auto&& parameter : m_animationGraph->GetParameters()) {
+            switch (parameter.type) {
+                case SR_ANIMATIONS_NS::AnimationParameterType::Bool: {
+                    bool value = m_animator->GetBool(parameter.name).value_or(false);
+                    if (SR_IMMEDIATE_GUI_NS::Checkbox(parameter.name.c_str(), &value)) {
+                        m_animator->SetBool(parameter.name, value);
+                    }
+                    break;
+                }
+                case SR_ANIMATIONS_NS::AnimationParameterType::Int: {
+                    int32_t value = m_animator->GetInt(parameter.name).value_or(0);
+                    if (SR_IMMEDIATE_GUI_NS::InputInt(parameter.name.c_str(), &value)) {
+                        m_animator->SetInt(parameter.name, value);
+                    }
+                    break;
+                }
+                case SR_ANIMATIONS_NS::AnimationParameterType::Float: {
+                    float_t value = m_animator->GetFloat(parameter.name).value_or(0.f);
+                    if (SR_IMMEDIATE_GUI_NS::DragFloat(parameter.name.c_str(), &value, 0.01f)) {
+                        m_animator->SetFloat(parameter.name, value);
+                    }
+                    break;
+                }
+                case SR_ANIMATIONS_NS::AnimationParameterType::Trigger: {
+                    const bool isSet = m_animator->GetBool(parameter.name).value_or(false);
+                    if (SR_IMMEDIATE_GUI_NS::Button(parameter.name.c_str())) {
+                        m_animator->SetTrigger(parameter.name);
+                    }
+                    if (isSet) {
+                        SR_IMMEDIATE_GUI_NS::SameLine();
+                        SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "set");
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        SR_IMMEDIATE_GUI_NS::Separator();
     }
 
     void FluxEditor::DrawObjectProperties(SR_UTILS_NS::SRClass& object) {

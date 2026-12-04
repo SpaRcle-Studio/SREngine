@@ -9,6 +9,7 @@
 
 #include <Graphics/Animations/AnimationStateMachine.h>
 #include <Graphics/Animations/AnimationGraphInstance.h>
+#include <Graphics/Animations/AnimationPoseNode.h>
 
 #include <Utils/Tests/TestManager.h>
 
@@ -41,6 +42,29 @@ namespace SR_CORE_NS::Tests {
     private:
         float_t m_value = 0.f;
         float_t m_duration = 0.f;
+
+    };
+
+    class AnimationTestPhaseRuntime final : public SR_ANIMATIONS_NS::AnimationNodeRuntime {
+    public:
+        float_t phase = 0.f;
+
+    };
+
+    /// Узел позы с собственным циклом длительностью duration в группе синхронизации; пишет нормализованное время в translation.x
+    class AnimationTestPhaseNode final : public SR_ANIMATIONS_NS::AnimationPoseNode {
+    public:
+        AnimationTestPhaseNode(float_t duration, SR_UTILS_NS::StringAtom group);
+
+    public:
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationNodeRuntime::Ptr CreateRuntime() const override;
+        void Update(const SR_ANIMATIONS_NS::AnimationNodeContext& context, float_t weight) const override;
+        SR_NODISCARD bool Evaluate(const SR_ANIMATIONS_NS::AnimationNodeContext& context, SR_ANIMATIONS_NS::AnimationPose& pose) const override;
+
+    private:
+        float_t m_duration = 1.f;
+        SR_UTILS_NS::StringAtom m_group;
 
     };
 
@@ -93,6 +117,8 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestBlendByBool() const;
         SR_NODISCARD bool TestBlendByInt() const;
         SR_NODISCARD bool TestInterpTo() const;
+        SR_NODISCARD bool TestBlendSpaceWeights() const;
+        SR_NODISCARD bool TestSyncGroup() const;
 
         SR_NODISCARD static uint32_t AddParameterNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type);
         SR_NODISCARD static uint32_t AddMathNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom function);

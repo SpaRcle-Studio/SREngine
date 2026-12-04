@@ -11,6 +11,7 @@
 #include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/AnimationValueNodes.h>
+#include <Graphics/Animations/AnimationBlendSpaceNodes.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -60,6 +61,34 @@ namespace SR_CORE_NS::Tests {
         if (stateRuntime.time >= stateRuntime.duration) {
             stateRuntime.time = 0.f;
         }
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationTestPhaseNode::AnimationTestPhaseNode(float_t duration, SR_UTILS_NS::StringAtom group)
+        : m_duration(duration)
+        , m_group(group)
+    { }
+
+    void AnimationTestPhaseNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    SR_ANIMATIONS_NS::AnimationNodeRuntime::Ptr AnimationTestPhaseNode::CreateRuntime() const {
+        return SR_ANIMATIONS_NS::AnimationNodeRuntime::Ptr(new AnimationTestPhaseRuntime());
+    }
+
+    void AnimationTestPhaseNode::Update(const SR_ANIMATIONS_NS::AnimationNodeContext& context, float_t weight) const {
+        auto&& runtime = context.GetRuntime<AnimationTestPhaseRuntime>();
+        runtime.phase = std::fmod(runtime.phase + context.update.dt / m_duration, 1.f);
+        context.ProposeSyncLeader(m_group, weight, runtime.phase);
+    }
+
+    bool AnimationTestPhaseNode::Evaluate(const SR_ANIMATIONS_NS::AnimationNodeContext& context, SR_ANIMATIONS_NS::AnimationPose& pose) const {
+        auto&& runtime = context.GetRuntime<AnimationTestPhaseRuntime>();
+        SR_MAYBE_UNUSED const bool isFollower = context.GetSyncLeaderPhase(m_group, runtime.phase);
+        pose.GetTranslations()[0] = SR_MATH_NS::FVector3(runtime.phase, 0.f, 0.f);
+        return true;
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -155,7 +184,102 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestBlendSpaceWeights()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSyncGroup()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    bool AnimationTest::TestBlendSpaceWeights() const {
+        auto&& makeSamples = [](std::span<const SR_MATH_NS::FVector2> positions) {
+            SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationBlendSample> samples;
+            for (auto&& position : positions) {
+                samples.emplace_back().position = position;
+            }
+            return samples;
+        };
+
+        auto&& isWeights = [](const SR_UTILS_NS::Vector<float_t>& weights, std::span<const float_t> expected) {
+            if (weights.size() != expected.size()) {
+                return false;
+            }
+            for (uint32_t i = 0; i < expected.size(); ++i) {
+                if (!SR_EQUALS(weights[i], expected[i])) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        const std::array<SR_MATH_NS::FVector2, 3> line = { SR_MATH_NS::FVector2(3.f, 0.f), SR_MATH_NS::FVector2(0.f, 0.f), SR_MATH_NS::FVector2(1.f, 0.f) };
+        auto&& lineSamples = makeSamples(line);
+        const SR_UTILS_NS::Vector<uint32_t> order = { 1, 2, 0 };
+        SR_UTILS_NS::Vector<float_t> weights;
+
+        SR_ANIMATIONS_NS::AnimationBlendSpaceNode::ComputeWeights1D(lineSamples, order, 2.f, weights);
+        if (!isWeights(weights, std::array<float_t, 3> { 0.5f, 0.f, 0.5f })) {
+            SR_ERROR("AnimationTest::TestBlendSpaceWeights() : wrong 1D weights between samples!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationBlendSpaceNode::ComputeWeights1D(lineSamples, order, -1.f, weights);
+        if (!isWeights(weights, std::array<float_t, 3> { 0.f, 1.f, 0.f })) {
+            SR_ERROR("AnimationTest::TestBlendSpaceWeights() : 1D value before the first sample must give the first sample!");
+            return false;
+        }
+
+        const std::array<SR_MATH_NS::FVector2, 4> square = {
+            SR_MATH_NS::FVector2(0.f, 0.f), SR_MATH_NS::FVector2(1.f, 0.f), SR_MATH_NS::FVector2(0.f, 1.f), SR_MATH_NS::FVector2(1.f, 1.f)
+        };
+        auto&& squareSamples = makeSamples(square);
+
+        SR_ANIMATIONS_NS::AnimationBlendSpaceNode::ComputeWeights2D(squareSamples, SR_MATH_NS::FVector2(0.5f, 0.5f), weights);
+        if (!isWeights(weights, std::array<float_t, 4> { 0.25f, 0.25f, 0.25f, 0.25f })) {
+            SR_ERROR("AnimationTest::TestBlendSpaceWeights() : center of the square must give equal 2D weights!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationBlendSpaceNode::ComputeWeights2D(squareSamples, SR_MATH_NS::FVector2(1.f, 0.f), weights);
+        if (!isWeights(weights, std::array<float_t, 4> { 0.f, 1.f, 0.f, 0.f })) {
+            SR_ERROR("AnimationTest::TestBlendSpaceWeights() : point of a sample must give only this sample!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSyncGroup() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.25f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        pGraph->Link(pGraph->AddNode(new AnimationTestPhaseNode(1.f, "Locomotion")), blend, 0);
+        pGraph->Link(pGraph->AddNode(new AnimationTestPhaseNode(2.f, "Locomotion")), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 2) || !test.IsValue(0.25f)) {
+            SR_ERROR("AnimationTest::TestSyncGroup() : both nodes must follow the leader with the biggest weight!");
+            return false;
+        }
+
+        pBlend->SetAlpha(0.75f);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(0.3125f)) {
+            SR_ERROR("AnimationTest::TestSyncGroup() : the new leader must continue from the synchronized time!");
+            return false;
+        }
+
+        return true;
     }
 
     uint32_t AnimationTest::AddParameterNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type) {

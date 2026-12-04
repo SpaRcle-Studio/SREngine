@@ -12,6 +12,7 @@
 
 namespace SR_CORE_NS::Tests {
     /// Нативный узел домена Animation для проверки схемы пинов, настроек и палитры редактора
+    /// @category(Tests)
     class FluxTestNativeNode : public SR_FLUX_NS::FluxNativeNode {
         SR_CLASS()
         using Super = SR_FLUX_NS::FluxNativeNode;

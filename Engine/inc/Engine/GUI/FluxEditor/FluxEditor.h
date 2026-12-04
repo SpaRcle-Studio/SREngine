@@ -74,6 +74,8 @@ namespace SR_CORE_GUI_NS {
         void ApplyCanvasRequests();
         void DrawBreadcrumbs();
         void DrawParameterSelector(SR_FLUX_NS::FluxNativeNode& native);
+        void DrawLiveParameters();
+        SR_NODISCARD static SR_UTILS_NS::StringAtom GetPaletteCategory(SR_FLUX_NS::FluxGraphNodeType type);
         void DrawPaletteItems(const SR_HTYPES_NS::Function<void(const SR_FLUX_NS::FluxGraphNode&)>& onSelected);
         void AddNodeAt(const SR_FLUX_NS::FluxGraphNode& node, SR_MATH_NS::FVector2 pos);
         void BeginGraphChange();
@@ -138,6 +140,16 @@ namespace SR_CORE_GUI_NS {
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativeNode::Ptr> m_nativePrototypes;
         bool m_isNativePaletteBuilt = false;
+
+        struct PaletteItem {
+            SR_UTILS_NS::StringAtom category;
+            SR_UTILS_NS::StringAtom label;
+            SR_FLUX_NS::FluxGraphNode node;
+            /// у нативного узла в граф добавляется копия прототипа
+            const SR_FLUX_NS::FluxNativeNode* pPrototype = nullptr;
+        };
+        SR_UTILS_NS::Vector<PaletteItem> m_paletteItems;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_paletteCategories;
         SR_UTILS_NS::String m_newFunctionName;
         SR_UTILS_NS::Subscription m_onCommandUndoSubscription;
         SR_UTILS_NS::Subscription m_onCommandRedoSubscription;
