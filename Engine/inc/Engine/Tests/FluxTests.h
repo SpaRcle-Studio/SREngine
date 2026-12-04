@@ -9,8 +9,26 @@
 
 #include <Utils/Flux/Graph/FluxGraph.h>
 #include <Utils/Tests/TestManager.h>
+#include <Utils/Common/Singleton.h>
 
 namespace SR_CORE_NS::Tests {
+    /// Вызывается графом и запускает событие "Second" того же рантайма во время его исполнения
+    /// @noCopyable @noMovable @dontScript
+    class FluxTestEmitter : public SR_UTILS_NS::Singleton<FluxTestEmitter>, public SR_UTILS_NS::SRClass {
+        SR_REGISTER_SINGLETON(FluxTestEmitter)
+        SR_CLASS()
+    public:
+        /// @method
+        void EmitSecondEvent();
+
+        /// Событие попало в отложенные исполнения, а не в исполняемый список
+        SR_NODISCARD bool IsDeferred() const noexcept { return m_isDeferred; }
+
+    private:
+        bool m_isDeferred = false;
+
+    };
+
     /// Нативный узел домена Animation для проверки схемы пинов, настроек и палитры редактора
     /// @category(Tests)
     class FluxTestNativeNode : public SR_FLUX_NS::FluxNativeNode {
@@ -45,6 +63,15 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestFunctions() const;
         SR_NODISCARD bool TestDomains() const;
         SR_NODISCARD bool TestSerialization() const;
+        SR_NODISCARD bool TestFunctionOwner() const;
+        SR_NODISCARD bool TestFunctionDebugInfo() const;
+        SR_NODISCARD bool TestFunctionFrames() const;
+        SR_NODISCARD bool TestReentrantEmit() const;
+        SR_NODISCARD bool TestAddNodeNative() const;
+        SR_NODISCARD bool TestFunctionInvalidation() const;
+        SR_NODISCARD bool TestPlaceholderPins() const;
+        SR_NODISCARD bool TestNodeIndex() const;
+        SR_NODISCARD bool TestDivideFloat() const;
 
         SR_NODISCARD static uint32_t AddNode(SR_FLUX_NS::FluxGraph& graph, SR_FLUX_NS::FluxGraphNodeType type, SR_UTILS_NS::StringAtom name);
         SR_NODISCARD static uint32_t AddConstant(SR_FLUX_NS::FluxGraph& graph, const SR_UTILS_NS::Reflection::Value& value);
@@ -54,6 +81,14 @@ namespace SR_CORE_NS::Tests {
         static void AddParameter(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxFunctionParameter>& parameters, SR_UTILS_NS::StringAtom name, float_t value);
         static void Link(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t sourcePin, uint32_t targetNode, uint32_t targetPin);
         SR_NODISCARD static SR_UTILS_NS::Reflection::Value RunStart(const SR_FLUX_NS::FluxGraph& graph, SR_UTILS_NS::StringAtom variable);
+        SR_NODISCARD static SR_UTILS_NS::Reflection::Value RunProgram(const SR_FLUX_NS::FluxProgram& program, const SR_FLUX_NS::FluxGraph& graph, SR_UTILS_NS::StringAtom variable);
+        SR_NODISCARD static uint32_t FindStorageIndex(const SR_FLUX_NS::FluxGraph& graph, SR_UTILS_NS::StringAtom variable);
+        /// Start вызывает функцию "Multiply" (3 * 4) и пишет результат в "product"; перед ней объявлена невызываемая функция "Seven"
+        /// @return id узла CallFunction
+        SR_NODISCARD static uint32_t BuildCallGraph(SR_FLUX_NS::FluxGraph& graph);
+        SR_NODISCARD static bool SaveAndLoad(const SR_FLUX_NS::FluxGraph& graph, SR_FLUX_NS::FluxGraph& loaded);
+        SR_NODISCARD static bool CheckNodeIndex(const SR_FLUX_NS::FluxGraph& graph, std::span<const uint32_t> nodes, uint32_t removed);
+        SR_NODISCARD static uint64_t MakeDebugKey(uint32_t debugGraph, uint32_t debugId);
 
     };
 }

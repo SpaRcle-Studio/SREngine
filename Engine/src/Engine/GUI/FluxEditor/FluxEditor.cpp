@@ -98,19 +98,63 @@ namespace SR_CORE_GUI_NS {
                 else {
                     Inspect(pFlux->GetGraphPath());
                 }
-                m_runtime = pFlux->GetRuntime();
-                if (m_runtime) {
-                    m_runtime.Lock()->SetOnInstructionExecutedCallback([this](auto&&, auto&& instruction) {
-                        m_executedNodes.insert(instruction.debugId);
-                    });
-                }
+                m_fluxComponent = pFlux;
+                AttachRuntime();
             }
         });
     }
 
-    void FluxEditor::ResetInspected() {
-        m_runtime = {};
+    void FluxEditor::AttachRuntime() {
+        SR_HTYPES_NS::Ref<SR_FLUX_NS::FluxRuntime> pRuntime;
+        if (auto&& pComponent = m_fluxComponent.Lock()) {
+            pRuntime = pComponent->GetRuntime();
+        }
+
+        if (m_runtime ? m_runtime.GetUnchecked() == pRuntime.Get() : !pRuntime) {
+            return;
+        }
+
+        DetachRuntime();
+
+        m_runtime = pRuntime;
+        if (pRuntime) {
+            pRuntime->SetOnInstructionExecutedCallback([this](auto&&, auto&& instruction) {
+                m_executedNodes.insert(MakeExecutedNodeKey(instruction.debugGraph, instruction.debugId));
+            });
+        }
+    }
+
+    void FluxEditor::DetachRuntime() {
+        if (auto&& pRuntime = m_runtime.Lock()) {
+            pRuntime->SetOnInstructionExecutedCallback({});
+        }
+        m_runtime.Reset();
         m_executedNodes.clear();
+    }
+
+    uint64_t FluxEditor::MakeExecutedNodeKey(const uint32_t debugGraph, const uint32_t nodeId) {
+        return (static_cast<uint64_t>(debugGraph) << 32u) | static_cast<uint64_t>(nodeId);
+    }
+
+    uint32_t FluxEditor::GetDebugGraph(const SR_FLUX_NS::FluxGraph& graph) {
+        auto&& pOwner = graph.GetOwner();
+        if (!pOwner) {
+            return 0;
+        }
+
+        auto&& functions = pOwner->GetFunctions();
+        for (uint32_t i = 0; i < functions.size(); ++i) {
+            if (functions[i].GetGraph() == &graph) {
+                return i + 1;
+            }
+        }
+
+        return 0;
+    }
+
+    void FluxEditor::ResetInspected() {
+        DetachRuntime();
+        m_fluxComponent.Reset();
         m_graphAsset.Reset();
         m_pGraph.Reset();
         m_animationGraph.Reset();
@@ -446,6 +490,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         ApplyCanvasRequests();
+        AttachRuntime();
         DrawBreadcrumbs();
 
         const auto size = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
@@ -495,12 +540,9 @@ namespace SR_CORE_GUI_NS {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
             auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, GetCommandRoot(), std::move(m_serializer));
             pEngine->GetCmdManager()->Store(cmd);
-            /// редактор меняет узлы по ссылкам в обход методов графа; программа одна на граф и тела его функций
-            if (m_pGraph) {
-                m_pGraph->Invalidate();
-            }
-            /// вложенный граф позы собирает свою программу по своей ревизии
-            if (auto&& pGraph = GetGraph(); pGraph && pGraph != m_pGraph.Get()) {
+            /// редактор меняет узлы по ссылкам в обход методов графа. Сбрасывается только граф на холсте (у машины -
+            /// граф её узла): сброс графа позы пересоздал бы весь экземпляр Animator
+            if (auto&& pGraph = GetGraph()) {
                 pGraph->Invalidate();
             }
         }
@@ -554,6 +596,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         if (isChanged) {
+            m_previewCompiled = false;
             m_droppedLinkPin = DroppedLinkPin();
             m_pendingNodeRemoves.clear();
             m_pendingLinkRemoves.clear();
@@ -648,6 +691,8 @@ namespace SR_CORE_GUI_NS {
         m_nodes.resize(pGraph->GetNodeCount());
         m_layouts.resize(pGraph->GetNodeCount());
 
+        const uint32_t debugGraph = GetDebugGraph(*pGraph);
+
         for (uint32_t nodeIndex = 0; nodeIndex < pGraph->GetNodeCount(); ++nodeIndex) {
             auto&& pNodeInstance = m_nodeGraphEditor->CreateNode();
             m_nodes[nodeIndex] = pNodeInstance;
@@ -665,7 +710,7 @@ namespace SR_CORE_GUI_NS {
             pNodeInstance->SetUserData(ToUserData(node.GetId()));
             pNodeInstance->SetPosition(node.GetPosition());
             pNodeInstance->SetTitle(layout.title);
-            pNodeInstance->SetActive(m_executedNodes.exists(node.GetId()));
+            pNodeInstance->SetActive(m_executedNodes.exists(MakeExecutedNodeKey(debugGraph, node.GetId())));
 
             for (auto&& pin : layout.inputs) {
                 pNodeInstance->AddInputPin(pin.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(pin.pTypeInfo, pin.isFlow));
@@ -1163,14 +1208,16 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        if (m_pGraph->GetDomain() != SR_FLUX_NS::FluxGraphDomain::Logic) {
+        if (GetCanvasDomain() != SR_FLUX_NS::FluxGraphDomain::Logic) {
             SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "The graph is executed by its domain backend, it has no IR.");
             return;
         }
 
         if (!m_previewCompiled) {
             m_previewCompiled = true;
-            if (auto&& program = pGraph->Compile()) {
+            /// тело функции компилируется только в составе графа-владельца
+            auto&& pRoot = pGraph->GetOwner() ? pGraph->GetOwner() : pGraph;
+            if (auto&& program = pRoot->Compile()) {
                 program->SaveToString(m_previewCode);
                 SR_UTILS_NS::StringUtils::Instance().SplitView(m_previewCode, "\n", m_previewCodeLines);
             }

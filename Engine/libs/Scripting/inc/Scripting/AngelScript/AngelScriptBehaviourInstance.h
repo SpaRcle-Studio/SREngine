@@ -148,6 +148,8 @@ namespace SR_SCRIPTING_NS {
         SR_UTILS_NS::Map<uint32_t, AngelScriptValueSnapshot> m_defaultPropertyState;
 
         mutable uint32_t m_contextDepth = 0;
+        mutable SR_UTILS_NS::String m_stringArgument;
+        mutable bool m_isStringArgumentBusy = false;
         SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, asIScriptFunction*> m_eventMethods;
         asIScriptFunction* m_pMethods[static_cast<uint32_t>(Callback::Count)] = {};
         bool m_typedCollisions[6] = {};

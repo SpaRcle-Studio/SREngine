@@ -14,9 +14,14 @@
 #include <Graphics/Animations/AnimationBlendSpaceNodes.h>
 #include <Graphics/Animations/AnimationLayerNodes.h>
 #include <Graphics/Animations/AnimationSubGraph.h>
+#include <Graphics/Animations/AnimationSlotNode.h>
+#include <Graphics/Animations/AnimationClipPlayback.h>
+#include <Graphics/Animations/AnimationProgram.h>
+#include <Graphics/Animations/Skeleton.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
+#include <Utils/TypeTraits/Factory.h>
 
 #include <Codegen/AnimationTests.generated.hpp>
 
@@ -107,6 +112,90 @@ namespace SR_CORE_NS::Tests {
         for (auto&& translation : pose.GetTranslations()) {
             translation = SR_MATH_NS::FVector3(m_value, 0.f, 0.f);
         }
+        return true;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationTestStateRuntime::Reset() {
+        time = 0.f;
+        lastFrame = SR_UINT64_MAX;
+    }
+
+    void AnimationTestStateRuntime::SetNormalizedTime(float_t normalizedTime) {
+        time = SR_CLAMP(normalizedTime, 0.f, 1.f) * duration;
+    }
+
+    float_t AnimationTestStateRuntime::GetProgress() const noexcept {
+        if (duration <= 0.f) {
+            return 1.f;
+        }
+        return time / duration;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationTestState::AnimationTestState(float_t value, float_t duration)
+        : Super()
+        , m_value(value)
+        , m_duration(duration)
+    { }
+
+    SR_ANIMATIONS_NS::AnimationStateRuntime::Ptr AnimationTestState::CreateRuntime() const {
+        auto&& pRuntime = new AnimationTestStateRuntime();
+        pRuntime->duration = m_duration;
+        pRuntime->isLooping = m_isLooping;
+        pRuntime->writesPose = m_writesPose;
+        return SR_ANIMATIONS_NS::AnimationStateRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationTestState::Update(SR_ANIMATIONS_NS::UpdateContext& context, SR_ANIMATIONS_NS::AnimationStateRuntime& runtime) const {
+        auto&& stateRuntime = static_cast<AnimationTestStateRuntime&>(runtime);
+        if (!stateRuntime.isReady) {
+            return;
+        }
+
+        if (stateRuntime.lastFrame != context.frame) {
+            stateRuntime.lastFrame = context.frame;
+            stateRuntime.time += context.dt;
+
+            if (stateRuntime.time >= stateRuntime.duration) {
+                stateRuntime.time = stateRuntime.isLooping ? stateRuntime.time - stateRuntime.duration : stateRuntime.duration;
+            }
+        }
+
+        if (context.pPose && stateRuntime.writesPose) {
+            context.pPose->GetTranslations()[0] = SR_MATH_NS::FVector3(m_value + stateRuntime.time * m_timeScale, 0.f, 0.f);
+        }
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationTestCountingNode::AnimationTestCountingNode(float_t value)
+        : m_value(value)
+    { }
+
+    void AnimationTestCountingNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    SR_ANIMATIONS_NS::AnimationNodeRuntime::Ptr AnimationTestCountingNode::CreateRuntime() const {
+        return SR_ANIMATIONS_NS::AnimationNodeRuntime::Ptr(new AnimationTestCountingRuntime());
+    }
+
+    void AnimationTestCountingNode::Update(const SR_ANIMATIONS_NS::AnimationNodeContext& context, float_t weight) const {
+        auto&& runtime = context.GetRuntime<AnimationTestCountingRuntime>();
+        runtime.time += context.update.dt;
+        pLastRuntime = &runtime;
+        ++updateCount;
+    }
+
+    bool AnimationTestCountingNode::Evaluate(const SR_ANIMATIONS_NS::AnimationNodeContext& context, SR_ANIMATIONS_NS::AnimationPose& pose) const {
+        auto&& runtime = context.GetRuntime<AnimationTestCountingRuntime>();
+        for (auto&& translation : pose.GetTranslations()) {
+            translation = SR_MATH_NS::FVector3(m_value + runtime.time, 0.f, 0.f);
+        }
+        ++evaluateCount;
         return true;
     }
 
@@ -235,6 +324,102 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestDestinationReset()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSubStateMachineReentry()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSubStateMachineExitTime()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestOnceExitTime()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestInterruptionSnapshot()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSelfTransition()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBalancedEvents()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestDoubleCrossFade()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestRootExitBlend()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestLoadingDestination()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSubStateMachineSelfTransition()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSharedNodeSyncWeight()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestMachineSyncWeight()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestGraphStateReset()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestMachineWithoutPose()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBlendByIntRetarget()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBlendSpaceOrder()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestScalarWrite()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSubGraphSharedInput()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestGraphStateLazyEvaluation()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSlotReplay()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestFailedClip()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBindingReport()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestKeysPool()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
     }
 
@@ -276,6 +461,1288 @@ namespace SR_CORE_NS::Tests {
         if (!test.IsValue(6.f)) {
             SR_ERROR("AnimationTest::TestRuleGraph() : transition must start when its rule graph returns true!");
             return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestDestinationReset() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pFirst = pMachine->AddState(SRNew<AnimationTestConstantState>(0.f, 1.f));
+        auto&& pSecond = pMachine->AddState(SRNew<AnimationTestConstantState>(10.f, 1.f));
+
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pFirst);
+        AddTransition(*pMachine, pFirst, pSecond, CreateBoolCondition("Go", true), 0.f)->SetOffset(0.5f);
+        AddTransition(*pMachine, pSecond, pFirst, CreateBoolCondition("Go", false), 0.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 3);
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 2);
+        test.parameters.SetBool("Go", false);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        const float_t firstTime = pRuntime->states[pFirst->GetStateIndex()]->GetTime();
+        if (!test.IsValue(0.f) || !SR_EQUALS(firstTime, test.context.dt)) {
+            SR_ERROR("AnimationTest::TestDestinationReset() : state entered again must start from the beginning! Time: {}", firstTime);
+            return false;
+        }
+
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        const float_t secondTime = pRuntime->states[pSecond->GetStateIndex()]->GetTime();
+        if (!test.IsValue(10.f) || !SR_EQUALS(secondTime, 0.5f + test.context.dt)) {
+            SR_ERROR("AnimationTest::TestDestinationReset() : state entered again must start from the transition offset! Time: {}", secondTime);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSubStateMachineReentry() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pSubState = pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationSubStateMachineState>());
+        auto&& pAfter = pMachine->AddState(SRNew<AnimationTestConstantState>(2.f, 1.f));
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pSubState);
+        AddTransition(*pMachine, pSubState, pAfter, SR_ANIMATIONS_NS::AnimationStateCondition::Ptr(), 0.f);
+        AddTransition(*pMachine, pAfter, pSubState, CreateBoolCondition("Back", true), 0.f);
+
+        auto&& pSubMachine = pSubState->GetSubMachineMutable();
+        auto&& pInner = pSubMachine->AddState(SRNew<AnimationTestConstantState>(1.f, 1.f));
+        auto&& pNext = pSubMachine->AddState(SRNew<AnimationTestConstantState>(3.f, 1.f));
+        pInner->SetStateName("Inner");
+        pSubMachine->AddTransition(pSubMachine->GetEntryPoint(), pInner);
+        AddTransition(*pSubMachine, pInner, pNext, CreateBoolCondition("Next", true), 0.f);
+        AddTransition(*pSubMachine, pNext, pSubMachine->GetExitState(), CreateBoolCondition("Done", true), 0.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({
+            MakeParameter("Back", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+            MakeParameter("Next", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+            MakeParameter("Done", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+        });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Next", true);
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Next", false);
+        test.parameters.SetBool("Done", true);
+        test.Run(*pMachine, *pRuntime, 2);
+
+        if (!test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineReentry() : nested machine did not exit!");
+            return false;
+        }
+
+        test.parameters.SetBool("Done", false);
+        test.parameters.SetBool("Back", true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        auto&& subRuntime = GetSubMachineRuntime(*pRuntime, pSubState);
+        if (!test.IsValue(1.f) || subRuntime.exitReached || subRuntime.currentState != pInner->GetStateIndex() ||
+            test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Enter, "Inner") != 2
+        ) {
+            SR_ERROR("AnimationTest::TestSubStateMachineReentry() : nested machine entered again must restart from its entry!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSubStateMachineExitTime() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pSubState = pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationSubStateMachineState>());
+        auto&& pAfter = pMachine->AddState(SRNew<AnimationTestConstantState>(2.f, 1.f));
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pSubState);
+        pMachine->AddTransition(pSubState, pAfter);
+
+        auto&& pTransition = pSubState->GetTransitions().back();
+        pTransition->GetExitTime().SetHasExitTime(true);
+        pTransition->GetExitTime().SetExitTime(0.75f);
+        pTransition->GetExitTime().SetDuration(0.f);
+
+        auto&& pSubMachine = pSubState->GetSubMachineMutable();
+        auto&& pInner = pSubMachine->AddState(SRNew<AnimationTestConstantState>(1.f, 1.f));
+        pSubMachine->AddTransition(pSubMachine->GetEntryPoint(), pInner);
+        AddTransition(*pSubMachine, pInner, pSubMachine->GetExitState(), CreateBoolCondition("Done", true), 0.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Done", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 8);
+        if (!test.IsValue(1.f)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineExitTime() : exit time of the nested state must not end the nested machine!");
+            return false;
+        }
+
+        test.parameters.SetBool("Done", true);
+        test.Run(*pMachine, *pRuntime, 2);
+
+        if (!test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineExitTime() : transition with exit time must start after the nested machine exit!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestOnceExitTime() const {
+        auto&& createMachine = [](float_t exitTime) {
+            SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+            auto&& pOnce = pMachine->AddState(SRNew<AnimationTestState>(0.f, 1.f));
+            auto&& pDestination = pMachine->AddState(SRNew<AnimationTestState>(10.f, 1.f));
+            pOnce->SetStateName("Once");
+            pOnce->SetLooping(false);
+
+            pMachine->AddTransition(pMachine->GetEntryPoint(), pOnce);
+            pMachine->AddTransition(pOnce, pDestination);
+
+            auto&& pTransition = pOnce->GetTransitions().back();
+            pTransition->GetExitTime().SetHasExitTime(true);
+            pTransition->GetExitTime().SetExitTime(exitTime);
+            pTransition->GetExitTime().SetDuration(0.f);
+
+            return pMachine;
+        };
+
+        {
+            auto&& pMachine = createMachine(1.5f);
+            auto&& pRuntime = pMachine->CreateRuntime();
+            AnimationTestMachine test;
+
+            test.Run(*pMachine, *pRuntime, 8);
+            if (!test.IsValue(0.f)) {
+                SR_ERROR("AnimationTest::TestOnceExitTime() : transition started before the end of the once state!");
+                return false;
+            }
+
+            test.Run(*pMachine, *pRuntime, 1);
+            if (!test.IsValue(10.f)) {
+                SR_ERROR("AnimationTest::TestOnceExitTime() : exit time above 1 must be reached at the end of the once state!");
+                return false;
+            }
+        }
+
+        {
+            auto&& pMachine = createMachine(0.75f);
+            auto&& pRuntime = pMachine->CreateRuntime();
+            AnimationTestMachine test;
+
+            test.Run(*pMachine, *pRuntime, 1);
+            if (!pMachine->Play("Once", 0.8f, *pRuntime, &test.events)) {
+                SR_ERROR("AnimationTest::TestOnceExitTime() : failed to play the once state!");
+                return false;
+            }
+
+            test.Run(*pMachine, *pRuntime, 1);
+            if (!test.IsValue(10.f)) {
+                SR_ERROR("AnimationTest::TestOnceExitTime() : once state played after its exit time must leave on the first update!");
+                return false;
+            }
+        }
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pStart = pMachine->AddState(SRNew<AnimationTestConstantState>(2.f, 1.f));
+        auto&& pOnce = pMachine->AddState(SRNew<AnimationTestState>(5.f, 1.f));
+        auto&& pDestination = pMachine->AddState(SRNew<AnimationTestState>(10.f, 1.f));
+        pOnce->SetLooping(false);
+
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pStart);
+        AddTransition(*pMachine, pStart, pOnce, CreateBoolCondition("Go", true), 0.f)->SetOffset(0.9f);
+        pMachine->AddTransition(pOnce, pDestination);
+
+        auto&& pTransition = pOnce->GetTransitions().back();
+        pTransition->GetExitTime().SetHasExitTime(true);
+        pTransition->GetExitTime().SetExitTime(0.5f);
+        pTransition->GetExitTime().SetDuration(0.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!test.IsValue(5.f)) {
+            SR_ERROR("AnimationTest::TestOnceExitTime() : once state is not entered!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (!test.IsValue(10.f)) {
+            SR_ERROR("AnimationTest::TestOnceExitTime() : once state started after its exit time must leave on the first update!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestInterruptionSnapshot() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pSource = pMachine->AddState(SRNew<AnimationTestConstantState>(0.f, 1.f));
+        auto&& pFirst = pMachine->AddState(SRNew<AnimationTestConstantState>(10.f, 1.f));
+        auto&& pSecond = pMachine->AddState(SRNew<AnimationTestConstantState>(20.f, 1.f));
+
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pSource);
+        AddTransition(*pMachine, pSource, pSecond, CreateBoolCondition("Alt", true), 0.5f);
+        AddTransition(*pMachine, pSource, pFirst, CreateBoolCondition("Go", true), 0.5f)->SetInterruptionSource(SR_ANIMATIONS_NS::AnimationInterruptionSource::Current);
+
+        AnimationTestMachine test;
+        test.parameters.Build({
+            MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+            MakeParameter("Alt", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+        });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 2);
+        test.parameters.SetBool("Alt", true);
+
+        const std::array<float_t, 4> expected = { 8.75f, 12.5f, 16.25f, 20.f };
+        for (uint32_t i = 0; i < expected.size(); ++i) {
+            test.Run(*pMachine, *pRuntime, 1);
+
+            if (!test.IsValue(expected[i])) {
+                SR_ERROR("AnimationTest::TestInterruptionSnapshot() : wrong value on frame {} after the interruption! Expected: {}", i, expected[i]);
+                return false;
+            }
+
+            if (i + 1 == expected.size()) {
+                break;
+            }
+
+            if (!pRuntime->isSourceSnapshot || pRuntime->currentState != SR_ID_INVALID || !IsPoseTranslation(pRuntime->sourcePose, 5.f)) {
+                SR_ERROR("AnimationTest::TestInterruptionSnapshot() : source of the interrupting transition must stay the frozen pose!");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSelfTransition() const {
+        auto&& checkBlend = [](const SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, AnimationTestMachine& test) {
+            /// снимок 0.375, стейт с начала: 0.125, 0.25, 0.375, затем конец перехода
+            const std::array<float_t, 4> expected = { 0.3125f, 0.3125f, 0.375f, 0.5f };
+            for (uint32_t i = 0; i < expected.size(); ++i) {
+                test.Run(machine, runtime, 1);
+                if (!test.IsValue(expected[i])) {
+                    SR_ERROR("AnimationTest::TestSelfTransition() : transition to self must blend from the pose before it! Frame: {}, expected: {}", i, expected[i]);
+                    return false;
+                }
+            }
+
+            if (runtime.HasTransition() ||
+                test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Enter, "A") != 2 ||
+                test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Exit, "A") != 1
+            ) {
+                SR_ERROR("AnimationTest::TestSelfTransition() : wrong events of the transition to self!");
+                return false;
+            }
+
+            return true;
+        };
+
+        {
+            SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+            auto&& pState = pMachine->AddState(SRNew<AnimationTestState>(0.f, 1.f));
+            pState->SetStateName("A");
+            pState->SetTimeScale(1.f);
+
+            pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+            AddTransition(*pMachine, pMachine->GetAnyState(), pState, CreateTriggerCondition("Again"), 0.5f);
+
+            AnimationTestMachine test;
+            test.parameters.Build({ MakeParameter("Again", SR_ANIMATIONS_NS::AnimationParameterType::Trigger) });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+
+            test.Run(*pMachine, *pRuntime, 3);
+            test.parameters.SetTrigger("Again");
+
+            if (!checkBlend(*pMachine, *pRuntime, test)) {
+                return false;
+            }
+        }
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pState = pMachine->AddState(SRNew<AnimationTestState>(0.f, 1.f));
+        pState->SetStateName("A");
+        pState->SetTimeScale(1.f);
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 3);
+
+        if (!pMachine->CrossFade("A", 0.5f, true, *pRuntime, &test.events)) {
+            SR_ERROR("AnimationTest::TestSelfTransition() : crossfade failed!");
+            return false;
+        }
+
+        if (!pRuntime->isSourceSnapshot || pRuntime->currentState != SR_ID_INVALID) {
+            SR_ERROR("AnimationTest::TestSelfTransition() : crossfade to the current state must blend from the snapshot!");
+            return false;
+        }
+
+        return checkBlend(*pMachine, *pRuntime, test);
+    }
+
+    bool AnimationTest::TestBalancedEvents() const {
+        const auto enterEvent = SR_ANIMATIONS_NS::AnimationStateEventType::Enter;
+        const auto exitEvent = SR_ANIMATIONS_NS::AnimationStateEventType::Exit;
+
+        auto&& createSubMachine = [](SR_ANIMATIONS_NS::AnimationState*& pSubStateOut) {
+            SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+            auto&& pSubState = pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationSubStateMachineState>());
+            auto&& pAfter = pMachine->AddState(SRNew<AnimationTestConstantState>(2.f, 1.f));
+            pSubState->SetStateName("Sub");
+            pAfter->SetStateName("After");
+            pMachine->AddTransition(pMachine->GetEntryPoint(), pSubState);
+            AddTransition(*pMachine, pSubState, pAfter, SR_ANIMATIONS_NS::AnimationStateCondition::Ptr(), 0.f);
+
+            auto&& pSubMachine = pSubState->GetSubMachineMutable();
+            auto&& pInner = pSubMachine->AddState(SRNew<AnimationTestConstantState>(1.f, 1.f));
+            pInner->SetStateName("Inner");
+            pSubMachine->AddTransition(pSubMachine->GetEntryPoint(), pInner);
+            AddTransition(*pSubMachine, pInner, pSubMachine->GetExitState(), CreateBoolCondition("Done", true), 0.f);
+
+            pSubStateOut = pSubState;
+            return pMachine;
+        };
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pSubState = nullptr;
+            auto&& pMachine = createSubMachine(pSubState);
+
+            AnimationTestMachine test;
+            test.parameters.Build({ MakeParameter("Done", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Done", true);
+            test.Run(*pMachine, *pRuntime, 2);
+
+            const uint32_t innerExit = test.FindEvent(exitEvent, "Inner");
+            const uint32_t subExit = test.FindEvent(exitEvent, "Sub");
+
+            if (!test.IsValue(2.f) || innerExit == SR_ID_INVALID || subExit == SR_ID_INVALID || innerExit > subExit ||
+                test.CountEvents(exitEvent, "Inner") != 1 || test.CountEvents(exitEvent, "Sub") != 1
+            ) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : nested state must exit once and before its sub-state machine!");
+                return false;
+            }
+        }
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pSubState = nullptr;
+            auto&& pMachine = createSubMachine(pSubState);
+
+            AnimationTestMachine test;
+            test.parameters.Build({ MakeParameter("Done", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+
+            test.Run(*pMachine, *pRuntime, 1);
+
+            if (!pMachine->Play("After", 0.f, *pRuntime, &test.events)) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : failed to play a state!");
+                return false;
+            }
+
+            if (test.CountEvents(exitEvent, "Inner") != 1 || test.CountEvents(exitEvent, "Sub") != 1 || test.CountEvents(enterEvent, "After") != 1) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : Play must exit the active states of the nested machine!");
+                return false;
+            }
+        }
+
+        auto&& createMachine = [](SR_ANIMATIONS_NS::AnimationState*& pFirstOut, SR_ANIMATIONS_NS::AnimationState*& pSecondOut) {
+            SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+            pFirstOut = pMachine->AddState(SRNew<AnimationTestConstantState>(0.f, 1.f));
+            pSecondOut = pMachine->AddState(SRNew<AnimationTestConstantState>(10.f, 1.f));
+            pFirstOut->SetStateName("A");
+            pSecondOut->SetStateName("B");
+            pMachine->AddTransition(pMachine->GetEntryPoint(), pFirstOut);
+
+            return pMachine;
+        };
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pFirst = nullptr;
+            SR_ANIMATIONS_NS::AnimationState* pSecond = nullptr;
+            auto&& pMachine = createMachine(pFirst, pSecond);
+
+            AddTransition(*pMachine, pFirst, pSecond, CreateBoolCondition("Go", true), 0.5f)->SetInterruptionSource(SR_ANIMATIONS_NS::AnimationInterruptionSource::Next);
+            AddTransition(*pMachine, pSecond, pFirst, CreateBoolCondition("Back", true), 0.5f);
+
+            AnimationTestMachine test;
+            test.parameters.Build({
+                MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+                MakeParameter("Back", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+            });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Go", true);
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Go", false);
+            test.parameters.SetBool("Back", true);
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Back", false);
+            test.Run(*pMachine, *pRuntime, 4);
+
+            if (test.CountEvents(enterEvent, "A") != 2 || test.CountEvents(exitEvent, "A") != 1 ||
+                test.CountEvents(enterEvent, "B") != 1 || test.CountEvents(exitEvent, "B") != 1 ||
+                pRuntime->HasTransition() || pRuntime->currentState != pFirst->GetStateIndex() || !test.IsValue(0.f)
+            ) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : interrupted transition back to the source must exit both states once!");
+                return false;
+            }
+        }
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pFirst = nullptr;
+            SR_ANIMATIONS_NS::AnimationState* pSecond = nullptr;
+            auto&& pMachine = createMachine(pFirst, pSecond);
+
+            AnimationTestMachine test;
+            auto&& pRuntime = pMachine->CreateRuntime();
+
+            test.Run(*pMachine, *pRuntime, 1);
+
+            if (!pMachine->CrossFade("B", 0.5f, true, *pRuntime, &test.events) || !pMachine->Play("B", 0.f, *pRuntime, &test.events)) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : crossfade or play failed!");
+                return false;
+            }
+
+            if (test.CountEvents(enterEvent, "B") != 1 || test.CountEvents(exitEvent, "B") != 0 || test.CountEvents(exitEvent, "A") != 1 ||
+                pRuntime->HasTransition() || pRuntime->currentState != pSecond->GetStateIndex()
+            ) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : Play of the crossfade destination must keep it entered once!");
+                return false;
+            }
+
+            test.Run(*pMachine, *pRuntime, 1);
+            if (!test.IsValue(10.f)) {
+                SR_ERROR("AnimationTest::TestBalancedEvents() : played state is not evaluated!");
+                return false;
+            }
+        }
+
+        SR_ANIMATIONS_NS::AnimationState* pFirst = nullptr;
+        SR_ANIMATIONS_NS::AnimationState* pSecond = nullptr;
+        auto&& pMachine = createMachine(pFirst, pSecond);
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!pMachine->CrossFade("B", 0.5f, true, *pRuntime, &test.events) || !pMachine->CrossFade("B", 0.5f, true, *pRuntime, &test.events)) {
+            SR_ERROR("AnimationTest::TestBalancedEvents() : crossfade failed!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 4);
+
+        if (test.CountEvents(enterEvent, "B") != 2 || test.CountEvents(exitEvent, "B") != 1 ||
+            test.CountEvents(enterEvent, "A") != 1 || test.CountEvents(exitEvent, "A") != 1 ||
+            pRuntime->HasTransition() || pRuntime->currentState != pSecond->GetStateIndex()
+        ) {
+            SR_ERROR("AnimationTest::TestBalancedEvents() : repeated crossfade must exit the destination before entering it again!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestDoubleCrossFade() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pFirst = pMachine->AddState(SRNew<AnimationTestConstantState>(4.f, 1.f));
+        auto&& pSecond = pMachine->AddState(SRNew<AnimationTestConstantState>(10.f, 1.f));
+        auto&& pThird = pMachine->AddState(SRNew<AnimationTestConstantState>(20.f, 1.f));
+        pFirst->SetStateName("A");
+        pSecond->SetStateName("B");
+        pThird->SetStateName("C");
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pFirst);
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!pMachine->CrossFade("B", 0.5f, true, *pRuntime, &test.events) || !pMachine->CrossFade("C", 0.5f, true, *pRuntime, &test.events)) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : crossfade failed!");
+            return false;
+        }
+
+        if (!pRuntime->isSourceSnapshot || pRuntime->currentState != SR_ID_INVALID || pRuntime->transitionDestination != pThird->GetStateIndex() ||
+            !IsPoseTranslation(pRuntime->sourcePose, 4.f)
+        ) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : second crossfade in a frame must blend from the pose of the first state!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (!test.IsValue(8.f)) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : wrong value blended from the snapshot!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 3);
+        if (!test.IsValue(20.f) || pRuntime->currentState != pThird->GetStateIndex()) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : crossfade did not finish!");
+            return false;
+        }
+
+        if (!pMachine->Play("A", 0.f, *pRuntime, &test.events) || !pMachine->CrossFade("A", 0.5f, true, *pRuntime, &test.events)) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : play or crossfade failed!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (pRuntime->HasTransition() || pRuntime->currentState != pFirst->GetStateIndex() || !test.IsValue(4.f)) {
+            SR_ERROR("AnimationTest::TestDoubleCrossFade() : crossfade without a pose to blend from must be instant!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestRootExitBlend() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pState = pMachine->AddState(SRNew<AnimationTestConstantState>(1.f, 1.f));
+        pState->SetStateName("State");
+
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+        AddTransition(*pMachine, pState, pMachine->GetExitState(), CreateBoolCondition("Restart", true), 0.5f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Restart", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Restart", true);
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Restart", false);
+
+        if (!pRuntime->HasTransition() || !pRuntime->isSourceSnapshot || pRuntime->transitionDestination != pState->GetStateIndex() ||
+            test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Enter, "State") != 2 ||
+            test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Exit, "State") != 1
+        ) {
+            SR_ERROR("AnimationTest::TestRootExitBlend() : exit of the root machine must blend into the entry state!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 2);
+        if (!pRuntime->HasTransition()) {
+            SR_ERROR("AnimationTest::TestRootExitBlend() : transition through exit finished before its duration!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (pRuntime->HasTransition() || pRuntime->currentState != pState->GetStateIndex() || !test.IsValue(1.f) ||
+            test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Enter, "State") != 2 ||
+            test.CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType::Exit, "State") != 1
+        ) {
+            SR_ERROR("AnimationTest::TestRootExitBlend() : transition through exit did not finish after its duration!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestLoadingDestination() const {
+        auto&& createMachine = [](SR_ANIMATIONS_NS::AnimationState*& pDestinationOut, float_t duration) {
+            SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+            auto&& pSource = pMachine->AddState(SRNew<AnimationTestState>(2.f, 1.f));
+            pDestinationOut = pMachine->AddState(SRNew<AnimationTestState>(10.f, 1.f));
+            pMachine->AddTransition(pMachine->GetEntryPoint(), pSource);
+            AddTransition(*pMachine, pSource, pDestinationOut, CreateBoolCondition("Go", true), duration);
+
+            return pMachine;
+        };
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pDestination = nullptr;
+            auto&& pMachine = createMachine(pDestination, 0.5f);
+
+            AnimationTestMachine test;
+            test.parameters.Build({ MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+            auto&& destinationRuntime = GetTestStateRuntime(*pRuntime, pDestination);
+            destinationRuntime.isReady = false;
+
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Go", true);
+            test.Run(*pMachine, *pRuntime, 3);
+
+            if (!pRuntime->HasTransition() || !SR_EQUALS(pRuntime->transitionTime, 0.f) || !test.IsValue(2.f)) {
+                SR_ERROR("AnimationTest::TestLoadingDestination() : transition must wait while its destination is loading!");
+                return false;
+            }
+
+            destinationRuntime.isReady = true;
+
+            const std::array<float_t, 4> expected = { 4.f, 6.f, 8.f, 10.f };
+            for (uint32_t i = 0; i < expected.size(); ++i) {
+                test.Run(*pMachine, *pRuntime, 1);
+                if (!test.IsValue(expected[i]) || pRuntime->HasTransition() != (i + 1 < expected.size())) {
+                    SR_ERROR("AnimationTest::TestLoadingDestination() : transition must take its full duration after the destination is ready! Expected: {}", expected[i]);
+                    return false;
+                }
+            }
+        }
+
+        {
+            SR_ANIMATIONS_NS::AnimationState* pDestination = nullptr;
+            auto&& pMachine = createMachine(pDestination, 0.f);
+
+            AnimationTestMachine test;
+            test.parameters.Build({ MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+            auto&& pRuntime = pMachine->CreateRuntime();
+            auto&& destinationRuntime = GetTestStateRuntime(*pRuntime, pDestination);
+            destinationRuntime.isReady = false;
+
+            test.Run(*pMachine, *pRuntime, 1);
+            test.parameters.SetBool("Go", true);
+            test.Run(*pMachine, *pRuntime, 2);
+
+            if (!pRuntime->HasTransition() || !test.IsValue(2.f)) {
+                SR_ERROR("AnimationTest::TestLoadingDestination() : instant transition must wait while its destination is loading!");
+                return false;
+            }
+
+            destinationRuntime.isReady = true;
+            test.Run(*pMachine, *pRuntime, 1);
+
+            if (pRuntime->HasTransition() || !test.IsValue(10.f)) {
+                SR_ERROR("AnimationTest::TestLoadingDestination() : instant transition must finish when its destination is ready!");
+                return false;
+            }
+        }
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pState = pMachine->AddState(SRNew<AnimationTestState>(10.f, 1.f));
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime();
+        GetTestStateRuntime(*pRuntime, pState).isReady = false;
+
+        if (test.RunFrame(*pMachine, *pRuntime) || !test.IsValue(0.f)) {
+            SR_ERROR("AnimationTest::TestLoadingDestination() : machine without a ready state must give no pose!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSubStateMachineSelfTransition() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+
+        auto&& pSubState = pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationSubStateMachineState>());
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pSubState);
+        AddTransition(*pMachine, pMachine->GetAnyState(), pSubState, CreateTriggerCondition("Again"), 0.5f);
+
+        auto&& pSubMachine = pSubState->GetSubMachineMutable();
+        auto&& pFirst = pSubMachine->AddState(SRNew<AnimationTestConstantState>(1.f, 1.f));
+        auto&& pSecond = pSubMachine->AddState(SRNew<AnimationTestConstantState>(3.f, 1.f));
+        pSubMachine->AddTransition(pSubMachine->GetEntryPoint(), pFirst);
+        AddTransition(*pSubMachine, pFirst, pSecond, SR_ANIMATIONS_NS::AnimationStateCondition::Ptr(), 1.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Again", SR_ANIMATIONS_NS::AnimationParameterType::Trigger) });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+        auto&& subRuntime = GetSubMachineRuntime(*pRuntime, pSubState);
+
+        auto&& isInnerTransitionTime = [&](float_t expected) {
+            return subRuntime.HasTransition() && SR_EQUALS(subRuntime.transitionTime, expected);
+        };
+
+        test.Run(*pMachine, *pRuntime, 2);
+        if (!isInnerTransitionTime(test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineSelfTransition() : nested machine must be updated once per frame! Time: {}", subRuntime.transitionTime);
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetTrigger("Again");
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!pRuntime->isSourceSnapshot || subRuntime.HasTransition() || subRuntime.currentState != pFirst->GetStateIndex()) {
+            SR_ERROR("AnimationTest::TestSubStateMachineSelfTransition() : nested machine must restart on the transition to self!");
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (!isInnerTransitionTime(test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineSelfTransition() : nested machine must be updated once per frame during the transition to self! Time: {}", subRuntime.transitionTime);
+            return false;
+        }
+
+        test.Run(*pMachine, *pRuntime, 1);
+        if (!isInnerTransitionTime(2.f * test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSubStateMachineSelfTransition() : nested machine must be updated once per frame during the transition to self! Time: {}", subRuntime.transitionTime);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSharedNodeSyncWeight() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pTop = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pTop->SetAlpha(1.f);
+
+        auto&& pMiddle = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pMiddle->SetAlpha(0.25f);
+
+        /// первый потребитель запрашивает общий узел с весом 0, второй - с 0.75
+        const uint32_t top = pGraph->AddNode(pTop);
+        const uint32_t middle = pGraph->AddNode(pMiddle);
+        const uint32_t shared = pGraph->AddNode(new AnimationTestPhaseNode(1.f, "Sync"));
+        pGraph->Link(shared, top, 0);
+        pGraph->Link(middle, top, 1);
+        pGraph->Link(shared, middle, 0);
+        pGraph->Link(pGraph->AddNode(new AnimationTestPhaseNode(2.f, "Sync")), middle, 1);
+        pGraph->Link(top, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSharedNodeSyncWeight() : shared node must lead the sync group with the biggest weight of its consumers!");
+            return false;
+        }
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(2.f * test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSharedNodeSyncWeight() : follower must keep the phase of the shared node!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestMachineSyncWeight() const {
+        auto&& pGraphState = SRNew<SR_ANIMATIONS_NS::AnimationGraphState>();
+        auto&& stateGraph = *pGraphState->GetSubGraph();
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, new AnimationTestPhaseNode(1.f, "Sync")), FindOutputNode(stateGraph), 0);
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pMachine->AddState(pGraphState));
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.25f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        pGraph->Link(pGraph->AddNode(new AnimationTestPhaseNode(2.f, "Sync")), blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, pMachine), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+        test.context.pInstance = &instance;
+
+        /// лидер - узел 2 с, вес 0.75: фаза dt / 2 у обоих входов
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(0.5f * test.context.dt)) {
+            SR_ERROR("AnimationTest::TestMachineSyncWeight() : node inside a state must propose the weight of the machine branch!");
+            return false;
+        }
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(test.context.dt)) {
+            SR_ERROR("AnimationTest::TestMachineSyncWeight() : node inside a state must follow the leader of the root graph!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestGraphStateReset() const {
+        auto&& pCounting = new AnimationTestCountingNode(0.f);
+
+        auto&& pGraphState = SRNew<SR_ANIMATIONS_NS::AnimationGraphState>();
+        auto&& stateGraph = *pGraphState->GetSubGraph();
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, pCounting), FindOutputNode(stateGraph), 0);
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pState = pMachine->AddState(pGraphState);
+        auto&& pOther = pMachine->AddState(SRNew<AnimationTestConstantState>(5.f, 1.f));
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+        AddTransition(*pMachine, pState, pOther, CreateBoolCondition("Go", true), 0.f);
+        AddTransition(*pMachine, pOther, pState, CreateBoolCondition("Back", true), 0.f);
+
+        AnimationTestMachine test;
+        test.parameters.Build({
+            MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+            MakeParameter("Back", SR_ANIMATIONS_NS::AnimationParameterType::Bool),
+        });
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        test.Run(*pMachine, *pRuntime, 3);
+
+        auto&& pNodeRuntime = pCounting->pLastRuntime;
+        if (!pNodeRuntime || !test.IsValue(3.f * test.context.dt)) {
+            SR_ERROR("AnimationTest::TestGraphStateReset() : graph state is not played!");
+            return false;
+        }
+
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 1);
+        test.parameters.SetBool("Go", false);
+        test.parameters.SetBool("Back", true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (pCounting->pLastRuntime != pNodeRuntime || !SR_EQUALS(pNodeRuntime->time, test.context.dt) || !test.IsValue(test.context.dt)) {
+            SR_ERROR("AnimationTest::TestGraphStateReset() : graph state entered again must reset its nested runtime in place!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestMachineWithoutPose() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pState = pMachine->AddState(SRNew<AnimationTestState>(6.f, 1.f));
+        pState->SetWritesPose(false);
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+
+        {
+            AnimationTestMachine test;
+            auto&& pRuntime = pMachine->CreateRuntime();
+            if (test.RunFrame(*pMachine, *pRuntime)) {
+                SR_ERROR("AnimationTest::TestMachineWithoutPose() : machine with a state without pose must give no pose!");
+                return false;
+            }
+        }
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        const uint32_t blend = pGraph->AddNode(new SR_ANIMATIONS_NS::AnimationBlendNode());
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(8.f)), blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, pMachine), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(8.f)) {
+            SR_ERROR("AnimationTest::TestMachineWithoutPose() : machine node without pose must not blend the reference pose!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestBlendByIntRetarget() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendByIntNode();
+        pBlend->SetPoseCount(3);
+        pBlend->SetBlendTime(0.5f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        LinkPins(*pGraph, AddParameterNode(*pGraph, "Index", SR_ANIMATIONS_NS::AnimationParameterType::Int), 0, blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("A", 1.f)), blend, 1);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("B", 2.f)), blend, 2);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("C", 3.f)), blend, 3);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Index", SR_ANIMATIONS_NS::AnimationParameterType::Int) });
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        const std::array<int32_t, 7> indices = { 0, 1, 1, 2, 2, 2, 2 };
+        const std::array<std::array<float_t, 3>, 7> expected = {{
+            { 1.f, 0.f, 0.f },
+            { 0.75f, 0.25f, 0.f },
+            { 0.5f, 0.5f, 0.f },
+            { 0.375f, 0.375f, 0.25f },
+            { 0.25f, 0.25f, 0.5f },
+            { 0.125f, 0.125f, 0.75f },
+            { 0.f, 0.f, 1.f },
+        }};
+
+        for (uint32_t frame = 0; frame < indices.size(); ++frame) {
+            test.parameters.SetInt("Index", indices[frame]);
+
+            if (!RunPoseGraph(instance, *pGraph, test, 1)) {
+                SR_ERROR("AnimationTest::TestBlendByIntRetarget() : failed to run the graph!");
+                return false;
+            }
+
+            auto&& pRuntime = dynamic_cast<SR_ANIMATIONS_NS::AnimationBlendListRuntime*>(instance.FindNodeRuntime(blend));
+            if (!pRuntime || pRuntime->weights.size() != 3) {
+                SR_ERROR("AnimationTest::TestBlendByIntRetarget() : runtime of the blend node is not found!");
+                return false;
+            }
+
+            float_t sum = 0.f;
+            float_t value = 0.f;
+
+            for (uint32_t i = 0; i < 3; ++i) {
+                if (!SR_EQUALS(pRuntime->weights[i], expected[frame][i])) {
+                    SR_ERROR("AnimationTest::TestBlendByIntRetarget() : wrong weight {} on frame {}! Expected: {}, actual: {}", i, frame, expected[frame][i], pRuntime->weights[i]);
+                    return false;
+                }
+                sum += pRuntime->weights[i];
+                value += pRuntime->weights[i] * static_cast<float_t>(i + 1);
+            }
+
+            if (!SR_EQUALS(sum, 1.f) || !test.IsValue(value)) {
+                SR_ERROR("AnimationTest::TestBlendByIntRetarget() : weights must sum to 1 on frame {}! Sum: {}", frame, sum);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestBlendSpaceOrder() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlendSpace = new SR_ANIMATIONS_NS::AnimationBlendSpace1DNode();
+        for (uint32_t i = 0; i < 3; ++i) {
+            pBlendSpace->GetSamples().emplace_back().position = SR_MATH_NS::FVector2(static_cast<float_t>(i), 0.f);
+        }
+
+        /// у точек нет клипов: blend space позы не даёт, и Blend отдаёт первый вход
+        const uint32_t blend = pGraph->AddNode(new SR_ANIMATIONS_NS::AnimationBlendNode());
+        const uint32_t blendSpace = pGraph->AddNode(pBlendSpace);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(1.f)), blend, 0);
+        pGraph->Link(blendSpace, blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        auto&& isRuntime = [](const SR_ANIMATIONS_NS::AnimationBlendSpaceRuntime* pRuntime, std::span<const uint32_t> order, std::span<const float_t> weights) {
+            if (!pRuntime || pRuntime->order.size() != order.size() || pRuntime->weights.size() != weights.size()) {
+                return false;
+            }
+            for (uint32_t i = 0; i < order.size(); ++i) {
+                if (pRuntime->order[i] != order[i] || !SR_EQUALS(pRuntime->weights[i], weights[i])) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !isRuntime(dynamic_cast<SR_ANIMATIONS_NS::AnimationBlendSpaceRuntime*>(instance.FindNodeRuntime(blendSpace)),
+            std::array<uint32_t, 3> { 0, 1, 2 }, std::array<float_t, 3> { 1.f, 0.f, 0.f })
+        ) {
+            SR_ERROR("AnimationTest::TestBlendSpaceOrder() : wrong initial order of the samples!");
+            return false;
+        }
+
+        pBlendSpace->GetSamples()[0].position.x = 5.f;
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !isRuntime(dynamic_cast<SR_ANIMATIONS_NS::AnimationBlendSpaceRuntime*>(instance.FindNodeRuntime(blendSpace)),
+            std::array<uint32_t, 3> { 1, 2, 0 }, std::array<float_t, 3> { 0.f, 1.f, 0.f })
+        ) {
+            SR_ERROR("AnimationTest::TestBlendSpaceOrder() : order must follow the changed position without rebuilding the instance!");
+            return false;
+        }
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationBlendSample> samples;
+        for (const float_t x : std::array<float_t, 3> { 5.f, 1.f, 3.f }) {
+            samples.emplace_back().position = SR_MATH_NS::FVector2(x, 0.f);
+        }
+
+        SR_UTILS_NS::Vector<uint32_t> order = { 0, 1, 2 };
+        SR_ANIMATIONS_NS::AnimationBlendSpaceNode::SortByX(samples, order);
+
+        if (order.size() != 3 || order[0] != 1 || order[1] != 2 || order[2] != 0) {
+            SR_ERROR("AnimationTest::TestBlendSpaceOrder() : samples are not sorted by X!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestScalarWrite() const {
+        struct ScalarCase {
+            SR_UTILS_NS::Reflection::TypeKind kind;
+            float_t value = 0.f;
+            float_t expected = 0.f;
+        };
+
+        const std::array<ScalarCase, 15> cases = {{
+            { SR_UTILS_NS::Reflection::TypeKind::Int8, 1000.f, 127.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Int8, -1000.f, -128.f },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt8, -5.f, 0.f },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt8, 300.f, 255.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Int16, -40000.f, -32768.f },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt16, 70000.f, 65535.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Int32, std::numeric_limits<float_t>::quiet_NaN(), 0.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Int32, 3e9f, static_cast<float_t>(std::numeric_limits<int32_t>::max()) },
+            { SR_UTILS_NS::Reflection::TypeKind::Int32, 2.6f, 3.f },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt32, -1.f, 0.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Int64, 1e19f, static_cast<float_t>(std::numeric_limits<int64_t>::max()) },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt64, -1.f, 0.f },
+            { SR_UTILS_NS::Reflection::TypeKind::UInt64, std::numeric_limits<float_t>::quiet_NaN(), 0.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Bool, 0.5f, 1.f },
+            { SR_UTILS_NS::Reflection::TypeKind::Bool, 0.f, 0.f },
+        }};
+
+        for (uint32_t i = 0; i < cases.size(); ++i) {
+            uint64_t data = 0;
+            SR_ANIMATIONS_NS::AnimationScalar::Write(cases[i].kind, cases[i].value, &data);
+
+            const float_t result = SR_ANIMATIONS_NS::AnimationScalar::Read(cases[i].kind, &data);
+            if (!SR_EQUALS(result, cases[i].expected)) {
+                SR_ERROR("AnimationTest::TestScalarWrite() : wrong value of case {}! Expected: {}, actual: {}", i, cases[i].expected, result);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSubGraphSharedInput() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pCounting = new AnimationTestCountingNode(4.f);
+        auto&& pSubGraphNode = new SR_ANIMATIONS_NS::AnimationSubGraphNode();
+        const uint32_t subGraph = pGraph->AddNode(pSubGraphNode);
+        pGraph->Link(pGraph->AddNode(pCounting), subGraph, 0);
+        pGraph->Link(subGraph, pGraph->FindOutputNode(), 0);
+
+        auto&& nested = *pSubGraphNode->GetSubGraph();
+        const uint32_t blend = AddNativeNode(nested, new SR_ANIMATIONS_NS::AnimationBlendNode());
+        LinkNodes(nested, AddNativeNode(nested, new SR_ANIMATIONS_NS::AnimationInputPoseNode()), blend, 0);
+        LinkNodes(nested, AddNativeNode(nested, new SR_ANIMATIONS_NS::AnimationInputPoseNode()), blend, 1);
+        LinkNodes(nested, blend, FindOutputNode(nested), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 2) || !test.IsValue(4.f + 2.f * test.context.dt)) {
+            SR_ERROR("AnimationTest::TestSubGraphSharedInput() : wrong pose of the shared input!");
+            return false;
+        }
+
+        if (pCounting->updateCount != 2 || pCounting->evaluateCount != 2) {
+            SR_ERROR("AnimationTest::TestSubGraphSharedInput() : input read by two Input Pose nodes must be evaluated once per frame! Updates: {}, evaluations: {}",
+                pCounting->updateCount, pCounting->evaluateCount);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestGraphStateLazyEvaluation() const {
+        auto&& pCounting = new AnimationTestCountingNode(5.f);
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.f);
+
+        auto&& pGraphState = SRNew<SR_ANIMATIONS_NS::AnimationGraphState>();
+        auto&& stateGraph = *pGraphState->GetSubGraph();
+        const uint32_t blend = AddNativeNode(stateGraph, pBlend);
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, new AnimationTestValueNode(2.f)), blend, 0);
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, pCounting), blend, 1);
+        LinkNodes(stateGraph, blend, FindOutputNode(stateGraph), 0);
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pMachine->AddState(pGraphState));
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime();
+        test.Run(*pMachine, *pRuntime, 2);
+
+        if (!test.IsValue(2.f) || pCounting->updateCount != 2 || pCounting->evaluateCount != 0) {
+            SR_ERROR("AnimationTest::TestGraphStateLazyEvaluation() : input with zero weight must be updated but not evaluated! Updates: {}, evaluations: {}",
+                pCounting->updateCount, pCounting->evaluateCount);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSlotReplay() const {
+        const SR_UTILS_NS::Path path = CoreResLoader::GetCachePath().Concat("AnimationTestSlotClip.animation");
+
+        const SR_UTILS_NS::StringView clipFile =
+            "sra format\n"
+            "use tabs: true\n"
+            "0-r:Root\n"
+            "\t1-o:asset\n"
+            "\t\t2-v:type\n"
+            "\t\t\t3-s:AnimationClip\n"
+            "\t\t2-o:ptr\n"
+            "\t\t\t3-o:data\n"
+            "\t\t\t\t4-v:type\n"
+            "\t\t\t\t\t5-s:AnimationClipData\n"
+            "\t\t\t\t4-o:ptr\n"
+            "\t\t\t\t\t5-v:clipName\n"
+            "\t\t\t\t\t\t6-s:Slot Take\n";
+
+        if (!SR_UTILS_NS::FileSystem::WriteToFile(path.View(), clipFile)) {
+            SR_ERROR("AnimationTest::TestSlotReplay() : failed to write test file!");
+            return false;
+        }
+
+        auto&& pSlot = new SR_ANIMATIONS_NS::AnimationSlotNode();
+        const SR_FLUX_NS::FluxNativeNode::Ptr pSlotHolder(pSlot);
+
+        SR_ANIMATIONS_NS::AnimationSlotRuntime runtime;
+
+        if (!pSlot->Play(runtime, path) || !runtime.isPlaying || !SR_EQUALS(runtime.elapsed, 0.f)) {
+            SR_ERROR("AnimationTest::TestSlotReplay() : slot must start its blend-in from zero!");
+            return false;
+        }
+
+        /// время входа слота по умолчанию - 0.2 с
+        runtime.weight = 0.5f;
+
+        if (!pSlot->Play(runtime, path) || !runtime.isPlaying || !SR_EQUALS(runtime.elapsed, 0.1f)) {
+            SR_ERROR("AnimationTest::TestSlotReplay() : replay during blend-in must continue from the current weight! Elapsed: {}", runtime.elapsed);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestFailedClip() const {
+        auto&& pSkeleton = SR_UTILS_NS::Factory::Instance().Create<SR_ANIMATIONS_NS::Skeleton>();
+        if (!pSkeleton) {
+            SR_ERROR("AnimationTest::TestFailedClip() : failed to create a skeleton!");
+            return false;
+        }
+
+        SR_UTILS_NS::AssetSlot clip(SR_ANIMATIONS_NS::AnimationClip::GetClassStaticName(), SR_ANIMATIONS_NS::AnimationClipData::GetClassStaticName());
+        clip.SetEmbedded(SR_UTILS_NS::AssetData::Ptr(new SR_ANIMATIONS_NS::AnimationClipData()));
+
+        AnimationTestMachine test;
+        test.context.pSkeleton = pSkeleton.Get();
+
+        const bool isSuccess = CheckFailedClip(test, clip);
+
+        /// компонент без объекта освобождается только через OnDestroy
+        pSkeleton->OnDestroy();
+
+        return isSuccess;
+    }
+
+    bool AnimationTest::CheckFailedClip(AnimationTestMachine& test, SR_UTILS_NS::AssetSlot& clip) {
+        SR_ANIMATIONS_NS::AnimationClipStateRuntime clipRuntime;
+        if (SR_ANIMATIONS_NS::AnimationClipPlayback::Bind(test.context, clipRuntime, clip) || !clipRuntime.isFailed || clipRuntime.isWaiting || clipRuntime.HasPose()) {
+            SR_ERROR("AnimationTest::CheckFailedClip() : clip without channels must fail to bind!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pState = pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationClipState>());
+        pState->SetClip(clip);
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+
+        auto&& pRuntime = pMachine->CreateRuntime();
+
+        if (test.RunFrame(*pMachine, *pRuntime) || pRuntime->states[pState->GetStateIndex()]->HasPose()) {
+            SR_ERROR("AnimationTest::CheckFailedClip() : clip state that failed to bind must give no pose!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestBindingReport() const {
+        SR_ANIMATIONS_NS::AnimationClipData::Ptr pClip = new SR_ANIMATIONS_NS::AnimationClipData();
+
+        auto&& pChannels = pClip->GetChannels(nullptr);
+        if (!pChannels) {
+            SR_ERROR("AnimationTest::TestBindingReport() : channels of the clip without source are not available!");
+            return false;
+        }
+
+        if (!pClip->TryMarkBindingReported(*pChannels) || pClip->TryMarkBindingReported(*pChannels)) {
+            SR_ERROR("AnimationTest::TestBindingReport() : binding errors must be reported once per channels!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationClipData::Channels otherChannels;
+        if (!pClip->TryMarkBindingReported(otherChannels) || !pClip->TryMarkBindingReported(*pChannels) || pClip->TryMarkBindingReported(*pChannels)) {
+            SR_ERROR("AnimationTest::TestBindingReport() : other channels must be reported again!");
+            return false;
+        }
+
+        const uint64_t revision = pClip->GetRevision();
+        pClip->OnPostLoad();
+
+        auto&& pReloadedChannels = pClip->GetChannels(nullptr);
+        if (!pReloadedChannels || pClip->GetRevision() == revision || !pClip->TryMarkBindingReported(*pReloadedChannels)) {
+            SR_ERROR("AnimationTest::TestBindingReport() : reloaded channels must be reported again!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestKeysPool() const {
+        SR_ANIMATIONS_NS::KeysPool pool(5);
+
+        auto&& first = pool.AllocateUnionKeys(2);
+        auto&& second = pool.AllocateUnionKeys(3);
+
+        if (first.size() != 2 || second.size() != 3 || second.data() != first.data() + first.size()) {
+            SR_ERROR("AnimationTest::TestKeysPool() : allocated ranges must follow each other without overlap!");
+            return false;
+        }
+
+        for (uint32_t i = 0; i < first.size(); ++i) {
+            first[i].time = static_cast<float_t>(i);
+        }
+
+        for (uint32_t i = 0; i < second.size(); ++i) {
+            second[i].time = static_cast<float_t>(10 + i);
+        }
+
+        auto&& keys = pool.GetKeys(0, 5);
+        const std::array<float_t, 5> expected = { 0.f, 1.f, 10.f, 11.f, 12.f };
+        for (uint32_t i = 0; i < expected.size(); ++i) {
+            if (!SR_EQUALS(keys[i].time, expected[i])) {
+                SR_ERROR("AnimationTest::TestKeysPool() : keys of different ranges overlap!");
+                return false;
+            }
         }
 
         return true;
@@ -1813,6 +3280,15 @@ namespace SR_CORE_NS::Tests {
         return pTransition.Get();
     }
 
+    AnimationTestStateRuntime& AnimationTest::GetTestStateRuntime(SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, const SR_ANIMATIONS_NS::AnimationState* pState) {
+        return static_cast<AnimationTestStateRuntime&>(*runtime.states[pState->GetStateIndex()]);
+    }
+
+    SR_ANIMATIONS_NS::AnimationStateMachineRuntime& AnimationTest::GetSubMachineRuntime(SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, const SR_ANIMATIONS_NS::AnimationState* pSubState) {
+        auto&& subRuntime = static_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineRuntime&>(*runtime.states[pSubState->GetStateIndex()]);
+        return *subRuntime.machine;
+    }
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     AnimationTestMachine::AnimationTestMachine() {
@@ -1828,13 +3304,17 @@ namespace SR_CORE_NS::Tests {
 
     void AnimationTestMachine::Run(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, uint32_t frames) {
         for (uint32_t i = 0; i < frames; ++i) {
-            ++context.frame;
-            pose.CopyFrom(referencePose);
-            context.pPose = nullptr;
-            machine.Update(context, runtime);
-            context.pPose = &pose;
-            machine.Evaluate(context, runtime);
+            SR_MAYBE_UNUSED const bool hasPose = RunFrame(machine, runtime);
         }
+    }
+
+    bool AnimationTestMachine::RunFrame(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime) {
+        ++context.frame;
+        pose.CopyFrom(referencePose);
+        context.pPose = nullptr;
+        machine.Update(context, runtime);
+        context.pPose = &pose;
+        return machine.Evaluate(context, runtime);
     }
 
     bool AnimationTestMachine::IsValue(float_t value) const {
@@ -1849,5 +3329,14 @@ namespace SR_CORE_NS::Tests {
             }
         }
         return count;
+    }
+
+    uint32_t AnimationTestMachine::FindEvent(SR_ANIMATIONS_NS::AnimationStateEventType type, SR_UTILS_NS::StringAtom stateName) const {
+        for (uint32_t i = 0; i < events.size(); ++i) {
+            if (events[i].type == type && events[i].stateName == stateName) {
+                return i;
+            }
+        }
+        return SR_ID_INVALID;
     }
 }

@@ -601,10 +601,15 @@ namespace SR_SCRIPTING_NS {
             return;
         }
 
+        /// параметр скрипта const String &in передаётся адресом строки; буфер занят, пока вызов из него не вернулся
+        const bool isNested = m_isStringArgumentBusy;
+        SR_UTILS_NS::String nestedArgument;
+        SR_UTILS_NS::String& argument = isNested ? nestedArgument : m_stringArgument;
+        argument = value;
+        m_isStringArgumentBusy = true;
+
         ++m_contextDepth;
 
-        /// параметр скрипта const String &in передаётся адресом строки
-        SR_UTILS_NS::String argument(value.ToStringView());
         if (pContext->Prepare(pMethod) >= 0 && pContext->SetObject(m_pObject) >= 0 && pContext->SetArgAddress(0, &argument) >= 0) {
             m_pRuntime->Execute(pContext);
         }
@@ -612,6 +617,8 @@ namespace SR_SCRIPTING_NS {
         m_pRuntime->ReleaseContext(pContext);
 
         --m_contextDepth;
+
+        m_isStringArgumentBusy = isNested;
     }
 }
 

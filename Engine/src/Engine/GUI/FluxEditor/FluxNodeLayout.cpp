@@ -13,7 +13,7 @@
 #include <Utils/TypeTraits/Factory.h>
 
 namespace SR_CORE_GUI_NS {
-    namespace {
+    namespace FluxNodeLayoutUtils {
         FluxPinLayout& AddPin(SR_UTILS_NS::Vector<FluxPinLayout>& pins, SR_UTILS_NS::StringView name, const bool isFlow = false) {
             auto&& pin = pins.emplace_back();
             pin.name = name;
@@ -52,9 +52,6 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        /// Аргумент, принимаемый по неконстантной ссылке, вызов может изменить, поэтому узел
-        /// публикует его новое значение отдельным выходным пином. Порядок обязан совпадать
-        /// с GetFluxOutArgumentPin, иначе редактор и компилятор разойдутся в нумерации
         /// переменные объявлены в графе-владельце, тела функций работают с ними же
         SR_NODISCARD const SR_UTILS_NS::Reflection::Value* FindVariable(const SR_FLUX_NS::FluxGraph& root, const SR_UTILS_NS::StringAtom name) {
             auto&& variables = root.GetVariables();
@@ -75,6 +72,9 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
+        /// Аргумент, принимаемый по неконстантной ссылке, вызов может изменить, поэтому узел
+        /// публикует его новое значение отдельным выходным пином. Порядок обязан совпадать
+        /// с GetFluxOutArgumentPin, иначе редактор и компилятор разойдутся в нумерации
         void AddOutArgumentPins(SR_UTILS_NS::Vector<FluxPinLayout>& pins, const SR_UTILS_NS::Reflection::Method* pMethod) {
             if (!pMethod) {
                 return;
@@ -84,6 +84,24 @@ namespace SR_CORE_GUI_NS {
                     continue;
                 }
                 AddPin(pins, pMethod->GetParam(i).name.ToStringView()).pTypeInfo = pMethod->GetParam(i).pTypeInfo;
+            }
+        }
+
+        /// Пины по связям узла, чья раскладка неизвестна (класс не создан, функции нет): без них связи
+        /// считались бы битыми и удалялись при синхронизации
+        void AddPlaceholderPins(SR_UTILS_NS::Vector<FluxPinLayout>& pins, const SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeId, const bool isInput) {
+            uint32_t count = 0;
+            for (auto&& link : graph.GetLinks()) {
+                if (isInput && link.GetTargetNode() == nodeId) {
+                    count = SR_MAX(count, link.GetTargetPin() + 1);
+                }
+                else if (!isInput && link.GetSourceNode() == nodeId) {
+                    count = SR_MAX(count, link.GetSourcePin() + 1);
+                }
+            }
+
+            while (pins.size() < count) {
+                AddPin(pins, "?");
             }
         }
     }
@@ -112,11 +130,11 @@ namespace SR_CORE_GUI_NS {
                 else {
                     SR_UTILS_NS::FormatTo(layout.title, "Event: {}", name);
                 }
-                AddPin(layout.outputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
                 /// сигнатура события неизвестна, поэтому показываем занятые пины плюс один свободный
                 const uint32_t maxPin = graph.GetMaxOutputPin(nodeId);
                 for (uint32_t i = 1; i <= maxPin + 1; ++i) {
-                    AddPin(layout.outputs, "Arg");
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Arg");
                 }
                 break;
             }
@@ -126,71 +144,71 @@ namespace SR_CORE_GUI_NS {
                 pNode->SetType(pMethod ? (pMethod->IsEvaluate() ? SR_FLUX_NS::FluxGraphNodeType::Evaluate : SR_FLUX_NS::FluxGraphNodeType::Invoke) : pNode->GetType());
 
                 if (pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::Invoke) {
-                    AddPin(layout.inputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                 }
                 SR_UTILS_NS::FormatTo(layout.title, "{}.{}", callable.object, callable.function);
                 if (!SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(callable.object.GetHash())) {
-                    AddPin(layout.inputs, "Object").pTypeInfo = GetClassTypeInfo(callable.object);
+                    FluxNodeLayoutUtils::AddPin(layout.inputs, "Object").pTypeInfo = FluxNodeLayoutUtils::GetClassTypeInfo(callable.object);
                 }
-                AddArgumentPins(layout.inputs, pMethod);
+                FluxNodeLayoutUtils::AddArgumentPins(layout.inputs, pMethod);
 
                 if (pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::Invoke) {
-                    AddPin(layout.outputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
                     if (!pMethod || pMethod->HasReturn()) {
-                        AddPin(layout.outputs, "Return").pTypeInfo = pMethod ? pMethod->GetReturnType() : nullptr;
+                        FluxNodeLayoutUtils::AddPin(layout.outputs, "Return").pTypeInfo = pMethod ? pMethod->GetReturnType() : nullptr;
                     }
                 }
                 else if (!pMethod || pMethod->HasReturn()) {
-                    AddPin(layout.outputs, "Result").pTypeInfo = pMethod ? pMethod->GetReturnType() : nullptr;
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Result").pTypeInfo = pMethod ? pMethod->GetReturnType() : nullptr;
                 }
-                AddOutArgumentPins(layout.outputs, pMethod);
+                FluxNodeLayoutUtils::AddOutArgumentPins(layout.outputs, pMethod);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::Constant: {
                 SR_UTILS_NS::FormatTo(layout.title, "Const: {}", GetFluxValueTypeName(pNode->GetConstant()));
-                AddPin(layout.outputs, "Value").pTypeInfo = &pNode->GetConstant().GetTypeInfo();
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Value").pTypeInfo = &pNode->GetConstant().GetTypeInfo();
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::ReadVariable: {
                 SR_UTILS_NS::FormatTo(layout.title, "Get: {}", name);
-                auto&& pVariable = FindVariable(root, name);
-                AddPin(layout.outputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
+                auto&& pVariable = FluxNodeLayoutUtils::FindVariable(root, name);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::WriteVariable: {
                 SR_UTILS_NS::FormatTo(layout.title, "Set: {}", name);
-                AddPin(layout.inputs, "Exec", true);
-                auto&& pVariable = FindVariable(root, name);
-                AddPin(layout.inputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
-                AddPin(layout.outputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
+                auto&& pVariable = FluxNodeLayoutUtils::FindVariable(root, name);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::Branch: {
                 layout.title = "Branch";
-                AddPin(layout.inputs, "Exec", true);
-                AddPin(layout.inputs, "Condition").pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<bool>();
-                AddPin(layout.outputs, "True", true);
-                AddPin(layout.outputs, "False", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Condition").pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<bool>();
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "True", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "False", true);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::While: {
                 layout.title = "While";
-                AddPin(layout.inputs, "Exec", true);
-                AddPin(layout.inputs, "Condition").pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<bool>();
-                AddPin(layout.outputs, "Body", true);
-                AddPin(layout.outputs, "Completed", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Condition").pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<bool>();
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Body", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Completed", true);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::For: {
                 layout.title = "For";
                 auto&& pIntTypeInfo = SR_UTILS_NS::Reflection::TypeOf<int32_t>();
-                AddPin(layout.inputs, "Exec", true);
-                AddPin(layout.inputs, "First").pTypeInfo = pIntTypeInfo;
-                AddPin(layout.inputs, "Last").pTypeInfo = pIntTypeInfo;
-                AddPin(layout.inputs, "Step").pTypeInfo = pIntTypeInfo;
-                AddPin(layout.outputs, "Body", true);
-                AddPin(layout.outputs, "Completed", true);
-                AddPin(layout.outputs, "Index").pTypeInfo = pIntTypeInfo;
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "First").pTypeInfo = pIntTypeInfo;
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Last").pTypeInfo = pIntTypeInfo;
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Step").pTypeInfo = pIntTypeInfo;
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Body", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Completed", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Index").pTypeInfo = pIntTypeInfo;
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::Cast: {
@@ -200,12 +218,12 @@ namespace SR_CORE_GUI_NS {
                 else {
                     SR_UTILS_NS::FormatTo(layout.title, "Cast To {}", name);
                 }
-                AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                 /// исходный объект может быть любого типа, поэтому пин не типизирован
-                AddPin(layout.inputs, "Object");
-                AddPin(layout.outputs, "Exec", true);
-                AddPin(layout.outputs, "Cast Failed", true);
-                AddPin(layout.outputs, "As Object").pTypeInfo = GetClassTypeInfo(name);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Object");
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Cast Failed", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "As Object").pTypeInfo = FluxNodeLayoutUtils::GetClassTypeInfo(name);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::ReadProperty:
@@ -221,16 +239,16 @@ namespace SR_CORE_GUI_NS {
                 auto&& pValueType = pDefaultValue && pDefaultValue->IsValid() ? &pDefaultValue->GetTypeInfo() : nullptr;
 
                 if (isWrite) {
-                    AddPin(layout.inputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                 }
-                AddPin(layout.inputs, "Object").pTypeInfo = GetClassTypeInfo(callable.object);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Object").pTypeInfo = FluxNodeLayoutUtils::GetClassTypeInfo(callable.object);
                 if (isWrite) {
-                    AddPin(layout.inputs, "Value").pTypeInfo = pValueType;
-                    AddPin(layout.outputs, "Exec", true);
-                    AddPin(layout.outputs, "Object").pTypeInfo = GetClassTypeInfo(callable.object);
+                    FluxNodeLayoutUtils::AddPin(layout.inputs, "Value").pTypeInfo = pValueType;
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Object").pTypeInfo = FluxNodeLayoutUtils::GetClassTypeInfo(callable.object);
                 }
                 else {
-                    AddPin(layout.outputs, "Value").pTypeInfo = pValueType;
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Value").pTypeInfo = pValueType;
                 }
                 break;
             }
@@ -238,12 +256,12 @@ namespace SR_CORE_GUI_NS {
             case SR_FLUX_NS::FluxGraphNodeType::ParallelSequence: {
                 const bool isParallel = pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::ParallelSequence;
                 layout.title = isParallel ? "Parallel Sequence" : "Sequence";
-                AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                 /// количество шагов не ограничено, поэтому показываем занятые пины плюс один
                 /// свободный, чтобы можно было подключить следующий шаг
                 const uint32_t maxPin = graph.GetMaxOutputPin(nodeId);
                 for (uint32_t i = 0; i <= maxPin + 1; ++i) {
-                    AddPin(layout.outputs, isParallel ? "Branch" : "Then", true);
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, isParallel ? "Branch" : "Then", true);
                 }
                 break;
             }
@@ -251,14 +269,16 @@ namespace SR_CORE_GUI_NS {
                 auto&& pNative = pNode->GetNative();
                 if (!pNative) {
                     layout.title = "Native (no class)";
+                    FluxNodeLayoutUtils::AddPlaceholderPins(layout.inputs, graph, nodeId, true);
+                    FluxNodeLayoutUtils::AddPlaceholderPins(layout.outputs, graph, nodeId, false);
                     break;
                 }
                 layout.title = pNative->GetTitle().ToStringView();
-                SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> inputs;
-                SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> outputs;
-                pNative->GetPins(inputs, outputs);
-                AddNativePins(layout.inputs, inputs);
-                AddNativePins(layout.outputs, outputs);
+                layout.nativeInputs.clear();
+                layout.nativeOutputs.clear();
+                pNative->GetPins(layout.nativeInputs, layout.nativeOutputs);
+                FluxNodeLayoutUtils::AddNativePins(layout.inputs, layout.nativeInputs);
+                FluxNodeLayoutUtils::AddNativePins(layout.outputs, layout.nativeOutputs);
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::FunctionEntry:
@@ -267,15 +287,15 @@ namespace SR_CORE_GUI_NS {
                 auto&& pFunction = root.FindFunctionByGraph(&graph);
                 SR_UTILS_NS::FormatTo(layout.title, "{}: {}", isEntry ? "Entry" : "Return", pFunction ? pFunction->GetName() : SR_UTILS_NS::StringAtom("(not a function)"));
                 if (isEntry) {
-                    AddPin(layout.outputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
                     if (pFunction) {
-                        AddParameterPins(layout.outputs, pFunction->GetInputs());
+                        FluxNodeLayoutUtils::AddParameterPins(layout.outputs, pFunction->GetInputs());
                     }
                 }
                 else {
-                    AddPin(layout.inputs, "Exec", true);
+                    FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                     if (pFunction) {
-                        AddParameterPins(layout.inputs, pFunction->GetOutputs());
+                        FluxNodeLayoutUtils::AddParameterPins(layout.inputs, pFunction->GetOutputs());
                     }
                 }
                 break;
@@ -283,11 +303,15 @@ namespace SR_CORE_GUI_NS {
             case SR_FLUX_NS::FluxGraphNodeType::CallFunction: {
                 auto&& pFunction = root.FindFunction(name);
                 SR_UTILS_NS::FormatTo(layout.title, "Call: {}", name.empty() ? SR_UTILS_NS::StringAtom("(no function)") : name);
-                AddPin(layout.inputs, "Exec", true);
-                AddPin(layout.outputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
+                FluxNodeLayoutUtils::AddPin(layout.outputs, "Exec", true);
                 if (pFunction) {
-                    AddParameterPins(layout.inputs, pFunction->GetInputs());
-                    AddParameterPins(layout.outputs, pFunction->GetOutputs());
+                    FluxNodeLayoutUtils::AddParameterPins(layout.inputs, pFunction->GetInputs());
+                    FluxNodeLayoutUtils::AddParameterPins(layout.outputs, pFunction->GetOutputs());
+                }
+                else {
+                    FluxNodeLayoutUtils::AddPlaceholderPins(layout.inputs, graph, nodeId, true);
+                    FluxNodeLayoutUtils::AddPlaceholderPins(layout.outputs, graph, nodeId, false);
                 }
                 break;
             }

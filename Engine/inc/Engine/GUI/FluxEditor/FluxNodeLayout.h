@@ -26,6 +26,9 @@ namespace SR_CORE_GUI_NS {
         SR_UTILS_NS::String title;
         SR_UTILS_NS::Vector<FluxPinLayout> inputs;
         SR_UTILS_NS::Vector<FluxPinLayout> outputs;
+        /// буферы FluxNativeNode::GetPins: раскладка строится каждый кадр
+        SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> nativeInputs;
+        SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> nativeOutputs;
 
         SR_NODISCARD bool IsFlowInput(uint32_t pinIndex) const {
             return pinIndex < inputs.size() && inputs[pinIndex].isFlow;

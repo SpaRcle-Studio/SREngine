@@ -21,6 +21,7 @@
 
 namespace SR_FLUX_NS {
     class FluxRuntime;
+    class FluxComponent;
 }
 
 namespace SR_ANIMATIONS_NS {
@@ -116,6 +117,13 @@ namespace SR_CORE_GUI_NS {
         void PasteNodes();
         void DrawGraphPreviewCode();
 
+        /// FluxComponent пересоздаёт рантайм по ревизии программы: подсветка переподключается к текущему
+        void AttachRuntime();
+        void DetachRuntime();
+        /// FluxInstruction::debugGraph инструкций узлов графа
+        SR_NODISCARD static uint32_t GetDebugGraph(const SR_FLUX_NS::FluxGraph& graph);
+        SR_NODISCARD static uint64_t MakeExecutedNodeKey(uint32_t debugGraph, uint32_t nodeId);
+
         void OnLinkCreated(SR_IMMEDIATE_GUI_NS::LinkInstance& link);
         void OnLinkDeleted(SR_IMMEDIATE_GUI_NS::LinkInstance& link);
         void OnNodeDeleted(SR_IMMEDIATE_GUI_NS::NodeInstance& node);
@@ -190,9 +198,11 @@ namespace SR_CORE_GUI_NS {
         SR_UTILS_NS::Vector<FluxNodeLayout> m_layouts;
         SR_UTILS_NS::Vector<uint32_t> m_pendingNodeRemoves;
         SR_UTILS_NS::Vector<SR_FLUX_NS::FluxGraphLink> m_pendingLinkRemoves;
+        SR_HTYPES_NS::WeakRef<SR_FLUX_NS::FluxComponent> m_fluxComponent;
         SR_HTYPES_NS::WeakRef<SR_FLUX_NS::FluxRuntime> m_runtime;
 
-        SR_UTILS_NS::SortedVector<uint32_t> m_executedNodes;
+        /// ключи MakeExecutedNodeKey
+        SR_UTILS_NS::SortedVector<uint64_t> m_executedNodes;
 
         /// пин, от которого протянули связь в пустое место. Пины редактора пересоздаются каждый
         /// кадр, поэтому хранится не указатель, а идентификатор узла и индекс пина
