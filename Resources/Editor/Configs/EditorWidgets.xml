@@ -7,7 +7,6 @@
     <Widget Name="FileBrowser" Open="true" />
     <Widget Name="Inspector" Open="true" />
     <Widget Name="SoundDebug" Open="false" />
-    <Widget Name="AnimatorEditor" Open="false" />
     <Widget Name="AssetInspector" Open="true" />
     <Widget Name="SceneViewer" Open="true" />
     <Widget Name="TextureInspector" Open="false" />

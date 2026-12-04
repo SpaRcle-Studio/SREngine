@@ -7,7 +7,6 @@
 #include <Engine/Settings/ProjectSettings.h>
 #include <Engine/GUI/EditorGUI.h>
 #include <Engine/GUI/FileBrowser.h>
-#include <Engine/GUI/AnimatorEditor/AnimatorEditor.h>
 #include <Engine/GUI/FluxEditor/FluxEditor.h>
 #include <Engine/GUI/TextureInspector.h>
 #include <Engine/GUI/RawMeshInspector.h>
@@ -583,13 +582,7 @@ namespace SR_CORE_NS::GUI {
                 }
                 return;
             }
-            else if (SR_ANIMATIONS_NS::AnimationGraphAsset::GetMetaStatic()->HasExtension(extension)) {
-                if (auto&& pInspector = GetManager()->GetWidget<AnimatorEditor>()) {
-                    pInspector->Inspect(path);
-                }
-                return;
-            }
-            else if (SR_FLUX_NS::FluxGraphAsset::GetMetaStatic()->HasExtension(extension)) {
+            else if (SR_ANIMATIONS_NS::AnimationGraphAsset::GetMetaStatic()->HasExtension(extension) || SR_FLUX_NS::FluxGraphAsset::GetMetaStatic()->HasExtension(extension)) {
                 if (auto&& pInspector = GetManager()->GetWidget<FluxEditor>()) {
                     pInspector->Inspect(path);
                 }

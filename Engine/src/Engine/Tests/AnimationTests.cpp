@@ -10,6 +10,7 @@
 #include <Graphics/Animations/AnimationGraph.h>
 #include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationPoseNodes.h>
+#include <Graphics/Animations/AnimationValueNodes.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -138,7 +139,191 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestValueNodes()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBlendByBool()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestBlendByInt()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestInterpTo()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    uint32_t AnimationTest::AddParameterNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type) {
+        auto&& pNode = new SR_ANIMATIONS_NS::AnimationGetParameterNode();
+        pNode->SetParameter(name, type);
+        return graph.AddNode(pNode);
+    }
+
+    uint32_t AnimationTest::AddMathNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom function) {
+        SR_FLUX_NS::FluxGraphNode node;
+        node.SetType(SR_FLUX_NS::FluxGraphNodeType::Evaluate);
+        node.SetCallable(SR_FLUX_NS::FluxCallable { "MathUtils", function });
+        return graph.GetPoseGraph()->AddNode(node);
+    }
+
+    uint32_t AnimationTest::AddFloatConstant(SR_ANIMATIONS_NS::AnimationGraph& graph, float_t value) {
+        SR_FLUX_NS::FluxGraphNode node;
+        node.SetType(SR_FLUX_NS::FluxGraphNodeType::Constant);
+        node.SetConstant(SR_UTILS_NS::Reflection::Value::Create<float_t>(float_t(value)));
+        return graph.GetPoseGraph()->AddNode(node);
+    }
+
+    void AnimationTest::LinkPins(SR_ANIMATIONS_NS::AnimationGraph& graph, uint32_t sourceNode, uint32_t sourcePin, uint32_t targetNode, uint32_t targetPin) {
+        SR_FLUX_NS::FluxGraphLink link;
+        link.SetSourceNode(sourceNode);
+        link.SetSourcePin(sourcePin);
+        link.SetTargetNode(targetNode);
+        link.SetTargetPin(targetPin);
+        graph.GetPoseGraph()->AddLink(link);
+    }
+
+    bool AnimationTest::TestValueNodes() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        const uint32_t blend = pGraph->AddNode(new SR_ANIMATIONS_NS::AnimationBlendNode());
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("First", 2.f)), blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("Second", 6.f)), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        const uint32_t multiply = AddMathNode(*pGraph, "MultiplyFloat");
+        LinkPins(*pGraph, AddParameterNode(*pGraph, "Alpha", SR_ANIMATIONS_NS::AnimationParameterType::Float), 0, multiply, 0);
+        LinkPins(*pGraph, AddFloatConstant(*pGraph, 0.5f), 0, multiply, 1);
+        LinkPins(*pGraph, multiply, 0, blend, 2);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Alpha", SR_ANIMATIONS_NS::AnimationParameterType::Float) });
+        test.parameters.SetFloat("Alpha", 0.5f);
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(3.f)) {
+            SR_ERROR("AnimationTest::TestValueNodes() : blend alpha from a parameter and a math function is wrong!");
+            return false;
+        }
+
+        test.parameters.SetFloat("Alpha", 1.f);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(4.f)) {
+            SR_ERROR("AnimationTest::TestValueNodes() : blend alpha must follow the parameter!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestBlendByBool() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendByBoolNode();
+        pBlend->SetBlendTime(0.25f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        LinkPins(*pGraph, AddParameterNode(*pGraph, "Run", SR_ANIMATIONS_NS::AnimationParameterType::Bool), 0, blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("Run", 2.f)), blend, 1);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("Walk", 6.f)), blend, 2);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Run", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(6.f)) {
+            SR_ERROR("AnimationTest::TestBlendByBool() : false pose is expected!");
+            return false;
+        }
+
+        test.parameters.SetBool("Run", true);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(4.f)) {
+            SR_ERROR("AnimationTest::TestBlendByBool() : poses must be blended during blend time!");
+            return false;
+        }
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestBlendByBool() : true pose is expected after blend time!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestBlendByInt() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendByIntNode();
+        pBlend->SetPoseCount(3);
+        pBlend->SetBlendTime(0.f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        LinkPins(*pGraph, AddParameterNode(*pGraph, "Index", SR_ANIMATIONS_NS::AnimationParameterType::Int), 0, blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("A", 1.f)), blend, 1);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("B", 2.f)), blend, 2);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("C", 3.f)), blend, 3);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Index", SR_ANIMATIONS_NS::AnimationParameterType::Int) });
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        const std::array<int32_t, 4> indices = { 0, 2, 1, 7 };
+        const std::array<float_t, 4> expected = { 1.f, 3.f, 2.f, 3.f };
+
+        for (uint32_t i = 0; i < indices.size(); ++i) {
+            test.parameters.SetInt("Index", indices[i]);
+            if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(expected[i])) {
+                SR_ERROR("AnimationTest::TestBlendByInt() : wrong pose for index {}! Expected: {}", indices[i], expected[i]);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestInterpTo() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pInterp = new SR_ANIMATIONS_NS::AnimationInterpToNode();
+        pInterp->SetSpeed(4.f);
+
+        const uint32_t blend = pGraph->AddNode(new SR_ANIMATIONS_NS::AnimationBlendNode());
+        const uint32_t interp = pGraph->AddNode(pInterp);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("First", 0.f)), blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, CreateConstantMachine("Second", 8.f)), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+        LinkPins(*pGraph, AddParameterNode(*pGraph, "Target", SR_ANIMATIONS_NS::AnimationParameterType::Float), 0, interp, 0);
+        LinkPins(*pGraph, interp, 0, blend, 2);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Target", SR_ANIMATIONS_NS::AnimationParameterType::Float) });
+        test.parameters.SetFloat("Target", 1.f);
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(8.f)) {
+            SR_ERROR("AnimationTest::TestInterpTo() : the first frame must give the target!");
+            return false;
+        }
+
+        test.parameters.SetFloat("Target", 0.f);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(4.f)) {
+            SR_ERROR("AnimationTest::TestInterpTo() : value must move half way at speed 4 and dt 0.125!");
+            return false;
+        }
+
+        return true;
     }
 
     SR_ANIMATIONS_NS::AnimationStateMachine::Ptr AnimationTest::CreateConstantMachine(SR_UTILS_NS::StringAtom stateName, float_t value) {
@@ -165,6 +350,7 @@ namespace SR_CORE_NS::Tests {
             ++test.context.frame;
             test.pose.CopyFrom(test.referencePose);
             test.context.pPose = nullptr;
+            instance.EvaluateValues(test.context);
             instance.UpdateNode(test.context, pProgram->GetOutput(), 1.f);
             if (!instance.EvaluateNode(test.context, pProgram->GetOutput(), test.pose)) {
                 return false;

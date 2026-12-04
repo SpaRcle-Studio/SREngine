@@ -89,6 +89,15 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestPoseGraph() const;
         SR_NODISCARD bool TestSharedPoseNode() const;
         SR_NODISCARD bool TestPoseGraphSerialization() const;
+        SR_NODISCARD bool TestValueNodes() const;
+        SR_NODISCARD bool TestBlendByBool() const;
+        SR_NODISCARD bool TestBlendByInt() const;
+        SR_NODISCARD bool TestInterpTo() const;
+
+        SR_NODISCARD static uint32_t AddParameterNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type);
+        SR_NODISCARD static uint32_t AddMathNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom function);
+        SR_NODISCARD static uint32_t AddFloatConstant(SR_ANIMATIONS_NS::AnimationGraph& graph, float_t value);
+        static void LinkPins(SR_ANIMATIONS_NS::AnimationGraph& graph, uint32_t sourceNode, uint32_t sourcePin, uint32_t targetNode, uint32_t targetPin);
 
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateMachine::Ptr CreateConstantMachine(SR_UTILS_NS::StringAtom stateName, float_t value);
         SR_NODISCARD static uint32_t AddMachineNode(SR_ANIMATIONS_NS::AnimationGraph& graph, const SR_ANIMATIONS_NS::AnimationStateMachine::Ptr& pMachine);

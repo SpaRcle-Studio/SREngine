@@ -78,8 +78,8 @@ namespace SR_CORE_GUI_NS {
         "SceneViewer", "Hierarchy", "Inspector", "FileBrowser"
     };
 
-    static const std::array<SR_UTILS_NS::StringAtom, 2> g_editorWindowWidgets = {
-        "AnimatorEditor", "FluxEditor"
+    static const std::array<SR_UTILS_NS::StringAtom, 1> g_editorWindowWidgets = {
+        "FluxEditor"
     };
 
     static const std::array<SR_UTILS_NS::StringAtom, 3> g_inspectorWindowWidgets = {

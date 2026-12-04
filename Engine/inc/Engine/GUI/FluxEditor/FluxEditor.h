@@ -7,10 +7,12 @@
 
 #include <Engine/GUI/PropertyDrawer.h>
 #include <Engine/GUI/FluxEditor/FluxNodeLayout.h>
+#include <Engine/GUI/FluxEditor/AnimatorStateMachineView.h>
 #include <Engine/GUI/PropertyDrawers/ValuePropertyDrawer.h>
 #include <Engine/GUI/PropertyDrawers/ObjectPropertyDrawer.h>
 
 #include <Graphics/GUI/NodeWidget.h>
+#include <Graphics/Animations/AnimationGraph.h>
 
 #include <Utils/Flux/Graph/FluxGraphAsset.h>
 #include <Utils/Types/RefObject.h>
@@ -18,6 +20,12 @@
 
 namespace SR_FLUX_NS {
     class FluxRuntime;
+}
+
+namespace SR_ANIMATIONS_NS {
+    class Animator;
+    class AnimationStateMachineNode;
+    struct AnimationStateMachineRuntime;
 }
 
 namespace SR_CORE_GUI_NS {
@@ -29,7 +37,10 @@ namespace SR_CORE_GUI_NS {
         ~FluxEditor() override = default;
 
     public:
+        /// .flux или .animator: у аниматора на холсте его граф позы, машины узлов открываются внутри окна
         void Inspect(const SR_UTILS_NS::Path& path);
+        /// Live-режим аниматора: граф Animator (из файла или встроенный) правится на месте, видны активные стейты
+        void InspectAnimator(const SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator>& pAnimator);
         /// Граф, встроенный во владельца: правится на месте и сохраняется вместе с ним.
         /// pOwnerAsset - файл владельца, который сохраняет кнопка Save
         void InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph, const SR_UTILS_NS::DataAsset::Ptr& pOwnerAsset = SR_UTILS_NS::DataAsset::Ptr());
@@ -50,6 +61,19 @@ namespace SR_CORE_GUI_NS {
         void OnKeyDown(const SR_UTILS_NS::KeyboardInputData* data) override;
 
     private:
+        void ResetInspected();
+        void InspectAnimationGraph(const SR_ANIMATIONS_NS::AnimationGraph::Ptr& pGraph, const SR_UTILS_NS::DataAsset::Ptr& pAsset);
+        /// объект, который сохраняет команда undo: граф аниматора целиком или Flux-граф
+        SR_NODISCARD SR_HTYPES_NS::Ref<SR_UTILS_NS::SRClass> GetCommandRoot() const;
+        void OpenMachine(uint32_t nodeId);
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineNode* GetMachineNode() const;
+        /// машина узла m_machineNodeId или вложенная по m_subMachinePath; неразрешимый хвост пути отбрасывается
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachine* GetOpenedMachine();
+        /// nullptr вне live-режима
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetOpenedMachineRuntime() const;
+        void ApplyCanvasRequests();
+        void DrawBreadcrumbs();
+        void DrawParameterSelector(SR_FLUX_NS::FluxNativeNode& native);
         void DrawPaletteItems(const SR_HTYPES_NS::Function<void(const SR_FLUX_NS::FluxGraphNode&)>& onSelected);
         void AddNodeAt(const SR_FLUX_NS::FluxGraphNode& node, SR_MATH_NS::FVector2 pos);
         void BeginGraphChange();
@@ -100,6 +124,17 @@ namespace SR_CORE_GUI_NS {
         /// смена графа на холсте применяется в начале кадра: во время отрисовки узлы хранят экземпляры редактора
         SR_UTILS_NS::StringAtom m_requestedFunction;
         bool m_hasFunctionRequest = false;
+
+        /// режим аниматора: m_pGraph - граф позы этого графа
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr m_animationGraph;
+        SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
+        /// узел графа позы, машина которого на холсте; SR_ID_INVALID - на холсте граф
+        uint32_t m_machineNodeId = SR_ID_INVALID;
+        uint32_t m_requestedMachineNodeId = SR_ID_INVALID;
+        bool m_hasMachineRequest = false;
+        /// индексы стейтов-вложенных машин от машины узла до открытой
+        SR_UTILS_NS::Vector<uint32_t> m_subMachinePath;
+        AnimatorStateMachineView m_machineView;
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativeNode::Ptr> m_nativePrototypes;
         bool m_isNativePaletteBuilt = false;
