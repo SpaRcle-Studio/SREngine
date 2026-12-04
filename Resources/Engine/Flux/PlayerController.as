@@ -7,6 +7,7 @@ class PlayerController : ScriptBehaviour
 
     float walkSpeed = 4.0f;
     float runSpeed = 10.0f;
+    float crouchSpeed = 2.0f;
     float jumpSpeed = 5.0f;
     float mouseSensitivity = 0.1f;
     float cameraFollowSpeed = 1.0f;
@@ -19,6 +20,9 @@ class PlayerController : ScriptBehaviour
     private CharacterController@ m_controller;
     private Animator@ m_animator;
     private CursorLock m_cursorLock;
+
+    private bool m_crouched = false;
+    private bool m_dancing = false;
 
     private float m_verticalVelocity = 0.0f;
     private float m_cameraPitch = 0.0f;
@@ -58,7 +62,13 @@ class PlayerController : ScriptBehaviour
         Transform@ movementTransform = gameObject.GetTransform();
 
         const bool running = input.GetKey(KeyCode::LShift);
-        const float speed = running ? runSpeed : walkSpeed;
+        if (input.GetKeyDown(KeyCode::C))
+            m_crouched = !m_crouched;
+        // Sprinting stands the character up
+        if (running && m_crouched)
+            m_crouched = false;
+
+        const float speed = m_crouched ? crouchSpeed : (running ? runSpeed : walkSpeed);
         const float dt = Time::Instance().FixedDeltaTime();
 
         FVector3 direction = FVector3();
@@ -103,16 +113,26 @@ class PlayerController : ScriptBehaviour
         m_controller.Move(direction, minMoveDistance, dt);
 
         const bool landed = m_verticalVelocity <= 0.0f && m_controller.IsGrounded();
-        if (landed) {
+        if (landed)
             m_verticalVelocity = 0.0f;
-            const bool moving = length > 0.0f;
-            m_animator.SetBool("Idle", !(moving || running));
-            m_animator.SetBool("Walk", moving && !running);
-            m_animator.SetBool("Run", moving && running);
-            if (input.GetKeyDown(KeyCode::J))
-                m_animator.FastForwardState("Dancing");
-        }
-        m_animator.SetBool("Falling", !landed);
+
+        const bool moving = length > 0.0f;
+        if (moving)
+            m_dancing = false;
+        if (input.GetKeyDown(KeyCode::J))
+            m_dancing = !m_dancing;
+
+        // Parameters of Packages/Animations Collection/Humanoid/Locomotion.animator
+        m_animator.SetFloat("Speed", moving ? speed : 0.0f);
+        m_animator.SetBool("Crouch", m_crouched);
+        m_animator.SetBool("Grounded", landed);
+        m_animator.SetBool("Dance", m_dancing);
+
+        // Played once over the upper body by the "UpperBody" slot of the animator graph
+        if (input.GetKeyDown(KeyCode::_1))
+            m_animator.PlayOneShot("UpperBody", Path("Packages/Animations Collection/Animations/Drinking.animation"));
+        if (input.GetKeyDown(KeyCode::_2))
+            m_animator.PlayOneShot("UpperBody", Path("Packages/Animations Collection/Animations/Smoking.animation"));
     }
 
     void Update(float dt)

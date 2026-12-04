@@ -8,6 +8,7 @@
 #include <Engine/GUI/PropertyDrawer.h>
 #include <Engine/GUI/FluxEditor/FluxNodeLayout.h>
 #include <Engine/GUI/FluxEditor/AnimatorStateMachineView.h>
+#include <Engine/GUI/FluxEditor/AnimationBlendSpaceView.h>
 #include <Engine/GUI/PropertyDrawers/ValuePropertyDrawer.h>
 #include <Engine/GUI/PropertyDrawers/ObjectPropertyDrawer.h>
 
@@ -25,6 +26,7 @@ namespace SR_FLUX_NS {
 namespace SR_ANIMATIONS_NS {
     class Animator;
     class AnimationStateMachineNode;
+    class AnimationStateTransition;
     struct AnimationStateMachineRuntime;
 }
 
@@ -76,9 +78,14 @@ namespace SR_CORE_GUI_NS {
         /// onStep получает глубину после шага и имя того, что шаг открыл
         SR_NODISCARD AnimatorLocation ResolveAnimatorPath(const SR_HTYPES_NS::Function<void(uint32_t, SR_UTILS_NS::StringAtom)>* pOnStep = nullptr) const;
         /// шаг применяется в начале кадра: в графе - идентификатор узла State Machine или Sub-graph, в машине - индекс стейта
+        /// или правило перехода (MakeTransitionStep)
         void OpenAnimatorStep(uint32_t step);
+        SR_NODISCARD static uint32_t MakeTransitionStep(uint32_t stateIndex, uint32_t transitionIndex);
+        void DrawTransitionRule(SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateTransition& transition);
         void OpenAnimatorDepth(uint32_t depth);
         SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachine* GetOpenedMachine() const;
+        /// домен графа на холсте: в режиме аниматора это может быть Logic-граф Event Graph
+        SR_NODISCARD SR_FLUX_NS::FluxGraphDomain GetCanvasDomain() const;
         /// nullptr вне live-режима
         SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetOpenedMachineRuntime() const;
         void ApplyCanvasRequests();
@@ -143,11 +150,16 @@ namespace SR_CORE_GUI_NS {
         SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_liveSlots;
         SR_UTILS_NS::Path m_oneShotClip;
+        static constexpr uint32_t TransitionStepFlag = 1u << 31;
+        /// первый шаг пути, открывающий Event Graph графа аниматора
+        static constexpr uint32_t EventGraphStep = SR_UINT32_MAX - 1;
+
         /// путь от графа позы до открытого на холсте, шаги - как у OpenAnimatorStep; пустой - на холсте граф позы
         SR_UTILS_NS::Vector<uint32_t> m_animatorPath;
         uint32_t m_requestedStep = SR_ID_INVALID;
         uint32_t m_requestedDepth = SR_ID_INVALID;
         AnimatorStateMachineView m_machineView;
+        AnimationBlendSpaceView m_blendSpaceView;
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativeNode::Ptr> m_nativePrototypes;
         bool m_isNativePaletteBuilt = false;

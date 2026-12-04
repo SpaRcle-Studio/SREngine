@@ -231,7 +231,54 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestRuleGraph()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    bool AnimationTest::TestRuleGraph() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pFirst = pMachine->AddState(SRNew<AnimationTestConstantState>(2.f, 1.f));
+        auto&& pSecond = pMachine->AddState(SRNew<AnimationTestConstantState>(6.f, 1.f));
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pFirst);
+
+        auto&& pTransition = AddTransition(*pMachine, pFirst, pSecond, SR_ANIMATIONS_NS::AnimationStateCondition::Ptr(), 0.f);
+        pTransition->CreateRuleGraph();
+
+        auto&& rule = *pTransition->GetRuleGraph();
+        uint32_t result = SR_ID_INVALID;
+        for (auto&& node : rule.GetNodes()) {
+            if (dynamic_cast<const SR_ANIMATIONS_NS::AnimationTransitionResultNode*>(node.GetNative().Get())) {
+                result = node.GetId();
+            }
+        }
+
+        auto&& pParameter = new SR_ANIMATIONS_NS::AnimationGetParameterNode();
+        pParameter->SetParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool);
+        LinkNodes(rule, AddNativeNode(rule, pParameter), result, 0);
+
+        AnimationTestMachine test;
+        test.parameters.Build({ MakeParameter("Go", SR_ANIMATIONS_NS::AnimationParameterType::Bool) });
+
+        auto&& pRuntime = pMachine->CreateRuntime(true);
+        test.Run(*pMachine, *pRuntime, 3);
+
+        if (!test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestRuleGraph() : transition must wait while its rule graph returns false!");
+            return false;
+        }
+
+        test.parameters.SetBool("Go", true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!test.IsValue(6.f)) {
+            SR_ERROR("AnimationTest::TestRuleGraph() : transition must start when its rule graph returns true!");
+            return false;
+        }
+
+        return true;
     }
 
     uint32_t AnimationTest::AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode) {
@@ -409,14 +456,14 @@ namespace SR_CORE_NS::Tests {
 
         SR_UTILS_NS::Vector<float_t> weights;
 
-        mask.Build(hierarchy, weights);
+        mask.Build(hierarchy, nullptr, weights);
         if (!isWeights(weights, std::array<float_t, 5> { 0.f, 1.f, 1.f, 1.f, 0.f })) {
             SR_ERROR("AnimationTest::TestBoneMask() : branch must include the bone and all its children!");
             return false;
         }
 
         mask.branches[0].blendDepth = 2;
-        mask.Build(hierarchy, weights);
+        mask.Build(hierarchy, nullptr, weights);
         if (!isWeights(weights, std::array<float_t, 5> { 0.f, 0.5f, 1.f, 1.f, 0.f })) {
             SR_ERROR("AnimationTest::TestBoneMask() : blend depth must ramp the weight down the branch!");
             return false;
@@ -427,7 +474,7 @@ namespace SR_CORE_NS::Tests {
         arm.bone = "arm";
         arm.blendDepth = -1;
 
-        mask.Build(hierarchy, weights);
+        mask.Build(hierarchy, nullptr, weights);
         if (!isWeights(weights, std::array<float_t, 5> { 0.f, 1.f, 0.f, 0.f, 0.f })) {
             SR_ERROR("AnimationTest::TestBoneMask() : negative blend depth must exclude the branch!");
             return false;

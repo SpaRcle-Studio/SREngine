@@ -139,6 +139,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestAdditive() const;
         SR_NODISCARD bool TestSubGraph() const;
         SR_NODISCARD bool TestGraphState() const;
+        SR_NODISCARD bool TestRuleGraph() const;
 
         static uint32_t AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode);
         static void LinkNodes(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);

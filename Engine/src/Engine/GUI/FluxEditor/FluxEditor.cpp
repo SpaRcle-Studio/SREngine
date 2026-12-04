@@ -217,6 +217,59 @@ namespace SR_CORE_GUI_NS {
         m_requestedStep = step;
     }
 
+    uint32_t FluxEditor::MakeTransitionStep(const uint32_t stateIndex, const uint32_t transitionIndex) {
+        return TransitionStepFlag | (stateIndex << 16) | (transitionIndex & 0xFFFFu);
+    }
+
+    void FluxEditor::DrawTransitionRule(SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateTransition& transition) {
+        uint32_t stateIndex = SR_ID_INVALID;
+        uint32_t transitionIndex = SR_ID_INVALID;
+
+        auto&& states = machine.GetStates();
+        for (uint32_t i = 0; i < states.size() && stateIndex == SR_ID_INVALID; ++i) {
+            if (!states[i]) {
+                continue;
+            }
+
+            auto&& transitions = states[i]->GetTransitions();
+            for (uint32_t j = 0; j < transitions.size(); ++j) {
+                if (transitions[j].Get() == &transition) {
+                    stateIndex = i;
+                    transitionIndex = j;
+                    break;
+                }
+            }
+        }
+
+        if (stateIndex == SR_ID_INVALID) {
+            return;
+        }
+
+        SR_IMMEDIATE_GUI_NS::Separator();
+        SR_IMMEDIATE_GUI_NS::Text("Rule graph");
+
+        if (!transition.GetRuleGraph()) {
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "The transition can also require a graph returning a bool.");
+            if (SR_IMMEDIATE_GUI_NS::Button("Create rule graph")) {
+                BeginGraphChange();
+                transition.CreateRuleGraph();
+                OpenAnimatorStep(MakeTransitionStep(stateIndex, transitionIndex));
+            }
+            return;
+        }
+
+        if (SR_IMMEDIATE_GUI_NS::Button("Open rule graph")) {
+            OpenAnimatorStep(MakeTransitionStep(stateIndex, transitionIndex));
+        }
+
+        SR_IMMEDIATE_GUI_NS::SameLine();
+
+        if (SR_IMMEDIATE_GUI_NS::Button("Remove rule graph")) {
+            BeginGraphChange();
+            transition.RemoveRuleGraph();
+        }
+    }
+
     void FluxEditor::OpenAnimatorDepth(const uint32_t depth) {
         m_requestedDepth = depth;
         m_requestedStep = SR_ID_INVALID;
@@ -234,7 +287,27 @@ namespace SR_CORE_GUI_NS {
             const uint32_t step = m_animatorPath[location.depth];
             SR_UTILS_NS::StringAtom title;
 
-            if (location.pMachine) {
+            if (location.pMachine && (step & TransitionStepFlag) != 0) {
+                auto&& pState = location.pMachine->GetStateOrNull((step & ~TransitionStepFlag) >> 16);
+                const uint32_t transitionIndex = step & 0xFFFFu;
+                if (!pState || transitionIndex >= pState->GetTransitions().size()) {
+                    break;
+                }
+
+                auto&& pTransition = pState->GetTransitions()[transitionIndex];
+                if (!pTransition || !pTransition->GetRuleGraph()) {
+                    break;
+                }
+
+                if (pOnStep) {
+                    auto&& pTarget = location.pMachine->GetStateOrNull(static_cast<uint32_t>(pTransition->GetTargetIndex()));
+                    title = SR_FORMAT("Rule: {} -> {}", pState->GetStateName(), pTarget ? pTarget->GetStateName() : SR_UTILS_NS::StringAtom());
+                }
+
+                location.pGraph = pTransition->GetRuleGraph();
+                location.pMachine = nullptr;
+            }
+            else if (location.pMachine) {
                 auto&& pState = location.pMachine->GetStateOrNull(step);
                 if (auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState); pSubState && pSubState->GetSubMachine()) {
                     location.pMachine = const_cast<SR_ANIMATIONS_NS::AnimationStateMachine*>(pSubState->GetSubMachine().Get());
@@ -248,6 +321,13 @@ namespace SR_CORE_GUI_NS {
                 else {
                     break;
                 }
+            }
+            else if (step == EventGraphStep) {
+                if (location.depth != 0 || !m_animationGraph->GetEventGraph()) {
+                    break;
+                }
+                location.pGraph = m_animationGraph->GetEventGraph();
+                title = "Event Graph";
             }
             else {
                 auto&& pNode = location.pGraph ? location.pGraph->GetNode(step) : nullptr;
@@ -271,6 +351,11 @@ namespace SR_CORE_GUI_NS {
         }
 
         return location;
+    }
+
+    SR_FLUX_NS::FluxGraphDomain FluxEditor::GetCanvasDomain() const {
+        auto&& pGraph = m_animationGraph && m_openedFunction.empty() ? GetGraph() : m_pGraph.Get();
+        return pGraph ? pGraph->GetDomain() : SR_FLUX_NS::FluxGraphDomain::Logic;
     }
 
     SR_ANIMATIONS_NS::AnimationStateMachine* FluxEditor::GetOpenedMachine() const {
@@ -684,7 +769,7 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        const SR_FLUX_NS::FluxGraphDomain domain = m_pGraph->GetDomain();
+        const SR_FLUX_NS::FluxGraphDomain domain = GetCanvasDomain();
 
         m_paletteItems.clear();
 
@@ -868,7 +953,7 @@ namespace SR_CORE_GUI_NS {
         };
 
         /// свойства и методы объектов сцены есть только в домене Logic
-        const bool isLogic = m_pGraph && m_pGraph->GetDomain() == SR_FLUX_NS::FluxGraphDomain::Logic;
+        const bool isLogic = m_pGraph && GetCanvasDomain() == SR_FLUX_NS::FluxGraphDomain::Logic;
         auto&& pMeta = m_droppedLinkPin.isFlow || !isLogic ? nullptr : SR_UTILS_NS::Factory::Instance().GetType(m_droppedLinkPin.className);
         if (pMeta) {
             pMeta->ForEachProperty([&](const SR_UTILS_NS::Reflection::Property& property, uint64_t) {
@@ -1122,9 +1207,12 @@ namespace SR_CORE_GUI_NS {
         if (SR_IMMEDIATE_GUI_NS::BeginTabBar("InspectorTabs")) {
             if (SR_IMMEDIATE_GUI_NS::BeginTabItem("Inspector")) {
                 DrawLiveParameters();
-                if (GetOpenedMachine()) {
+                if (auto&& pMachine = GetOpenedMachine()) {
                     if (auto&& pObject = m_machineView.GetSelectedObject(*m_nodeGraphEditor)) {
                         DrawObjectProperties(*pObject);
+                        if (auto&& pTransition = dynamic_cast<SR_ANIMATIONS_NS::AnimationStateTransition*>(pObject)) {
+                            DrawTransitionRule(*pMachine, *pTransition);
+                        }
                     }
                     else {
                         SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Select a state or a transition to edit its properties.");
@@ -1186,6 +1274,14 @@ namespace SR_CORE_GUI_NS {
                 auto&& native = *const_cast<SR_FLUX_NS::FluxNativeNode*>(pNative.Get());
                 SR_IMMEDIATE_GUI_NS::Text("Class: %s", native.GetMeta()->GetFactoryName().c_str());
                 DrawParameterSelector(native);
+                if (auto&& pBlendSpace = dynamic_cast<SR_ANIMATIONS_NS::AnimationBlendSpaceNode*>(&native)) {
+                    /// живой рантайм есть только у узлов корневого графа позы
+                    auto&& pInstance = m_animator && m_animatorPath.empty() ? m_animator->GetGraphInstance() : nullptr;
+                    auto&& pRuntime = pInstance ? dynamic_cast<const SR_ANIMATIONS_NS::AnimationBlendSpaceRuntime*>(pInstance->FindNodeRuntime(node.GetId())) : nullptr;
+                    m_blendSpaceView.Draw(*pBlendSpace, pRuntime, [this]() {
+                        BeginGraphChange();
+                    });
+                }
                 DrawObjectProperties(native);
                 if (m_animationGraph && dynamic_cast<SR_ANIMATIONS_NS::AnimationStateMachineNode*>(&native)) {
                     SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click the node to open the state machine.");
@@ -1477,7 +1573,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         if (SR_IMMEDIATE_GUI_NS::BeginCombo("Function", callable.function.c_str())) {
-            const SR_FLUX_NS::FluxGraphDomain domain = m_pGraph ? m_pGraph->GetDomain() : SR_FLUX_NS::FluxGraphDomain::Logic;
+            const SR_FLUX_NS::FluxGraphDomain domain = m_pGraph ? GetCanvasDomain() : SR_FLUX_NS::FluxGraphDomain::Logic;
             pMeta->ForEachMethod([&](const SR_UTILS_NS::Reflection::Method& method, uint64_t) {
                 SR_FLUX_NS::FluxGraphNode candidate = node;
                 candidate.SetCallable({ node.GetCallable().object, method.GetName() });
@@ -1635,6 +1731,31 @@ namespace SR_CORE_GUI_NS {
             DrawObjectProperties(*m_animationGraph);
             SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click a State Machine or Sub-graph node to open it.");
             SR_IMMEDIATE_GUI_NS::Separator();
+
+            SR_IMMEDIATE_GUI_NS::Text("Event graph");
+            if (!m_animationGraph->GetEventGraph()) {
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Logic graph run by the Animator every frame before the pose (Start, Update events).");
+                if (SR_IMMEDIATE_GUI_NS::Button("Create event graph")) {
+                    BeginGraphChange();
+                    m_animationGraph->CreateEventGraph();
+                    OpenAnimatorDepth(0);
+                    OpenAnimatorStep(EventGraphStep);
+                }
+            }
+            else if (m_animatorPath.empty()) {
+                if (SR_IMMEDIATE_GUI_NS::Button("Open event graph")) {
+                    OpenAnimatorStep(EventGraphStep);
+                }
+                SR_IMMEDIATE_GUI_NS::SameLine();
+                if (SR_IMMEDIATE_GUI_NS::Button("Remove event graph")) {
+                    BeginGraphChange();
+                    m_animationGraph->RemoveEventGraph();
+                }
+            }
+            else {
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "AnimationUtils.GetActiveAnimator gives the Animator running this graph.");
+            }
+            SR_IMMEDIATE_GUI_NS::Separator();
         }
         else if (SR_IMMEDIATE_GUI_NS::BeginCombo("Domain", SR_UTILS_NS::EnumReflector::ToStringAtom(pGraph->GetDomain()).c_str())) {
             for (auto&& name : SR_UTILS_NS::EnumReflector::GetNames<SR_FLUX_NS::FluxGraphDomain>()) {
@@ -1645,6 +1766,13 @@ namespace SR_CORE_GUI_NS {
                 }
             }
             SR_IMMEDIATE_GUI_NS::EndCombo();
+        }
+
+        /// у вложенных графов аниматора (Event Graph, правила, подграфы) свои переменные
+        if (m_animationGraph && m_openedFunction.empty()) {
+            if (auto&& pCanvasGraph = GetGraph()) {
+                pGraph = pCanvasGraph;
+            }
         }
 
         SR_IMMEDIATE_GUI_NS::Text("Graph variables");
@@ -1713,7 +1841,7 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        if (m_openedFunction.empty() && pGraph->GetDomain() == SR_FLUX_NS::FluxGraphDomain::Logic) {
+        if (m_openedFunction.empty() && pGraph == m_pGraph.Get() && pGraph->GetDomain() == SR_FLUX_NS::FluxGraphDomain::Logic) {
             DrawFunctionsInspector(*pGraph);
         }
 

@@ -11,7 +11,7 @@ use numeric depth: false
 					-s:FluxGraph
 				-o:ptr
 					-v:nextNodeId
-						-i:196
+						-i:204
 					-a:nodes
 						-k:i
 							-o:d
@@ -1406,7 +1406,7 @@ use numeric depth: false
 								-v:callableObject
 									-s:Animator
 								-v:callableFunction
-									-s:SetBool
+									-s:SetFloat
 						-k:i
 							-o:d
 								-v:id
@@ -1422,38 +1422,7 @@ use numeric depth: false
 									-v:typeInfo
 										-s:StringAtom
 									-v:atom
-										-s:Run
-						-k:i
-							-o:d
-								-v:id
-									-i:95
-								-v:type
-									-s:Invoke
-								-o:position
-									-v:x
-										-f:1214
-									-v:y
-										-f:3910
-								-v:callableObject
-									-s:Animator
-								-v:callableFunction
-									-s:SetBool
-						-k:i
-							-o:d
-								-v:id
-									-i:96
-								-v:type
-									-s:Constant
-								-o:position
-									-v:x
-										-f:974
-									-v:y
-										-f:4084
-								-o:constant
-									-v:typeInfo
-										-s:StringAtom
-									-v:atom
-										-s:Walk
+										-s:Speed
 						-k:i
 							-o:d
 								-v:id
@@ -2610,67 +2579,6 @@ use numeric depth: false
 						-k:i
 							-o:d
 								-v:id
-									-i:175
-								-v:type
-									-s:Invoke
-								-o:position
-									-v:x
-										-f:1486
-									-v:y
-										-f:3910
-								-v:callableObject
-									-s:Animator
-								-v:callableFunction
-									-s:SetBool
-						-k:i
-							-o:d
-								-v:id
-									-i:176
-								-v:type
-									-s:Constant
-								-o:position
-									-v:x
-										-f:1246
-									-v:y
-										-f:4084
-								-o:constant
-									-v:typeInfo
-										-s:StringAtom
-									-v:atom
-										-s:Idle
-						-k:i
-							-o:d
-								-v:id
-									-i:177
-								-v:type
-									-s:Evaluate
-								-o:position
-									-v:x
-										-f:990
-									-v:y
-										-f:4202
-								-v:callableObject
-									-s:MathUtils
-								-v:callableFunction
-									-s:BoolOr
-						-k:i
-							-o:d
-								-v:id
-									-i:178
-								-v:type
-									-s:Evaluate
-								-o:position
-									-v:x
-										-f:1216
-									-v:y
-										-f:4202
-								-v:callableObject
-									-s:MathUtils
-								-v:callableFunction
-									-s:BoolNot
-						-k:i
-							-o:d
-								-v:id
 									-i:179
 								-v:type
 									-s:Branch
@@ -2815,7 +2723,7 @@ use numeric depth: false
 									-v:typeInfo
 										-s:StringAtom
 									-v:atom
-										-s:Falling
+										-s:Grounded
 						-k:i
 							-o:d
 								-v:id
@@ -2830,7 +2738,7 @@ use numeric depth: false
 								-v:callableObject
 									-s:MathUtils
 								-v:callableFunction
-									-s:BoolNot
+									-s:BoolOr
 						-k:i
 							-o:d
 								-v:id
@@ -2883,7 +2791,7 @@ use numeric depth: false
 									-v:typeInfo
 										-s:StringAtom
 									-v:atom
-										-s:Dancing
+										-s:Dance
 						-k:i
 							-o:d
 								-v:id
@@ -2915,6 +2823,129 @@ use numeric depth: false
 										-s:KeyCode
 									-v:enum
 										-s:J
+						-k:i
+							-o:d
+								-v:id
+									-i:196
+								-v:type
+									-s:Evaluate
+								-o:position
+									-v:x
+										-f:330
+									-v:y
+										-f:4300
+								-v:callableObject
+									-s:MathUtils
+								-v:callableFunction
+									-s:BoolToFloat
+						-k:i
+							-o:d
+								-v:id
+									-i:197
+								-v:type
+									-s:Evaluate
+								-o:position
+									-v:x
+										-f:330
+									-v:y
+										-f:4420
+								-v:callableObject
+									-s:MathUtils
+								-v:callableFunction
+									-s:BoolToFloat
+						-k:i
+							-o:d
+								-v:id
+									-i:198
+								-v:type
+									-s:Constant
+								-o:position
+									-v:x
+										-f:330
+									-v:y
+										-f:4540
+								-o:constant
+									-v:typeInfo
+										-s:float
+									-v:float
+										-f:10
+						-k:i
+							-o:d
+								-v:id
+									-i:199
+								-v:type
+									-s:Constant
+								-o:position
+									-v:x
+										-f:330
+									-v:y
+										-f:4660
+								-o:constant
+									-v:typeInfo
+										-s:float
+									-v:float
+										-f:4
+						-k:i
+							-o:d
+								-v:id
+									-i:200
+								-v:type
+									-s:Evaluate
+								-o:position
+									-v:x
+										-f:560
+									-v:y
+										-f:4300
+								-v:callableObject
+									-s:MathUtils
+								-v:callableFunction
+									-s:MultiplyFloat
+						-k:i
+							-o:d
+								-v:id
+									-i:201
+								-v:type
+									-s:Evaluate
+								-o:position
+									-v:x
+										-f:560
+									-v:y
+										-f:4480
+								-v:callableObject
+									-s:MathUtils
+								-v:callableFunction
+									-s:MultiplyFloat
+						-k:i
+							-o:d
+								-v:id
+									-i:202
+								-v:type
+									-s:Evaluate
+								-o:position
+									-v:x
+										-f:760
+									-v:y
+										-f:4380
+								-v:callableObject
+									-s:MathUtils
+								-v:callableFunction
+									-s:SumFloat
+						-k:i
+							-o:d
+								-v:id
+									-i:203
+								-v:type
+									-s:Constant
+								-o:position
+									-v:x
+										-f:1100
+									-v:y
+										-f:3700
+								-o:constant
+									-v:typeInfo
+										-s:bool
+									-v:bool
+										-b:false
 					-a:links
 						-k:i
 							-o:d
@@ -3607,28 +3638,6 @@ use numeric depth: false
 						-k:i
 							-o:d
 								-v:sourceNode
-									-i:90
-								-v:targetNode
-									-i:93
-								-v:targetPin
-									-i:3
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:93
-								-v:targetNode
-									-i:95
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:96
-								-v:targetNode
-									-i:95
-								-v:targetPin
-									-i:2
-						-k:i
-							-o:d
-								-v:sourceNode
 									-i:88
 								-v:targetNode
 									-i:97
@@ -3640,14 +3649,6 @@ use numeric depth: false
 									-i:97
 								-v:targetPin
 									-i:1
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:97
-								-v:targetNode
-									-i:95
-								-v:targetPin
-									-i:3
 						-k:i
 							-o:d
 								-v:sourceNode
@@ -3668,16 +3669,6 @@ use numeric depth: false
 									-i:100
 								-v:targetNode
 									-i:93
-								-v:sourcePin
-									-i:2
-								-v:targetPin
-									-i:1
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:100
-								-v:targetNode
-									-i:95
 								-v:sourcePin
 									-i:2
 								-v:targetPin
@@ -4383,58 +4374,6 @@ use numeric depth: false
 						-k:i
 							-o:d
 								-v:sourceNode
-									-i:95
-								-v:targetNode
-									-i:175
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:100
-								-v:targetNode
-									-i:175
-								-v:sourcePin
-									-i:2
-								-v:targetPin
-									-i:1
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:176
-								-v:targetNode
-									-i:175
-								-v:targetPin
-									-i:2
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:90
-								-v:targetNode
-									-i:177
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:97
-								-v:targetNode
-									-i:177
-								-v:targetPin
-									-i:1
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:178
-								-v:targetNode
-									-i:175
-								-v:targetPin
-									-i:3
-						-k:i
-							-o:d
-								-v:sourceNode
-									-i:177
-								-v:targetNode
-									-i:178
-						-k:i
-							-o:d
-								-v:sourceNode
 									-i:56
 								-v:targetNode
 									-i:179
@@ -4557,12 +4496,6 @@ use numeric depth: false
 						-k:i
 							-o:d
 								-v:sourceNode
-									-i:175
-								-v:targetNode
-									-i:187
-						-k:i
-							-o:d
-								-v:sourceNode
 									-i:100
 								-v:targetNode
 									-i:187
@@ -4656,6 +4589,82 @@ use numeric depth: false
 									-i:195
 								-v:targetNode
 									-i:194
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:90
+								-v:targetNode
+									-i:196
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:97
+								-v:targetNode
+									-i:197
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:196
+								-v:targetNode
+									-i:200
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:198
+								-v:targetNode
+									-i:200
+								-v:targetPin
+									-i:1
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:197
+								-v:targetNode
+									-i:201
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:199
+								-v:targetNode
+									-i:201
+								-v:targetPin
+									-i:1
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:200
+								-v:targetNode
+									-i:202
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:201
+								-v:targetNode
+									-i:202
+								-v:targetPin
+									-i:1
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:202
+								-v:targetNode
+									-i:93
+								-v:targetPin
+									-i:3
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:93
+								-v:targetNode
+									-i:187
+						-k:i
+							-o:d
+								-v:sourceNode
+									-i:203
+								-v:targetNode
+									-i:189
+								-v:targetPin
+									-i:1
 					-a:variables
 						-k:item
 							-v:first

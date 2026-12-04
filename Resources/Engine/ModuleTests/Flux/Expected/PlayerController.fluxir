@@ -22,8 +22,7 @@ consts
 	KeyCode = {"Root":{"enum":"LShift"}}
 	StringAtom = {"Root":{"atom":"RunSpeed"}}
 	StringAtom = {"Root":{"atom":"Animator"}}
-	StringAtom = {"Root":{"atom":"Run"}}
-	StringAtom = {"Root":{"atom":"Walk"}}
+	StringAtom = {"Root":{"atom":"Speed"}}
 	StringAtom = {"Root":{"atom":"HeadModel"}}
 	CursorLockMode = {"Root":{"enum":"PlayMode"}}
 	float = {"Root":{"float":45.0}}
@@ -32,12 +31,14 @@ consts
 	StringAtom = {"Root":{"atom":"Body"}}
 	float = {"Root":{"float":5.0}}
 	StringAtom = {"Root":{"atom":"HeadBone"}}
-	StringAtom = {"Root":{"atom":"Idle"}}
 	KeyCode = {"Root":{"enum":"Space"}}
 	StringAtom = {"Root":{"atom":"Jump"}}
-	StringAtom = {"Root":{"atom":"Falling"}}
-	StringAtom = {"Root":{"atom":"Dancing"}}
+	StringAtom = {"Root":{"atom":"Grounded"}}
+	StringAtom = {"Root":{"atom":"Dance"}}
 	KeyCode = {"Root":{"enum":"J"}}
+	float = {"Root":{"float":10.0}}
+	float = {"Root":{"float":4.0}}
+	bool = {"Root":{"bool":false}}
 endconsts
 
 storage
@@ -100,12 +101,12 @@ branch_true_12:
 	call Input.GetKey $4 
 	mv %0 %4 
 	call MathUtils.BoolOr %3 %4 
-	call MathUtils.SwitchFloat $25 $26 %0 
+	call MathUtils.SwitchFloat $24 $25 %0 
 	mv %0 %5 
 	call MathUtils.MultiplyFloat %5 $17 
 	call MathUtils.SwitchFloat %5 %0 %4 
 	mv %0 %5 
-	call MathUtils.SwitchFloat $17 $27 %1 
+	call MathUtils.SwitchFloat $17 $26 %1 
 	call MathUtils.MultiplyFloat %5 %0 
 	cp %0 @2 
 	jmp sequence_step_3
@@ -177,33 +178,34 @@ merge_16:
 	call Input.GetKey $18 
 	mv %0 %4 
 	call MathUtils.BoolAnd %1 %4 
+	call MathUtils.BoolToFloat %0 
+	call MathUtils.MultiplyFloat %0 $35 
 	mv %0 %5 
-	call Animator.SetBool %3 $21 %5 
 	call MathUtils.BoolNot %4 
 	call MathUtils.BoolAnd %1 %0 
-	call Animator.SetBool %3 $22 %0 
-	call MathUtils.BoolOr %5 %0 
-	call MathUtils.BoolNot %0 
-	call Animator.SetBool %3 $31 %0 
-	call MathUtils.BoolNot %2 
-	call Animator.SetBool %3 $34 %0 
-	call Input.GetKeyDown $36 
+	call MathUtils.BoolToFloat %0 
+	call MathUtils.MultiplyFloat %0 $36 
+	call MathUtils.SumFloat %5 %0 
+	call Animator.SetFloat %3 $21 %0 
+	call MathUtils.BoolOr %2 $37 
+	call Animator.SetBool %3 $32 %0 
+	call Input.GetKeyDown $34 
 	br branch_true_17
 	ret
 
 branch_true_17:
-	call Animator.FastForwardState %3 $35 
+	call Animator.FastForwardState %3 $33 
 	ret
 
 branch_true_15:
 	cp $11 @0 
-	call Input.GetKeyDown $32 
+	call Input.GetKeyDown $30 
 	br branch_true_18
 	jmp merge_16
 
 branch_true_18:
-	call Animator.SetTrigger %3 $33 
-	cp $29 @0 
+	call Animator.SetTrigger %3 $31 
+	cp $28 @0 
 	jmp merge_16
 
 branch_true_0:
@@ -215,12 +217,12 @@ Update:
 	jmp sequence_step_19
 
 branch_true_20:
-	call CursorLock.SetLockMode @3 $24 
+	call CursorLock.SetLockMode @3 $23 
 	call CursorLock.Lock @3 
 
 sequence_step_21:
 	call FluxUtils.GetActiveFluxComponent 
-	call FluxComponent.GetVariable %0 $28 
+	call FluxComponent.GetVariable %0 $27 
 	call EntityRefDynamic.GetEntity %0 
 	cast GameObject %0 %3 
 	br cast_success_23
@@ -234,7 +236,7 @@ cast_success_23:
 	call MathUtils.QuaternionFromEulerAngles $11 @2 $11 
 	mv %0 %4 
 	call Time.DeltaTime 
-	call MathUtils.MultiplyFloat %0 $29 
+	call MathUtils.MultiplyFloat %0 $28 
 	call MathUtils.SlerpQuaternion %3 %4 %0 
 	call Transform.SetQuaternion %2 %0 
 
@@ -268,7 +270,7 @@ cast_success_24:
 	mv %0 %3 
 	call Transform.SetRotationXYZ %3 %2 $11 $11 
 	call FluxUtils.GetActiveFluxComponent 
-	call FluxComponent.GetVariable %0 $30 
+	call FluxComponent.GetVariable %0 $29 
 	call EntityRefDynamic.GetEntity %0 
 	cast GameObject %0 %4 
 	br cast_success_25
@@ -286,7 +288,7 @@ cast_success_25:
 
 sequence_step_19:
 	call FluxUtils.GetActiveFluxComponent 
-	call FluxComponent.GetVariable %0 $23 
+	call FluxComponent.GetVariable %0 $22 
 	call EntityRefDynamic.GetEntity %0 
 	cast GameObject %0 %2 
 	br cast_success_26
