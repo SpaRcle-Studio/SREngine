@@ -101,6 +101,8 @@ namespace SR_CORE_GUI_NS {
         m_executedNodes.clear();
         m_graphAsset.Reset();
         m_pGraph.Reset();
+        m_openedFunction = SR_UTILS_NS::StringAtom();
+        m_hasFunctionRequest = false;
         m_currentFile = path;
         m_previewCompiled = false;
 
@@ -131,6 +133,8 @@ namespace SR_CORE_GUI_NS {
         m_executedNodes.clear();
         m_graphAsset.Reset();
         m_pGraph = pGraph;
+        m_openedFunction = SR_UTILS_NS::StringAtom();
+        m_hasFunctionRequest = false;
         m_currentFile = SR_UTILS_NS::Path();
         m_previewCompiled = false;
 
@@ -146,12 +150,26 @@ namespace SR_CORE_GUI_NS {
     }
 
     SR_FLUX_NS::FluxGraph* FluxEditor::GetGraph() const {
-        auto&& pGraph = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
-        /// редактор меняет узлы по ссылкам в обход методов графа
-        if (pGraph) {
-            pGraph->Invalidate();
+        auto&& pRoot = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
+        if (pRoot && !m_openedFunction.empty()) {
+            if (auto&& pFunction = pRoot->FindFunction(m_openedFunction)) {
+                return pFunction->GetGraph();
+            }
         }
-        return pGraph;
+        return pRoot;
+    }
+
+    void FluxEditor::BeginGraphChange() {
+        if (!m_serializer && m_pGraph) {
+            m_serializer = SR_CORE_NS::Commands::CreateSerializer();
+            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
+            m_previewCompiled = false;
+        }
+    }
+
+    void FluxEditor::OpenFunction(const SR_UTILS_NS::StringAtom name) {
+        m_requestedFunction = name;
+        m_hasFunctionRequest = true;
     }
 
     void* FluxEditor::ToUserData(const uint32_t value) {
@@ -178,6 +196,24 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
+        if (m_hasFunctionRequest) {
+            m_hasFunctionRequest = false;
+            m_openedFunction = m_requestedFunction;
+            m_droppedLinkPin = DroppedLinkPin();
+            m_pendingNodeRemoves.clear();
+            m_pendingLinkRemoves.clear();
+            m_nodeGraphEditor->ClearSelection();
+            m_nodeGraphEditor->ResetEditor();
+        }
+
+        if (!m_openedFunction.empty()) {
+            if (SR_IMMEDIATE_GUI_NS::Button("Graph")) {
+                OpenFunction(SR_UTILS_NS::StringAtom());
+            }
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            SR_IMMEDIATE_GUI_NS::Text("> %s", m_openedFunction.c_str());
+        }
+
         const auto size = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
 
         if (SR_IMMEDIATE_GUI_NS::BeginChild("Node Editor")) {
@@ -188,6 +224,10 @@ namespace SR_CORE_GUI_NS {
             }
             else if (m_pGraph) {
                 m_backgroundText += ": embedded";
+            }
+            if (!m_openedFunction.empty()) {
+                m_backgroundText += " > ";
+                m_backgroundText += m_openedFunction.ToStringView();
             }
 
             SyncLogicToVisual();
@@ -205,6 +245,10 @@ namespace SR_CORE_GUI_NS {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
             auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, m_pGraph.DynamicCast<SR_UTILS_NS::SRClass>(), std::move(m_serializer));
             pEngine->GetCmdManager()->Store(cmd);
+            /// редактор меняет узлы по ссылкам в обход методов графа; программа одна на граф и тела его функций
+            if (m_pGraph) {
+                m_pGraph->Invalidate();
+            }
         }
     }
 
@@ -250,6 +294,14 @@ namespace SR_CORE_GUI_NS {
             OnLinkCreated(link);
         });
 
+        m_nodeGraphEditor->SetNodeDoubleClickedCallback([this](SR_IMMEDIATE_GUI_NS::NodeInstance& nodeInstance) {
+            auto&& pGraph = GetGraph();
+            auto&& pNode = pGraph ? pGraph->GetNode(FromUserData(nodeInstance.GetUserData())) : nullptr;
+            if (pNode && pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::CallFunction && m_pGraph->FindFunction(pNode->GetName())) {
+                OpenFunction(pNode->GetName());
+            }
+        });
+
         m_nodes.resize(pGraph->GetNodeCount());
         m_layouts.resize(pGraph->GetNodeCount());
 
@@ -265,7 +317,7 @@ namespace SR_CORE_GUI_NS {
             }
 
             auto&& layout = m_layouts[nodeIndex];
-            BuildFluxNodeLayout(*pGraph, node.GetId(), layout);
+            BuildFluxNodeLayout(*pGraph, *m_pGraph, node.GetId(), layout);
 
             pNodeInstance->SetUserData(ToUserData(node.GetId()));
             pNodeInstance->SetPosition(node.GetPosition());
@@ -355,17 +407,106 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::InputText("##NodeSearch", &m_createNodeSearch);
         SR_IMMEDIATE_GUI_NS::Separator();
 
+        DrawPaletteItems([this, popupPos](const SR_FLUX_NS::FluxGraphNode& node) {
+            AddNodeAt(node, popupPos);
+        });
+    }
+
+    void FluxEditor::AddNodeAt(const SR_FLUX_NS::FluxGraphNode& node, const SR_MATH_NS::FVector2 pos) {
+        auto&& pGraph = GetGraph();
+        if (!pGraph) {
+            return;
+        }
+
+        BeginGraphChange();
+
+        SR_FLUX_NS::FluxGraphNode added = node;
+        added.SetPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
+        SR_MAYBE_UNUSED const uint32_t nodeId = pGraph->AddNode(added);
+    }
+
+    void FluxEditor::DrawPaletteItems(const SR_HTYPES_NS::Function<void(const SR_FLUX_NS::FluxGraphNode&)>& onSelected) {
+        if (!m_pGraph) {
+            return;
+        }
+
+        const SR_FLUX_NS::FluxGraphDomain domain = m_pGraph->GetDomain();
+
+        auto&& isMatch = [this](SR_UTILS_NS::StringView name) {
+            return m_createNodeSearch.empty() || SR_UTILS_NS::StringUtils::CheckSearchMatch(m_createNodeSearch, name);
+        };
+
         for (auto&& name : SR_UTILS_NS::EnumReflector::GetNames<SR_FLUX_NS::FluxGraphNodeType>()) {
-            if (name == SR_UTILS_NS::EnumReflector::ToStringAtom(SR_FLUX_NS::FluxGraphNodeType::Unknown)) {
-                continue;
+            const auto type = SR_UTILS_NS::EnumReflector::FromString<SR_FLUX_NS::FluxGraphNodeType>(name);
+            switch (type) {
+                case SR_FLUX_NS::FluxGraphNodeType::Unknown:
+                case SR_FLUX_NS::FluxGraphNodeType::Native:
+                case SR_FLUX_NS::FluxGraphNodeType::FunctionEntry:
+                case SR_FLUX_NS::FluxGraphNodeType::CallFunction:
+                    continue;
+                case SR_FLUX_NS::FluxGraphNodeType::FunctionReturn:
+                    if (m_openedFunction.empty()) {
+                        continue;
+                    }
+                    break;
+                default:
+                    break;
             }
 
-            if (!m_createNodeSearch.empty() && !SR_UTILS_NS::StringUtils::CheckSearchMatch(m_createNodeSearch, name.ToStringView())) {
+            SR_FLUX_NS::FluxGraphNode node;
+            node.SetType(type);
+            /// из вызовов домен Animation допускает только вычисления MathUtils
+            if (type == SR_FLUX_NS::FluxGraphNodeType::Evaluate && domain == SR_FLUX_NS::FluxGraphDomain::Animation) {
+                node.SetCallable({ SR_UTILS_NS::StringAtom("MathUtils"), SR_UTILS_NS::StringAtom() });
+            }
+
+            if (!SR_FLUX_NS::FluxGraph::IsNodeAllowed(domain, node) || !isMatch(name.ToStringView())) {
                 continue;
             }
 
             if (SR_IMMEDIATE_GUI_NS::MenuItem(name.c_str())) {
-                OnNodeTypeSelected(name, popupPos);
+                onSelected(node);
+            }
+        }
+
+        if (domain == SR_FLUX_NS::FluxGraphDomain::Logic) {
+            for (auto&& function : m_pGraph->GetFunctions()) {
+                const SR_UTILS_NS::String label = SR_FORMAT("Call {}", function.GetName());
+                if (!isMatch(label)) {
+                    continue;
+                }
+                if (SR_IMMEDIATE_GUI_NS::MenuItem(label.c_str())) {
+                    SR_FLUX_NS::FluxGraphNode node;
+                    node.SetType(SR_FLUX_NS::FluxGraphNodeType::CallFunction);
+                    node.SetName(function.GetName());
+                    onSelected(node);
+                }
+            }
+        }
+
+        if (!m_isNativePaletteBuilt) {
+            m_isNativePaletteBuilt = true;
+            auto&& factory = SR_UTILS_NS::Factory::Instance();
+            for (auto&& className : factory.GetInheritances(SR_FLUX_NS::FluxNativeNode::GetClassStaticName())) {
+                if (factory.IsAbstract(className)) {
+                    continue;
+                }
+                if (auto&& pPrototype = factory.Create<SR_FLUX_NS::FluxNativeNode>(className)) {
+                    m_nativePrototypes.emplace_back(pPrototype);
+                }
+            }
+        }
+
+        for (auto&& pPrototype : m_nativePrototypes) {
+            const SR_UTILS_NS::StringAtom title = pPrototype->GetTitle();
+            if (!pPrototype->SupportsDomain(domain) || !isMatch(title.ToStringView())) {
+                continue;
+            }
+            if (SR_IMMEDIATE_GUI_NS::MenuItem(title.c_str())) {
+                SR_FLUX_NS::FluxGraphNode node;
+                node.SetType(SR_FLUX_NS::FluxGraphNodeType::Native);
+                node.SetNative(SR_FLUX_NS::FluxNativeNode::Clone(*pPrototype));
+                onSelected(node);
             }
         }
     }
@@ -408,7 +549,9 @@ namespace SR_CORE_GUI_NS {
             return m_createNodeSearch.empty() || SR_UTILS_NS::StringUtils::CheckSearchMatch(m_createNodeSearch, name);
         };
 
-        auto&& pMeta = m_droppedLinkPin.isFlow ? nullptr : SR_UTILS_NS::Factory::Instance().GetType(m_droppedLinkPin.className);
+        /// свойства и методы объектов сцены есть только в домене Logic
+        const bool isLogic = m_pGraph && m_pGraph->GetDomain() == SR_FLUX_NS::FluxGraphDomain::Logic;
+        auto&& pMeta = m_droppedLinkPin.isFlow || !isLogic ? nullptr : SR_UTILS_NS::Factory::Instance().GetType(m_droppedLinkPin.className);
         if (pMeta) {
             pMeta->ForEachProperty([&](const SR_UTILS_NS::Reflection::Property& property, uint64_t) {
                 if (!isMatch(property.GetName().ToStringView())) {
@@ -446,20 +589,9 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::Separator();
         }
 
-        for (auto&& name : SR_UTILS_NS::EnumReflector::GetNames<SR_FLUX_NS::FluxGraphNodeType>()) {
-            const auto type = SR_UTILS_NS::EnumReflector::FromString<SR_FLUX_NS::FluxGraphNodeType>(name);
-            if (type == SR_FLUX_NS::FluxGraphNodeType::Unknown) {
-                continue;
-            }
-            if (!isMatch(name.ToStringView())) {
-                continue;
-            }
-            if (SR_IMMEDIATE_GUI_NS::MenuItem(name.c_str())) {
-                SR_FLUX_NS::FluxGraphNode node;
-                node.SetType(type);
-                CreateNodeFromDroppedLink(node, popupPos);
-            }
-        }
+        DrawPaletteItems([this, popupPos](const SR_FLUX_NS::FluxGraphNode& node) {
+            CreateNodeFromDroppedLink(node, popupPos);
+        });
     }
 
     void FluxEditor::CreateNodeFromDroppedLink(const SR_FLUX_NS::FluxGraphNode& node, const SR_MATH_NS::FVector2 pos) {
@@ -479,7 +611,7 @@ namespace SR_CORE_GUI_NS {
 
         /// у нового узла ищется первый пин противоположного направления того же вида (flow/данные)
         FluxNodeLayout layout;
-        BuildFluxNodeLayout(*pGraph, nodeId, layout);
+        BuildFluxNodeLayout(*pGraph, *m_pGraph, nodeId, layout);
 
         auto&& pins = m_droppedLinkPin.isInput ? layout.outputs : layout.inputs;
         uint32_t newPin = SR_UINT32_MAX;
@@ -720,6 +852,104 @@ namespace SR_CORE_GUI_NS {
         else if (type == SR_FLUX_NS::FluxGraphNodeType::ReadProperty || type == SR_FLUX_NS::FluxGraphNodeType::WriteProperty) {
             DrawPropertyInspector(node);
         }
+        else if (type == SR_FLUX_NS::FluxGraphNodeType::Native) {
+            if (auto&& pNative = node.GetNative()) {
+                SR_IMMEDIATE_GUI_NS::Text("Class: %s", pNative->GetMeta()->GetFactoryName().c_str());
+                DrawObjectProperties(*pNative);
+            }
+            else {
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_ERROR_COLOR, "Native class is not found!");
+            }
+        }
+        else if (type == SR_FLUX_NS::FluxGraphNodeType::CallFunction && m_pGraph) {
+            if (SR_IMMEDIATE_GUI_NS::BeginCombo("Function", node.GetName().c_str())) {
+                for (auto&& function : m_pGraph->GetFunctions()) {
+                    if (SR_IMMEDIATE_GUI_NS::Selectable(function.GetName().c_str(), function.GetName() == node.GetName())) {
+                        BeginGraphChange();
+                        node.SetName(function.GetName());
+                    }
+                }
+                SR_IMMEDIATE_GUI_NS::EndCombo();
+            }
+            if (!m_pGraph->FindFunction(node.GetName())) {
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_ERROR_COLOR, "Function is not found!");
+            }
+            else {
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click the node to open the function.");
+            }
+        }
+        else if (type == SR_FLUX_NS::FluxGraphNodeType::FunctionEntry || type == SR_FLUX_NS::FluxGraphNodeType::FunctionReturn) {
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Inputs and outputs are edited in the function inspector (clear the selection).");
+        }
+    }
+
+    void FluxEditor::DrawObjectProperties(SR_UTILS_NS::SRClass& object) {
+        if (!m_propertyDrawer) {
+            m_propertyDrawer = SRNew<ObjectPropertyDrawer>();
+        }
+
+        SR_UTILS_NS::Reflection::Value value = SR_UTILS_NS::Reflection::Value::CreateRef(object);
+
+        PropertyDrawerContext context(&value);
+        context.pEditor = dynamic_cast<EditorGUI*>(GetManager());
+
+        const float_t lineHeight = SR_IMMEDIATE_GUI_NS::GetFontSize() + SR_IMMEDIATE_GUI_NS::GetFramePadding().y * 2.0f;
+        const float_t windowWidth = SR_IMMEDIATE_GUI_NS::GetWindowSize().x;
+        context.lineHeight = lineHeight;
+        context.fieldHeight = lineHeight;
+        context.axisButtonWidth = lineHeight;
+        context.spaceWidth = windowWidth;
+        context.fieldTitleWidth = windowWidth * 0.33f;
+        context.fieldWidth = windowWidth * 0.67f;
+        context.noHeader = true;
+        context.openedByDefault = true;
+        context.pOwner = &object;
+        context.pUID = &object;
+        context.onBeforeChangeCallback = [this](bool) {
+            BeginGraphChange();
+        };
+        m_propertyDrawer->Draw(context);
+    }
+
+    void FluxEditor::DrawFunctionsInspector(SR_FLUX_NS::FluxGraph& root) {
+        SR_IMMEDIATE_GUI_NS::Separator();
+        SR_IMMEDIATE_GUI_NS::Text("Functions");
+        SR_IMMEDIATE_GUI_NS::Separator();
+
+        SR_UTILS_NS::StringAtom functionToRemove;
+
+        for (auto&& function : root.GetFunctions()) {
+            SR_IMMEDIATE_GUI_NS::PushID(function.GetName().c_str());
+            if (SR_IMMEDIATE_GUI_NS::Button("X")) {
+                functionToRemove = function.GetName();
+            }
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            if (SR_IMMEDIATE_GUI_NS::Button("Open")) {
+                OpenFunction(function.GetName());
+            }
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            SR_IMMEDIATE_GUI_NS::Text("%s", function.GetName().c_str());
+            SR_IMMEDIATE_GUI_NS::PopID();
+        }
+
+        if (!functionToRemove.empty()) {
+            BeginGraphChange();
+            root.RemoveFunction(functionToRemove);
+        }
+
+        SR_IMMEDIATE_GUI_NS::InputText("##NewFunction", &m_newFunctionName);
+        SR_IMMEDIATE_GUI_NS::SameLine();
+        if (SR_IMMEDIATE_GUI_NS::Button("Add Function") && !m_newFunctionName.empty()) {
+            const SR_UTILS_NS::StringAtom name(m_newFunctionName);
+            if (root.FindFunction(name)) {
+                SR_WARN("FluxEditor::DrawFunctionsInspector() : function \"{}\" already exists!", name);
+            }
+            else {
+                BeginGraphChange();
+                root.AddFunction(name);
+                m_newFunctionName.clear();
+            }
+        }
     }
 
     void FluxEditor::DrawPropertyInspector(SR_FLUX_NS::FluxGraphNode& node) {
@@ -813,7 +1043,7 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::DrawVariableSelector(SR_FLUX_NS::FluxGraphNode& node) {
-        auto&& pGraph = GetGraph();
+        auto&& pGraph = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
         if (!pGraph) {
             return;
         }
@@ -929,9 +1159,32 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::DrawGraphInspector() {
-        auto&& pGraph = GetGraph();
+        auto&& pGraph = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
         if (!pGraph) {
             return;
+        }
+
+        if (!m_openedFunction.empty()) {
+            for (auto&& function : pGraph->GetFunctions()) {
+                if (function.GetName() != m_openedFunction) {
+                    continue;
+                }
+                SR_IMMEDIATE_GUI_NS::Text("Function signature");
+                SR_IMMEDIATE_GUI_NS::Separator();
+                DrawObjectProperties(function);
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Renaming the function does not update its calls.");
+                SR_IMMEDIATE_GUI_NS::Separator();
+            }
+        }
+        else if (SR_IMMEDIATE_GUI_NS::BeginCombo("Domain", SR_UTILS_NS::EnumReflector::ToStringAtom(pGraph->GetDomain()).c_str())) {
+            for (auto&& name : SR_UTILS_NS::EnumReflector::GetNames<SR_FLUX_NS::FluxGraphDomain>()) {
+                const auto domain = SR_UTILS_NS::EnumReflector::FromString<SR_FLUX_NS::FluxGraphDomain>(name);
+                if (SR_IMMEDIATE_GUI_NS::Selectable(name.c_str(), domain == pGraph->GetDomain())) {
+                    BeginGraphChange();
+                    pGraph->SetDomain(domain);
+                }
+            }
+            SR_IMMEDIATE_GUI_NS::EndCombo();
         }
 
         SR_IMMEDIATE_GUI_NS::Text("Graph variables");
@@ -1004,6 +1257,10 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
+        if (m_openedFunction.empty() && pGraph->GetDomain() == SR_FLUX_NS::FluxGraphDomain::Logic) {
+            DrawFunctionsInspector(*pGraph);
+        }
+
         SR_IMMEDIATE_GUI_NS::Separator();
         SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Select a node to edit its properties.");
     }
@@ -1054,21 +1311,13 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        SR_FLUX_NS::FluxRuntime runtime(pProgram);
-        if (!runtime.Initialize()) {
-            SR_ERROR("FluxEditor::Execute() : failed to initialize runtime!");
-            return;
-        }
+        SR_HTYPES_NS::Ref<SR_FLUX_NS::FluxRuntime> pRuntime = new SR_FLUX_NS::FluxRuntime(pProgram);
 
         const SR_UTILS_NS::String& labelName = pProgram->labels.front().name;
-        SR_LOG("FluxEditor::Execute() : emitting event \"{}\"...", labelName);
+        SR_LOG("FluxEditor::Execute() : running event \"{}\"...", labelName);
 
-        runtime.Emit(labelName, {}, Utils::Flux::UpdateMode::Any);
-
-        /// программа исполняется по тикам, поэтому крутим её до завершения всех точек входа
-        for (uint32_t tick = 0; tick < 16 && !runtime.m_executions.empty(); ++tick) {
-            runtime.Update(runtime.m_tickDuration, Utils::Flux::UpdateMode::Update);
-            runtime.Update(runtime.m_tickDuration, Utils::Flux::UpdateMode::FixedUpdate);
+        if (!pRuntime->RunToCompletion(labelName, {})) {
+            SR_ERROR("FluxEditor::Execute() : event \"{}\" failed!", labelName);
         }
     }
 }

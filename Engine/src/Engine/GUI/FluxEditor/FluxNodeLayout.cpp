@@ -55,6 +55,26 @@ namespace SR_CORE_GUI_NS {
         /// Аргумент, принимаемый по неконстантной ссылке, вызов может изменить, поэтому узел
         /// публикует его новое значение отдельным выходным пином. Порядок обязан совпадать
         /// с GetFluxOutArgumentPin, иначе редактор и компилятор разойдутся в нумерации
+        /// переменные объявлены в графе-владельце, тела функций работают с ними же
+        SR_NODISCARD const SR_UTILS_NS::Reflection::Value* FindVariable(const SR_FLUX_NS::FluxGraph& root, const SR_UTILS_NS::StringAtom name) {
+            auto&& variables = root.GetVariables();
+            auto&& pIt = variables.find(name);
+            return pIt != variables.end() ? &pIt->second : nullptr;
+        }
+
+        void AddParameterPins(SR_UTILS_NS::Vector<FluxPinLayout>& pins, const SR_UTILS_NS::Vector<SR_FLUX_NS::FluxFunctionParameter>& parameters) {
+            for (auto&& parameter : parameters) {
+                auto&& value = parameter.GetValue();
+                AddPin(pins, parameter.GetName().ToStringView()).pTypeInfo = value.IsValid() ? &value.GetTypeInfo() : nullptr;
+            }
+        }
+
+        void AddNativePins(SR_UTILS_NS::Vector<FluxPinLayout>& pins, const SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& nativePins) {
+            for (auto&& nativePin : nativePins) {
+                AddPin(pins, nativePin.name.ToStringView(), nativePin.isFlow).pTypeInfo = nativePin.pTypeInfo;
+            }
+        }
+
         void AddOutArgumentPins(SR_UTILS_NS::Vector<FluxPinLayout>& pins, const SR_UTILS_NS::Reflection::Method* pMethod) {
             if (!pMethod) {
                 return;
@@ -68,7 +88,7 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
-    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeId, FluxNodeLayout& layout) {
+    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxGraph& root, const uint32_t nodeId, FluxNodeLayout& layout) {
         SR_TRACY_ZONE;
 
         layout.title.clear();
@@ -133,14 +153,14 @@ namespace SR_CORE_GUI_NS {
             }
             case SR_FLUX_NS::FluxGraphNodeType::ReadVariable: {
                 SR_UTILS_NS::FormatTo(layout.title, "Get: {}", name);
-                auto&& pVariable = graph.FindVariable(name);
+                auto&& pVariable = FindVariable(root, name);
                 AddPin(layout.outputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
                 break;
             }
             case SR_FLUX_NS::FluxGraphNodeType::WriteVariable: {
                 SR_UTILS_NS::FormatTo(layout.title, "Set: {}", name);
                 AddPin(layout.inputs, "Exec", true);
-                auto&& pVariable = graph.FindVariable(name);
+                auto&& pVariable = FindVariable(root, name);
                 AddPin(layout.inputs, "Value").pTypeInfo = pVariable ? &pVariable->GetTypeInfo() : nullptr;
                 AddPin(layout.outputs, "Exec", true);
                 break;
@@ -224,6 +244,50 @@ namespace SR_CORE_GUI_NS {
                 const uint32_t maxPin = graph.GetMaxOutputPin(nodeId);
                 for (uint32_t i = 0; i <= maxPin + 1; ++i) {
                     AddPin(layout.outputs, isParallel ? "Branch" : "Then", true);
+                }
+                break;
+            }
+            case SR_FLUX_NS::FluxGraphNodeType::Native: {
+                auto&& pNative = pNode->GetNative();
+                if (!pNative) {
+                    layout.title = "Native (no class)";
+                    break;
+                }
+                layout.title = pNative->GetTitle().ToStringView();
+                SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> inputs;
+                SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> outputs;
+                pNative->GetPins(inputs, outputs);
+                AddNativePins(layout.inputs, inputs);
+                AddNativePins(layout.outputs, outputs);
+                break;
+            }
+            case SR_FLUX_NS::FluxGraphNodeType::FunctionEntry:
+            case SR_FLUX_NS::FluxGraphNodeType::FunctionReturn: {
+                const bool isEntry = pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::FunctionEntry;
+                auto&& pFunction = root.FindFunctionByGraph(&graph);
+                SR_UTILS_NS::FormatTo(layout.title, "{}: {}", isEntry ? "Entry" : "Return", pFunction ? pFunction->GetName() : SR_UTILS_NS::StringAtom("(not a function)"));
+                if (isEntry) {
+                    AddPin(layout.outputs, "Exec", true);
+                    if (pFunction) {
+                        AddParameterPins(layout.outputs, pFunction->GetInputs());
+                    }
+                }
+                else {
+                    AddPin(layout.inputs, "Exec", true);
+                    if (pFunction) {
+                        AddParameterPins(layout.inputs, pFunction->GetOutputs());
+                    }
+                }
+                break;
+            }
+            case SR_FLUX_NS::FluxGraphNodeType::CallFunction: {
+                auto&& pFunction = root.FindFunction(name);
+                SR_UTILS_NS::FormatTo(layout.title, "Call: {}", name.empty() ? SR_UTILS_NS::StringAtom("(no function)") : name);
+                AddPin(layout.inputs, "Exec", true);
+                AddPin(layout.outputs, "Exec", true);
+                if (pFunction) {
+                    AddParameterPins(layout.inputs, pFunction->GetInputs());
+                    AddParameterPins(layout.outputs, pFunction->GetOutputs());
                 }
                 break;
             }

@@ -8,6 +8,7 @@
 #include <Engine/GUI/PropertyDrawer.h>
 #include <Engine/GUI/FluxEditor/FluxNodeLayout.h>
 #include <Engine/GUI/PropertyDrawers/ValuePropertyDrawer.h>
+#include <Engine/GUI/PropertyDrawers/ObjectPropertyDrawer.h>
 
 #include <Graphics/GUI/NodeWidget.h>
 
@@ -48,6 +49,12 @@ namespace SR_CORE_GUI_NS {
         void OnKeyDown(const SR_UTILS_NS::KeyboardInputData* data) override;
 
     private:
+        void DrawPaletteItems(const SR_HTYPES_NS::Function<void(const SR_FLUX_NS::FluxGraphNode&)>& onSelected);
+        void AddNodeAt(const SR_FLUX_NS::FluxGraphNode& node, SR_MATH_NS::FVector2 pos);
+        void BeginGraphChange();
+        void OpenFunction(SR_UTILS_NS::StringAtom name);
+        void DrawFunctionsInspector(SR_FLUX_NS::FluxGraph& root);
+        void DrawObjectProperties(SR_UTILS_NS::SRClass& object);
         void DrawCreateNodeMenu(const SR_MATH_NS::FVector2& popupPos);
         void DrawLinkDroppedMenu(const SR_MATH_NS::FVector2& popupPos);
         void OnLinkDropped(SR_IMMEDIATE_GUI_NS::PinInstance& pin);
@@ -72,6 +79,7 @@ namespace SR_CORE_GUI_NS {
         /// сдвигаются при удалении, а за один кадр редактор может удалить сразу несколько элементов
         void ApplyPendingRemoves();
 
+        /// граф на холсте: тело открытой функции или сам граф
         SR_NODISCARD SR_FLUX_NS::FluxGraph* GetGraph() const;
         SR_NODISCARD SR_FLUX_NS::FluxGraphNode* GetSelectedNode() const;
 
@@ -87,6 +95,14 @@ namespace SR_CORE_GUI_NS {
         /// только у графа из файла
         SR_FLUX_NS::FluxGraphAsset::Ptr m_graphAsset;
         SR_FLUX_NS::FluxGraph::Ptr m_pGraph;
+        SR_UTILS_NS::StringAtom m_openedFunction;
+        /// смена графа на холсте применяется в начале кадра: во время отрисовки узлы хранят экземпляры редактора
+        SR_UTILS_NS::StringAtom m_requestedFunction;
+        bool m_hasFunctionRequest = false;
+        SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
+        SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativeNode::Ptr> m_nativePrototypes;
+        bool m_isNativePaletteBuilt = false;
+        SR_UTILS_NS::String m_newFunctionName;
         SR_UTILS_NS::Subscription m_onCommandUndoSubscription;
         SR_UTILS_NS::Subscription m_onCommandRedoSubscription;
         SR_UTILS_NS::Subscription m_doInspectEntitySubscription;

@@ -35,7 +35,8 @@ namespace SR_CORE_GUI_NS {
         }
     };
 
-    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, uint32_t nodeId, FluxNodeLayout& layout);
+    /// root - граф-владелец функций: у тела функции graph отличается от него
+    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxGraph& root, uint32_t nodeId, FluxNodeLayout& layout);
 
     /// Короткое представление значения для заголовка узла и списка переменных
     SR_NODISCARD SR_UTILS_NS::String GetFluxValuePreview(const SR_UTILS_NS::Reflection::Value& value);
