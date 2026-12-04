@@ -1,0 +1,16 @@
+registers 2
+
+consts
+	float = {"Root":{"float":0.0}}
+	float = {"Root":{"float":0.1}}
+endconsts
+
+storage
+endstorage
+
+FixedUpdate:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetGameObject %0 
+	call GameObject.GetTransform %0 
+	call Transform.RotateXYZ %0 $1 $0 $0 
+	ret

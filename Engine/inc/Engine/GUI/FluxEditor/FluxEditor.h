@@ -29,6 +29,8 @@ namespace SR_CORE_GUI_NS {
 
     public:
         void Inspect(const SR_UTILS_NS::Path& path);
+        /// Граф, встроенный во владельца: правится на месте и сохраняется вместе с ним
+        void InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph);
         void Init() override;
 
     protected:
@@ -66,23 +68,25 @@ namespace SR_CORE_GUI_NS {
         void OnLinkDeleted(SR_IMMEDIATE_GUI_NS::LinkInstance& link);
         void OnNodeDeleted(SR_IMMEDIATE_GUI_NS::NodeInstance& node);
 
-        /// удаление откладывается до конца кадра: удаление узла сдвигает индексы остальных,
-        /// а за один кадр редактор может удалить сразу несколько элементов
+        /// удаление откладывается до конца кадра: связи редактора адресуются индексами, которые
+        /// сдвигаются при удалении, а за один кадр редактор может удалить сразу несколько элементов
         void ApplyPendingRemoves();
 
         SR_NODISCARD SR_FLUX_NS::FluxGraph* GetGraph() const;
         SR_NODISCARD SR_FLUX_NS::FluxGraphNode* GetSelectedNode() const;
 
-        /// узлы и связи адресуются индексами, так как указатели на элементы графа
-        /// инвалидируются при добавлении и удалении
-        SR_NODISCARD static void* IndexToUserData(uint32_t index);
-        SR_NODISCARD static uint32_t UserDataToIndex(const void* pUserData);
+        /// узлы адресуются идентификаторами, связи - индексами, так как указатели на элементы
+        /// графа инвалидируются при добавлении и удалении
+        SR_NODISCARD static void* ToUserData(uint32_t value);
+        SR_NODISCARD static uint32_t FromUserData(const void* pUserData);
 
         SR_NODISCARD bool IsHoveredImpl() const override;
         SR_NODISCARD bool IsFocusedImpl() const override;
 
     protected:
+        /// только у графа из файла
         SR_FLUX_NS::FluxGraphAsset::Ptr m_graphAsset;
+        SR_FLUX_NS::FluxGraph::Ptr m_pGraph;
         SR_UTILS_NS::Subscription m_onCommandUndoSubscription;
         SR_UTILS_NS::Subscription m_onCommandRedoSubscription;
         SR_UTILS_NS::Subscription m_doInspectEntitySubscription;
@@ -104,9 +108,9 @@ namespace SR_CORE_GUI_NS {
         SR_UTILS_NS::SortedVector<uint32_t> m_executedNodes;
 
         /// пин, от которого протянули связь в пустое место. Пины редактора пересоздаются каждый
-        /// кадр, поэтому хранится не указатель, а индексы
+        /// кадр, поэтому хранится не указатель, а идентификатор узла и индекс пина
         struct DroppedLinkPin {
-            uint32_t nodeIndex = SR_UINT32_MAX;
+            uint32_t nodeId = SR_UINT32_MAX;
             uint32_t pinIndex = SR_UINT32_MAX;
             bool isInput = false;
             bool isFlow = false;

@@ -1,0 +1,30 @@
+registers 5
+
+consts
+	float = {"Root":{"float":0.7}}
+	float = {"Root":{"float":1.1}}
+	float = {"Root":{"float":0.9}}
+endconsts
+
+storage
+	float = {"Root":{"float":0.0}}
+endstorage
+
+FixedUpdate:
+	call Time.DeltaTime 
+	call MathUtils.SumFloat @0 %0 
+	cp %0 @0 
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetGameObject %0 
+	call GameObject.GetTransform %0 
+	mv %0 %1 
+	call MathUtils.MultiplyFloat @0 $0 
+	call MathUtils.Sin %0 
+	mv %0 %2 
+	call MathUtils.MultiplyFloat @0 $1 
+	call MathUtils.Sin %0 
+	mv %0 %3 
+	call MathUtils.MultiplyFloat @0 $2 
+	call MathUtils.Cos %0 
+	call Transform.RotateXYZ %1 %2 %3 %0 
+	ret

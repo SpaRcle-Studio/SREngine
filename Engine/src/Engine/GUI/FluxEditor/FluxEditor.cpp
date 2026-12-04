@@ -80,7 +80,12 @@ namespace SR_CORE_GUI_NS {
                 return;
             }
             if (auto&& pFlux = pEntity.DynamicCast<SR_FLUX_NS::FluxComponent>()) {
-                Inspect(pFlux->GetGraphPath());
+                if (pFlux->GetGraphSlot().GetMode() == SR_UTILS_NS::AssetSlotMode::Embedded) {
+                    InspectEmbedded(pFlux->GetGraph());
+                }
+                else {
+                    Inspect(pFlux->GetGraphPath());
+                }
                 m_runtime = pFlux->GetRuntime();
                 if (m_runtime) {
                     m_runtime.Lock()->SetOnInstructionExecutedCallback([this](auto&&, auto&& instruction) {
@@ -95,6 +100,7 @@ namespace SR_CORE_GUI_NS {
         m_runtime = {};
         m_executedNodes.clear();
         m_graphAsset.Reset();
+        m_pGraph.Reset();
         m_currentFile = path;
         m_previewCompiled = false;
 
@@ -108,25 +114,52 @@ namespace SR_CORE_GUI_NS {
         auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
         m_graphAsset = SR_UTILS_NS::Asset::Load<SR_FLUX_NS::FluxGraphAsset>(loadPath);
 
-        if (!m_graphAsset) {
+        if (!m_graphAsset || !m_graphAsset->GetGraph()) {
             SR_ERROR("FluxEditor::Inspect() : failed to load flux graph asset: {}", loadPath);
+            m_graphAsset.Reset();
             return;
         }
+
+        m_pGraph = m_graphAsset->GetGraph();
+
+        m_nodeGraphEditor->ClearSelection();
+        m_nodeGraphEditor->ResetEditor();
+    }
+
+    void FluxEditor::InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph) {
+        m_runtime = {};
+        m_executedNodes.clear();
+        m_graphAsset.Reset();
+        m_pGraph = pGraph;
+        m_currentFile = SR_UTILS_NS::Path();
+        m_previewCompiled = false;
+
+        if (!m_pGraph) {
+            return;
+        }
+
+        Open();
+        Focus();
 
         m_nodeGraphEditor->ClearSelection();
         m_nodeGraphEditor->ResetEditor();
     }
 
     SR_FLUX_NS::FluxGraph* FluxEditor::GetGraph() const {
-        return m_graphAsset ? &m_graphAsset->GetGraphMutable() : nullptr;
+        auto&& pGraph = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
+        /// редактор меняет узлы по ссылкам в обход методов графа
+        if (pGraph) {
+            pGraph->Invalidate();
+        }
+        return pGraph;
     }
 
-    void* FluxEditor::IndexToUserData(const uint32_t index) {
-        /// нулевой указатель означает отсутствие данных, поэтому индексы смещены на единицу
-        return reinterpret_cast<void*>(static_cast<uintptr_t>(index) + 1);
+    void* FluxEditor::ToUserData(const uint32_t value) {
+        /// нулевой указатель означает отсутствие данных, поэтому значения смещены на единицу
+        return reinterpret_cast<void*>(static_cast<uintptr_t>(value) + 1);
     }
 
-    uint32_t FluxEditor::UserDataToIndex(const void* pUserData) {
+    uint32_t FluxEditor::FromUserData(const void* pUserData) {
         return pUserData ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pUserData) - 1) : SR_UINT32_MAX;
     }
 
@@ -153,6 +186,9 @@ namespace SR_CORE_GUI_NS {
                 m_backgroundText += ": ";
                 m_backgroundText += m_graphAsset->GetResourcePath().View();
             }
+            else if (m_pGraph) {
+                m_backgroundText += ": embedded";
+            }
 
             SyncLogicToVisual();
             m_nodeGraphEditor->SetStyleType(SR_IMMEDIATE_GUI_NS::NodeEditorStyleType::Graph);
@@ -167,7 +203,7 @@ namespace SR_CORE_GUI_NS {
 
         if (m_serializer && !SR_UTILS_NS::Input::Instance().GetKey(SR_UTILS_NS::KeyCode::MouseLeft)) {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
-            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, m_graphAsset.DynamicCast<SR_UTILS_NS::SRClass>(), std::move(m_serializer));
+            auto&& cmd = new SR_CORE_NS::Commands::SerializableChange(pEngine, m_pGraph.DynamicCast<SR_UTILS_NS::SRClass>(), std::move(m_serializer));
             pEngine->GetCmdManager()->Store(cmd);
         }
     }
@@ -183,10 +219,10 @@ namespace SR_CORE_GUI_NS {
         }
 
         m_nodeGraphEditor->SetSomethingChangedCallback([this]() {
-            if (!m_serializer && m_graphAsset) {
+            if (!m_serializer && m_pGraph) {
                 m_previewCompiled = false;
                 m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-                SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+                SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
             }
         });
 
@@ -221,21 +257,20 @@ namespace SR_CORE_GUI_NS {
             auto&& pNodeInstance = m_nodeGraphEditor->CreateNode();
             m_nodes[nodeIndex] = pNodeInstance;
 
+            auto&& node = pGraph->GetNodes()[nodeIndex];
+            node.SetUserData(pNodeInstance);
+
             if (!pNodeInstance) {
                 continue;
             }
 
             auto&& layout = m_layouts[nodeIndex];
-            BuildFluxNodeLayout(*pGraph, nodeIndex, layout);
+            BuildFluxNodeLayout(*pGraph, node.GetId(), layout);
 
-            auto&& pNode = pGraph->GetNode(nodeIndex);
-
-            pNodeInstance->SetUserData(IndexToUserData(nodeIndex));
-            pNodeInstance->SetPosition(pNode->GetPosition());
+            pNodeInstance->SetUserData(ToUserData(node.GetId()));
+            pNodeInstance->SetPosition(node.GetPosition());
             pNodeInstance->SetTitle(layout.title);
-            pNodeInstance->SetActive(m_executedNodes.exists(nodeIndex));
-
-            pNode->SetUserData(pNodeInstance);
+            pNodeInstance->SetActive(m_executedNodes.exists(node.GetId()));
 
             for (auto&& pin : layout.inputs) {
                 pNodeInstance->AddInputPin(pin.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(pin.pTypeInfo, pin.isFlow));
@@ -249,13 +284,15 @@ namespace SR_CORE_GUI_NS {
         for (uint32_t linkIndex = 0; linkIndex < pGraph->GetLinks().size(); ++linkIndex) {
             auto&& link = pGraph->GetLinks()[linkIndex];
 
-            if (link.GetSourceNode() >= m_nodes.size() || link.GetTargetNode() >= m_nodes.size()) {
+            auto&& pSourceGraphNode = pGraph->GetNode(link.GetSourceNode());
+            auto&& pTargetGraphNode = pGraph->GetNode(link.GetTargetNode());
+            if (!pSourceGraphNode || !pTargetGraphNode) {
                 SR_WARN("FluxEditor::SyncLogicToVisual() : link {} references an unknown node!", linkIndex);
                 continue;
             }
 
-            auto&& pSourceNode = m_nodes[link.GetSourceNode()];
-            auto&& pTargetNode = m_nodes[link.GetTargetNode()];
+            auto&& pSourceNode = static_cast<SR_IMMEDIATE_GUI_NS::NodeInstance*>(pSourceGraphNode->GetUserData());
+            auto&& pTargetNode = static_cast<SR_IMMEDIATE_GUI_NS::NodeInstance*>(pTargetGraphNode->GetUserData());
 
             if (!pSourceNode || !pTargetNode) {
                 continue;
@@ -268,7 +305,7 @@ namespace SR_CORE_GUI_NS {
             }
 
             if (auto&& pLinkInstance = pSourceNode->LinkTo(pTargetNode, link.GetSourcePin(), link.GetTargetPin())) {
-                pLinkInstance->SetUserData(IndexToUserData(linkIndex));
+                pLinkInstance->SetUserData(ToUserData(linkIndex));
             }
         }
     }
@@ -298,9 +335,9 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        if (!m_serializer && m_graphAsset) {
+        if (!m_serializer && m_pGraph) {
             m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
             m_previewCompiled = false;
         }
 
@@ -341,7 +378,7 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        m_droppedLinkPin.nodeIndex = UserDataToIndex(pNodeInstance->GetUserData());
+        m_droppedLinkPin.nodeId = FromUserData(pNodeInstance->GetUserData());
         m_droppedLinkPin.pinIndex = pNodeInstance->GetPinIndex(&pin);
         m_droppedLinkPin.isInput = pin.IsInput();
         m_droppedLinkPin.isFlow = pin.GetType().isFlow;
@@ -359,7 +396,7 @@ namespace SR_CORE_GUI_NS {
 
     void FluxEditor::DrawLinkDroppedMenu(const SR_MATH_NS::FVector2& popupPos) {
         auto&& pGraph = GetGraph();
-        if (!pGraph || m_droppedLinkPin.nodeIndex >= pGraph->GetNodeCount()) {
+        if (!pGraph || !pGraph->GetNode(m_droppedLinkPin.nodeId)) {
             SR_IMMEDIATE_GUI_NS::CloseCurrentPopup();
             return;
         }
@@ -427,22 +464,22 @@ namespace SR_CORE_GUI_NS {
 
     void FluxEditor::CreateNodeFromDroppedLink(const SR_FLUX_NS::FluxGraphNode& node, const SR_MATH_NS::FVector2 pos) {
         auto&& pGraph = GetGraph();
-        if (!pGraph || m_droppedLinkPin.nodeIndex >= pGraph->GetNodeCount()) {
+        if (!pGraph || !pGraph->GetNode(m_droppedLinkPin.nodeId)) {
             return;
         }
 
-        if (!m_serializer && m_graphAsset) {
+        if (!m_serializer && m_pGraph) {
             m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
             m_previewCompiled = false;
         }
 
-        const uint32_t nodeIndex = pGraph->AddNode(node);
-        pGraph->GetNode(nodeIndex)->SetPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
+        const uint32_t nodeId = pGraph->AddNode(node);
+        pGraph->GetNode(nodeId)->SetPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
 
         /// у нового узла ищется первый пин противоположного направления того же вида (flow/данные)
         FluxNodeLayout layout;
-        BuildFluxNodeLayout(*pGraph, nodeIndex, layout);
+        BuildFluxNodeLayout(*pGraph, nodeId, layout);
 
         auto&& pins = m_droppedLinkPin.isInput ? layout.outputs : layout.inputs;
         uint32_t newPin = SR_UINT32_MAX;
@@ -456,23 +493,23 @@ namespace SR_CORE_GUI_NS {
         if (newPin != SR_UINT32_MAX) {
             SR_FLUX_NS::FluxGraphLink link;
             if (m_droppedLinkPin.isInput) {
-                link.SetSourceNode(nodeIndex);
+                link.SetSourceNode(nodeId);
                 link.SetSourcePin(newPin);
-                link.SetTargetNode(m_droppedLinkPin.nodeIndex);
+                link.SetTargetNode(m_droppedLinkPin.nodeId);
                 link.SetTargetPin(m_droppedLinkPin.pinIndex);
                 /// входной пин данных принимает только одно значение
                 if (!m_droppedLinkPin.isFlow) {
-                    pGraph->RemoveInputLink(m_droppedLinkPin.nodeIndex, m_droppedLinkPin.pinIndex);
+                    pGraph->RemoveInputLink(m_droppedLinkPin.nodeId, m_droppedLinkPin.pinIndex);
                 }
             }
             else {
-                link.SetSourceNode(m_droppedLinkPin.nodeIndex);
+                link.SetSourceNode(m_droppedLinkPin.nodeId);
                 link.SetSourcePin(m_droppedLinkPin.pinIndex);
-                link.SetTargetNode(nodeIndex);
+                link.SetTargetNode(nodeId);
                 link.SetTargetPin(newPin);
                 /// поток исполнения может уходить из выходного пина только в один узел
                 if (m_droppedLinkPin.isFlow) {
-                    pGraph->RemoveOutputLink(m_droppedLinkPin.nodeIndex, m_droppedLinkPin.pinIndex);
+                    pGraph->RemoveOutputLink(m_droppedLinkPin.nodeId, m_droppedLinkPin.pinIndex);
                 }
             }
             pGraph->AddLink(link);
@@ -488,9 +525,9 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        const uint32_t nodeIndex = UserDataToIndex(node.GetUserData());
-        if (nodeIndex < pGraph->GetNodeCount()) {
-            m_pendingNodeRemoves.emplace_back(nodeIndex);
+        const uint32_t nodeId = FromUserData(node.GetUserData());
+        if (pGraph->GetNode(nodeId)) {
+            m_pendingNodeRemoves.emplace_back(nodeId);
         }
     }
 
@@ -500,7 +537,7 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        const uint32_t linkIndex = UserDataToIndex(link.GetUserData());
+        const uint32_t linkIndex = FromUserData(link.GetUserData());
         if (linkIndex < pGraph->GetLinks().size()) {
             m_pendingLinkRemoves.emplace_back(pGraph->GetLinks()[linkIndex]);
         }
@@ -519,13 +556,9 @@ namespace SR_CORE_GUI_NS {
         }
         m_pendingLinkRemoves.clear();
 
-        /// удаляем с конца, чтобы сдвиг индексов не задел ещё не удалённые узлы
-        std::sort(m_pendingNodeRemoves.begin(), m_pendingNodeRemoves.end(), std::greater<>());
-        uint32_t previousIndex = SR_UINT32_MAX;
-        for (auto&& nodeIndex : m_pendingNodeRemoves) {
-            if (nodeIndex != previousIndex) {
-                pGraph->RemoveNode(nodeIndex);
-                previousIndex = nodeIndex;
+        for (auto&& nodeId : m_pendingNodeRemoves) {
+            if (pGraph->GetNode(nodeId)) {
+                pGraph->RemoveNode(nodeId);
             }
         }
         m_pendingNodeRemoves.clear();
@@ -547,10 +580,10 @@ namespace SR_CORE_GUI_NS {
         auto&& pTargetNodeInstance = pInputPin->GetNode();
         auto&& pSourceNodeInstance = pOutputPin->GetNode();
 
-        const uint32_t targetNode = UserDataToIndex(pTargetNodeInstance->GetUserData());
-        const uint32_t sourceNode = UserDataToIndex(pSourceNodeInstance->GetUserData());
+        const uint32_t targetNode = FromUserData(pTargetNodeInstance->GetUserData());
+        const uint32_t sourceNode = FromUserData(pSourceNodeInstance->GetUserData());
 
-        if (targetNode >= pGraph->GetNodeCount() || sourceNode >= pGraph->GetNodeCount()) {
+        if (!pGraph->GetNode(targetNode) || !pGraph->GetNode(sourceNode)) {
             return;
         }
 
@@ -590,7 +623,7 @@ namespace SR_CORE_GUI_NS {
             return nullptr;
         }
 
-        return pGraph->GetNode(UserDataToIndex(selectedNodes.front()->GetUserData()));
+        return pGraph->GetNode(FromUserData(selectedNodes.front()->GetUserData()));
     }
 
     void FluxEditor::DrawGraphPreviewCode() {
@@ -622,7 +655,7 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::DrawInspectPanel() {
-        if (!m_graphAsset) {
+        if (!m_pGraph) {
             SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Open a flux graph to start editing.");
             return;
         }
@@ -816,9 +849,9 @@ namespace SR_CORE_GUI_NS {
         context.noHeader = true;
 
         context.onBeforeChangeCallback = [this](bool) {
-            if (!m_serializer && m_graphAsset) {
+            if (!m_serializer && m_pGraph) {
                 m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-                SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+                SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
                 m_previewCompiled = false;
             }
         };
@@ -860,9 +893,8 @@ namespace SR_CORE_GUI_NS {
         SR_UTILS_NS::Vector<const SR_FLUX_NS::FluxGraphNode*> selectedNodes;
 
         for (auto&& pNodeInstance : m_nodeGraphEditor->GetSelectedNodes()) {
-            const uint32_t nodeIndex = UserDataToIndex(pNodeInstance->GetUserData());
-            if (nodeIndex < pGraph->GetNodeCount()) {
-                selectedNodes.emplace_back(pGraph->GetNode(nodeIndex));
+            if (auto&& pNode = pGraph->GetNode(FromUserData(pNodeInstance->GetUserData()))) {
+                selectedNodes.emplace_back(pNode);
             }
         }
 
@@ -876,9 +908,9 @@ namespace SR_CORE_GUI_NS {
         }
 
         const bool hadSerializer = m_serializer != nullptr;
-        if (!m_serializer && m_graphAsset) {
+        if (!m_serializer && m_pGraph) {
             m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+            SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
         }
 
         /// центр вставляемой группы попадает под курсор
@@ -937,9 +969,9 @@ namespace SR_CORE_GUI_NS {
                 context.noHeader = true;
 
                 context.onBeforeChangeCallback = [this](bool) {
-                    if (!m_serializer && m_graphAsset) {
+                    if (!m_serializer && m_pGraph) {
                         m_serializer = SR_CORE_NS::Commands::CreateSerializer();
-                        SR_UTILS_NS::Serialization::Save(*m_serializer, *m_graphAsset, SR_UTILS_NS::COMMAND_DATA_ID);
+                        SR_UTILS_NS::Serialization::Save(*m_serializer, *m_pGraph, SR_UTILS_NS::COMMAND_DATA_ID);
                         m_previewCompiled = false;
                     }
                 };
@@ -1002,17 +1034,16 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::Execute() {
-        if (!m_graphAsset) {
+        if (!m_pGraph) {
             return;
         }
 
-        m_graphAsset->Invalidate();
-
-        auto&& pProgram = m_graphAsset->Compile();
-        if (!pProgram) {
+        auto&& program = m_pGraph->Compile();
+        if (!program) {
             SR_ERROR("FluxEditor::Execute() : failed to compile graph!");
             return;
         }
+        const SR_FLUX_NS::FluxProgram* pProgram = &program.value();
 
         SR_UTILS_NS::String programStr;
         pProgram->SaveToString(programStr);

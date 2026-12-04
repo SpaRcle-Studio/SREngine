@@ -23,14 +23,14 @@ namespace SR_CORE_GUI_NS {
 
         /// Количество пинов аргументов вызова. Если метод не найден, то показываем занятые пины плюс
         /// один свободный, чтобы можно было подключить следующий аргумент
-        SR_NODISCARD uint32_t GetArgumentsCount(const SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeIndex, const uint32_t firstArgumentPin) {
-            const auto& node = *graph.GetNode(nodeIndex);
+        SR_NODISCARD uint32_t GetArgumentsCount(const SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeId, const uint32_t firstArgumentPin) {
+            const auto& node = *graph.GetNode(nodeId);
 
             if (auto&& pMethod = node.GetCallable().FindMethodMeta()) {
                 return pMethod->GetParamsCount();
             }
 
-            const uint32_t maxPin = graph.GetMaxInputPin(nodeIndex);
+            const uint32_t maxPin = graph.GetMaxInputPin(nodeId);
             return maxPin >= firstArgumentPin ? (maxPin - firstArgumentPin) + 2 : 1;
         }
 
@@ -68,16 +68,16 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
-    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeIndex, FluxNodeLayout& layout) {
+    void BuildFluxNodeLayout(SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeId, FluxNodeLayout& layout) {
         SR_TRACY_ZONE;
 
         layout.title.clear();
         layout.inputs.clear();
         layout.outputs.clear();
 
-        auto&& pNode = graph.GetNode(nodeIndex);
+        auto&& pNode = graph.GetNode(nodeId);
         if (!pNode) {
-            SRHalt("BuildFluxNodeLayout() : node index {} is out of range!", nodeIndex);
+            SRHalt("BuildFluxNodeLayout() : node {} not found!", nodeId);
             return;
         }
 
@@ -94,7 +94,7 @@ namespace SR_CORE_GUI_NS {
                 }
                 AddPin(layout.outputs, "Exec", true);
                 /// сигнатура события неизвестна, поэтому показываем занятые пины плюс один свободный
-                const uint32_t maxPin = graph.GetMaxOutputPin(nodeIndex);
+                const uint32_t maxPin = graph.GetMaxOutputPin(nodeId);
                 for (uint32_t i = 1; i <= maxPin + 1; ++i) {
                     AddPin(layout.outputs, "Arg");
                 }
@@ -221,7 +221,7 @@ namespace SR_CORE_GUI_NS {
                 AddPin(layout.inputs, "Exec", true);
                 /// количество шагов не ограничено, поэтому показываем занятые пины плюс один
                 /// свободный, чтобы можно было подключить следующий шаг
-                const uint32_t maxPin = graph.GetMaxOutputPin(nodeIndex);
+                const uint32_t maxPin = graph.GetMaxOutputPin(nodeId);
                 for (uint32_t i = 0; i <= maxPin + 1; ++i) {
                     AddPin(layout.outputs, isParallel ? "Branch" : "Then", true);
                 }

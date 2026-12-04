@@ -88,6 +88,7 @@
 - форма мира, небо, атмосфера, облака, туман, свет, небесные тела — [.claude/docs/Sky.md](.claude/docs/Sky.md);
 - физика — [.claude/docs/Physics.md](.claude/docs/Physics.md);
 - анимации: Animator, граф, стейт-машина, клипы, позы, ретаргет — [.claude/docs/Animation.md](.claude/docs/Animation.md);
+- визуальные скрипты Flux: граф, компилятор, рантайм, редактор — [.claude/docs/Flux.md](.claude/docs/Flux.md);
 - игровые проекты (`.srproject`, граница движок/игра, сеть) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md), скрипты AngelScript — [.claude/docs/Scripting.md](.claude/docs/Scripting.md);
 - ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md).
 

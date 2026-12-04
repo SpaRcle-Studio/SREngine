@@ -74,7 +74,9 @@ use numeric depth: false
 									-v:entityId
 										-i:3838908285871792642
 									-o:graph
-										-v:id
+										-v:mode
+											-s:File
+										-v:path
 											-s:Engine/Scenes/CubeRotate.flux
 									-a:variables
 					-v:name

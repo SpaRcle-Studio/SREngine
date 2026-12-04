@@ -1,0 +1,136 @@
+registers 11
+
+consts
+	float = {"Root":{"float":50.0}}
+	LayerMask = {"Root":{}}
+	float = {"Root":{"float":2.0}}
+	Quaternion = {"Root":{"fields":{"x":{"float":0.0},"y":{"float":0.0},"z":{"float":0.0},"w":{"float":1.0}}}}
+	FVector3 = {"Root":{"fields":{"x":{"float":5.0},"y":{"float":5.0},"z":{"float":5.0}}}}
+	FColor = {"Root":{"fields":{"r":{"float":0.0},"g":{"float":1.0},"b":{"float":0.133333},"a":{"float":1.0}}}}
+	StringAtom = {"Root":{"atom":"RaySource"}}
+	StringAtom = {"Root":{"atom":"MineSphere"}}
+	KeyCode = {"Root":{"enum":"F"}}
+	TerrainDeformation = {"Root":{}}
+	float = {"Root":{"float":1.0}}
+	StringAtom = {"Root":{"atom":"Terrain"}}
+	String = {"Root":{"string":"Chunk Proto"}}
+	bool = {"Root":{"bool":false}}
+	bool = {"Root":{"bool":true}}
+	Path = {"Root":{"path":"Engine/Models/sphere.obj"}}
+	TerrainDeformationShape = {"Root":{"enum":"Sphere"}}
+	KeyCode = {"Root":{"enum":"R"}}
+	float = {"Root":{"float":0.05}}
+	float = {"Root":{"float":0.1}}
+	float = {"Root":{"float":2.5}}
+endconsts
+
+storage
+	int64 = {"Root":{"int":-1}}
+	float = {"Root":{"float":1.0}}
+endstorage
+
+Update:
+	call Input.GetMouseWheel 
+	call MathUtils.IntToFloat %0 
+	call MathUtils.MultiplyFloat %0 $18 
+	call MathUtils.SumFloat %0 @1 
+	call MathUtils.ClampFloat %0 $19 $20 
+	cp %0 @1 
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $6 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %2 
+	br cast_success_0
+	ret
+
+cast_success_0:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $7 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %3 
+	br cast_success_1
+	ret
+
+cast_success_1:
+	call GameObject.GetTransform %2 
+	mv %0 %1 
+	call Transform.GetGlobalTranslation %1 
+	mv %0 %2 
+	call Transform.Forward %1 
+	call RayCast3D.CastSingle %2 %0 $0 $1 
+	mv %0 %1 
+	call OptionalUtils.HasValue %1 
+	br branch_true_2
+
+merge_3:
+	call GameObject.SetEnabled %3 $13 
+	ret
+
+branch_true_2:
+	call OptionalUtils.GetValue %1 
+	mv %0 %1 
+	call RayCastHit.GetSceneObject %1 
+	mv %0 %2 
+	call SceneObject.GetName %2 
+	mv %0 %2 
+	call StringUtils.GetViewFromAtom %2 
+	mv %0 %2 
+	call StringUtils.Compare %2 $12 
+	br branch_true_4
+	jmp merge_3
+
+branch_true_4:
+	call GameObject.SetEnabled %3 $14 
+	call GameObject.GetTransform %3 
+	mv %0 %2 
+	call MathUtils.MultiplyFVector3Float $4 @1 
+	mv %0 %4 
+	call Transform.SetScale %2 %4 
+	prop RayCastHit.position %1 %5 
+	call Transform.SetGlobalTranslation %2 %5 
+
+sequence_step_5:
+	prop RayCastHit.position %1 %2 
+	call MathUtils.MultiplyFVector3Float $4 @1 
+	mv %0 %4 
+	call DebugDraw.DrawSphere @0 %2 $3 %4 $5 $2 
+	cp %0 @0 
+
+sequence_step_6:
+	call Input.GetKey $8 
+	mv %0 %2 
+	call Input.GetKey $17 
+	mv %0 %4 
+	call MathUtils.BoolOr %2 %4 
+	br branch_true_7
+	ret
+
+branch_true_7:
+	call RayCastHit.GetSceneObject %1 
+	mv %0 %2 
+	call SceneObject.GetParent %2 
+	mv %0 %2 
+	call SceneObject.GetParent %2 
+	mv %0 %2 
+	call SceneObject.GetComponent %2 $11 
+	mv %0 %2 
+	cast Terrain %2 %5 
+	br cast_success_8
+	ret
+
+cast_success_8:
+	cp $9 %2 
+	prop RayCastHit.position %1 %6 
+	setprop TerrainDeformation.position %2 %6 
+	setprop TerrainDeformation.strength %2 $10 
+	ref %2 %7 
+	setprop TerrainDeformation.shape %7 $16 
+	ref %7 %8 
+	call MathUtils.MultiplyFVector3Float $4 @1 
+	mv %0 %9 
+	setprop TerrainDeformation.size %8 %9 
+	ref %8 %10 
+	setprop TerrainDeformation.isAdditive %10 %4 
+	ref %10 %4 
+	call Terrain.AddDeformation %5 %4 
+	ret

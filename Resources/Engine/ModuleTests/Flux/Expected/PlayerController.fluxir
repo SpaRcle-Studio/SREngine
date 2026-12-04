@@ -1,0 +1,299 @@
+registers 8
+
+consts
+	String = {"Root":{"string":"CharacterController"}}
+	float = {"Root":{"float":0.01}}
+	KeyCode = {"Root":{"enum":"W"}}
+	FVector3 = {"Root":{"fields":{"x":{"float":0.0},"y":{"float":0.0},"z":{"float":1.0}}}}
+	KeyCode = {"Root":{"enum":"S"}}
+	FVector3 = {"Root":{"fields":{"x":{"float":0.0},"y":{"float":0.0},"z":{"float":-1.0}}}}
+	FVector3 = {"Root":{"fields":{"x":{"float":-1.0},"y":{"float":0.0},"z":{"float":0.0}}}}
+	KeyCode = {"Root":{"enum":"A"}}
+	FVector3 = {"Root":{"fields":{"x":{"float":1.0},"y":{"float":0.0},"z":{"float":0.0}}}}
+	KeyCode = {"Root":{"enum":"D"}}
+	FVector3 = {"Root":{"fields":{"x":{"float":0.0},"y":{"float":0.0},"z":{"float":0.0}}}}
+	float = {"Root":{"float":0.0}}
+	float = {"Root":{"float":0.1}}
+	float = {"Root":{"float":9.81}}
+	StringAtom = {"Root":{"atom":"WalkSpeed"}}
+	StringAtom = {"Root":{"atom":"Camera"}}
+	float = {"Root":{"float":75.0}}
+	float = {"Root":{"float":-1.0}}
+	KeyCode = {"Root":{"enum":"LShift"}}
+	StringAtom = {"Root":{"atom":"RunSpeed"}}
+	StringAtom = {"Root":{"atom":"Animator"}}
+	StringAtom = {"Root":{"atom":"Run"}}
+	StringAtom = {"Root":{"atom":"Walk"}}
+	StringAtom = {"Root":{"atom":"HeadModel"}}
+	CursorLockMode = {"Root":{"enum":"PlayMode"}}
+	float = {"Root":{"float":45.0}}
+	float = {"Root":{"float":90.0}}
+	float = {"Root":{"float":1.0}}
+	StringAtom = {"Root":{"atom":"Body"}}
+	float = {"Root":{"float":5.0}}
+	StringAtom = {"Root":{"atom":"HeadBone"}}
+	StringAtom = {"Root":{"atom":"Idle"}}
+	KeyCode = {"Root":{"enum":"Space"}}
+	StringAtom = {"Root":{"atom":"Jump"}}
+	StringAtom = {"Root":{"atom":"Falling"}}
+	StringAtom = {"Root":{"atom":"Dancing"}}
+	KeyCode = {"Root":{"enum":"J"}}
+endconsts
+
+storage
+	float = {"Root":{"float":0.0}}
+	float = {"Root":{"float":0.0}}
+	float = {"Root":{"float":0.0}}
+	CursorLock = {"Root":{}}
+	FVector3 = {"Root":{"fields":{"x":{"float":0.0},"y":{"float":0.0},"z":{"float":0.0}}}}
+endstorage
+
+FixedUpdate:
+	call Input.IsPlayMode 
+	br branch_true_0
+
+merge_1:
+	cp $10 @4 
+
+sequence_step_2:
+	call Input.GetKey $2 
+	br branch_true_5
+	jmp sequence_step_4
+
+branch_true_5:
+	call MathUtils.SumFVector3 $3 @4 
+	cp %0 @4 
+
+sequence_step_4:
+	call Input.GetKey $4 
+	br branch_true_7
+	jmp sequence_step_6
+
+branch_true_7:
+	call MathUtils.SumFVector3 $5 @4 
+	cp %0 @4 
+
+sequence_step_6:
+	call Input.GetKey $7 
+	br branch_true_9
+	jmp sequence_step_8
+
+branch_true_9:
+	call MathUtils.SumFVector3 $6 @4 
+	cp %0 @4 
+
+sequence_step_8:
+	call Input.GetKey $9 
+	cp %0 %1 
+	br branch_true_10
+
+merge_11:
+	call Input.GetKey $7 
+	call MathUtils.BoolOr %0 %1 
+	br branch_true_12
+	cp $11 @2 
+	jmp sequence_step_3
+
+branch_true_12:
+	call Input.GetKey $2 
+	mv %0 %3 
+	call Input.GetKey $4 
+	mv %0 %4 
+	call MathUtils.BoolOr %3 %4 
+	call MathUtils.SwitchFloat $25 $26 %0 
+	mv %0 %5 
+	call MathUtils.MultiplyFloat %5 $17 
+	call MathUtils.SwitchFloat %5 %0 %4 
+	mv %0 %5 
+	call MathUtils.SwitchFloat $17 $27 %1 
+	call MathUtils.MultiplyFloat %5 %0 
+	cp %0 @2 
+	jmp sequence_step_3
+
+branch_true_10:
+	call MathUtils.SumFVector3 $8 @4 
+	cp %0 @4 
+	jmp merge_11
+
+sequence_step_3:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetSceneObject %0 
+	mv %0 %1 
+	call StringUtils.MakeAtom $0 
+	call SceneObject.GetComponent %1 %0 
+	cast CharacterController %0 %2 
+	br cast_success_13
+	ret
+
+cast_success_13:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $20 
+	call EntityRefDynamic.GetEntity %0 
+	cast Animator %0 %3 
+	br cast_success_14
+	ret
+
+cast_success_14:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetGameObject %0 
+	call GameObject.GetTransform %0 
+	call Transform.TransformDirection %0 @4 
+	call MathUtils.Normalize %0 
+	mv %0 %1 
+	call FluxUtils.GetActiveFluxComponent 
+	mv %0 %4 
+	call FluxComponent.GetVariable %4 $19 
+	mv %0 %5 
+	call FluxComponent.GetVariable %4 $14 
+	mv %0 %4 
+	call Input.GetKey $18 
+	call MathUtils.SwitchFloat %5 %4 %0 
+	mv %0 %4 
+	call Time.FixedDeltaTime 
+	mv %0 %5 
+	call MathUtils.MultiplyFloat %4 %5 
+	call MathUtils.MultiplyFVector3Float %1 %0 
+	mv %0 %1 
+	call MathUtils.GetFVector3X %1 
+	mv %0 %4 
+	call Time.FixedDeltaTime 
+	call MathUtils.MultiplyFloat @0 %0 
+	mv %0 %6 
+	call MathUtils.GetFVector3Z %1 
+	call MathUtils.MakeFVector3 %4 %6 %0 
+	call CharacterController.Move %2 %0 $1 %5 
+	call CharacterController.IsGrounded %2 
+	cp %0 %2 
+	br branch_true_15
+	call Time.FixedDeltaTime 
+	call MathUtils.MultiplyFloat $13 %0 
+	call MathUtils.SubtractFloat @0 %0 
+	cp %0 @0 
+
+merge_16:
+	call MathUtils.Length %1 
+	call MathUtils.IsFloatGreater %0 $11 
+	mv %0 %1 
+	call Input.GetKey $18 
+	mv %0 %4 
+	call MathUtils.BoolAnd %1 %4 
+	mv %0 %5 
+	call Animator.SetBool %3 $21 %5 
+	call MathUtils.BoolNot %4 
+	call MathUtils.BoolAnd %1 %0 
+	call Animator.SetBool %3 $22 %0 
+	call MathUtils.BoolOr %5 %0 
+	call MathUtils.BoolNot %0 
+	call Animator.SetBool %3 $31 %0 
+	call MathUtils.BoolNot %2 
+	call Animator.SetBool %3 $34 %0 
+	call Input.GetKeyDown $36 
+	br branch_true_17
+	ret
+
+branch_true_17:
+	call Animator.FastForwardState %3 $35 
+	ret
+
+branch_true_15:
+	cp $11 @0 
+	call Input.GetKeyDown $32 
+	br branch_true_18
+	jmp merge_16
+
+branch_true_18:
+	call Animator.SetTrigger %3 $33 
+	cp $29 @0 
+	jmp merge_16
+
+branch_true_0:
+	jmp merge_1
+
+Update:
+	call Input.IsPlayMode 
+	br branch_true_20
+	jmp sequence_step_19
+
+branch_true_20:
+	call CursorLock.SetLockMode @3 $24 
+	call CursorLock.Lock @3 
+
+sequence_step_21:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $28 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %3 
+	br cast_success_23
+	jmp sequence_step_22
+
+cast_success_23:
+	call GameObject.GetTransform %3 
+	mv %0 %2 
+	call Transform.GetQuaternion %2 
+	mv %0 %3 
+	call MathUtils.QuaternionFromEulerAngles $11 @2 $11 
+	mv %0 %4 
+	call Time.DeltaTime 
+	call MathUtils.MultiplyFloat %0 $29 
+	call MathUtils.SlerpQuaternion %3 %4 %0 
+	call Transform.SetQuaternion %2 %0 
+
+sequence_step_22:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $15 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %3 
+	br cast_success_24
+	jmp sequence_step_19
+
+cast_success_24:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetGameObject %0 
+	call GameObject.GetTransform %0 
+	mv %0 %2 
+	call Input.GetMouseDrag 
+	mv %0 %4 
+	call MathUtils.GetFVector2X %4 
+	call MathUtils.MultiplyFloat %0 $12 
+	call Transform.RotateXYZ %2 $11 %0 $11 
+	call MathUtils.GetFVector2Y %4 
+	call MathUtils.MultiplyFloat %0 $12 
+	call MathUtils.SumFloat @1 %0 
+	mv %0 %2 
+	call MathUtils.MultiplyFloat $17 $16 
+	call MathUtils.ClampFloat %2 %0 $16 
+	mv %0 %2 
+	cp %2 @1 
+	call GameObject.GetTransform %3 
+	mv %0 %3 
+	call Transform.SetRotationXYZ %3 %2 $11 $11 
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $30 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %4 
+	br cast_success_25
+	jmp sequence_step_19
+
+cast_success_25:
+	call GameObject.GetTransform %4 
+	mv %0 %2 
+	call Transform.TransformDirection %2 $10 
+	mv %0 %4 
+	call MathUtils.QuaternionFromEulerAngles $11 @2 $11 
+	call MathUtils.InverseQuaternion %0 
+	call MathUtils.MultiplyFVector3Quat %4 %0 
+	call Transform.Follow %3 %2 %0 $12 
+
+sequence_step_19:
+	call FluxUtils.GetActiveFluxComponent 
+	call FluxComponent.GetVariable %0 $23 
+	call EntityRefDynamic.GetEntity %0 
+	cast GameObject %0 %2 
+	br cast_success_26
+	ret
+
+cast_success_26:
+	call Input.IsPlayMode 
+	call MathUtils.BoolNot %0 
+	call SceneObject.SetEnabled %2 %0 
+	ret
