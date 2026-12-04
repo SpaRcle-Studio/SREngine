@@ -74,6 +74,8 @@ namespace SR_SCRIPTING_NS {
         virtual void OnTriggerEnter(const SR_UTILS_NS::CollisionData& data) = 0;
         virtual void OnTriggerStay(const SR_UTILS_NS::CollisionData& data) = 0;
         virtual void OnTriggerExit(const SR_UTILS_NS::CollisionData& data) = 0;
+        virtual void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) { }
+        virtual void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) { }
 
     private:
         SR_HTYPES_NS::Function<void()> m_preReloadCallback;

@@ -53,6 +53,9 @@ namespace SR_SCRIPTING_NS {
         virtual void OnTriggerStay(const SR_UTILS_NS::CollisionData& data);
         virtual void OnTriggerExit(const SR_UTILS_NS::CollisionData& data);
 
+        virtual void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) { }
+        virtual void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) { }
+
         SR_NODISCARD virtual bool ExecuteInEditMode() const { return false; }
 
     public:

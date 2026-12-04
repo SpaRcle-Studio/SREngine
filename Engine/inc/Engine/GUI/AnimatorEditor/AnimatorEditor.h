@@ -54,7 +54,10 @@ namespace SR_CORE_GUI_NS {
 
         SR_NODISCARD bool IsStateMachineActive() const { return m_tab == Tab::StateMachine && m_pActiveStateMachine; }
         /// Состояние машины в экземпляре графа инспектируемого Animator, nullptr вне live-режима
-        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetLiveStateMachineRuntime(const SR_ANIMATIONS_NS::AnimationStateMachine* pMachine) const;
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetActiveMachineRuntime();
+        /// Машина ноды графа или вложенная в ней по m_subMachinePath; неразрешимый хвост пути отбрасывается
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachine* GetActiveMachine();
+        void DrawMachineBreadcrumbs();
 
         void ResetActive();
         void SetActiveAsset(const SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr& pAsset);
@@ -65,6 +68,8 @@ namespace SR_CORE_GUI_NS {
         SR_ANIMATIONS_NS::AnimationGraphAsset::Ptr m_pActiveAsset;
         SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
         SR_HTYPES_NS::WeakRef<SR_ANIMATIONS_NS::AnimationGraphNodeStateMachine> m_pActiveStateMachine;
+        /// индексы стейтов-вложенных машин от машины ноды графа до открытой
+        SR_UTILS_NS::Vector<uint32_t> m_subMachinePath;
 
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Subscription m_doInspectEntitySubscription;

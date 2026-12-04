@@ -87,7 +87,7 @@ class PlayerController : ScriptBehaviour
         if (input.GetKeyDown(KeyCode::Space) && grounded) {
             m_verticalVelocity = jumpSpeed;
             if (m_animator !is null)
-                m_animator.FastForwardState("Jump");
+                m_animator.SetTrigger("Jump");
         }
         else if (grounded)
             m_verticalVelocity = 0.0f;

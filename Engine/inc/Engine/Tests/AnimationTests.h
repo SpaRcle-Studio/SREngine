@@ -15,6 +15,7 @@ namespace SR_CORE_NS::Tests {
     class AnimationTestConstantStateRuntime final : public SR_ANIMATIONS_NS::AnimationStateRuntime {
     public:
         void Reset() override;
+        void SetNormalizedTime(float_t normalizedTime) override { time = normalizedTime * duration; }
 
         SR_NODISCARD float_t GetProgress() const noexcept override;
         SR_NODISCARD float_t GetDuration() const noexcept override { return duration; }
@@ -42,7 +43,27 @@ namespace SR_CORE_NS::Tests {
 
     };
 
-    /// Сэмплинг каналов, условия переходов, crossfade и exit time стейт-машины.
+    /// Обновление стейт-машины на позе из одной кости, без скелета; стейты пишут своё значение в translation.x
+    class AnimationTestMachine final : public SR_UTILS_NS::NonCopyable {
+    public:
+        AnimationTestMachine();
+
+    public:
+        void Run(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, uint32_t frames);
+        SR_NODISCARD bool IsValue(float_t value) const;
+        SR_NODISCARD uint32_t CountEvents(SR_ANIMATIONS_NS::AnimationStateEventType type, SR_UTILS_NS::StringAtom stateName) const;
+
+    public:
+        SR_ANIMATIONS_NS::AnimationParameterValues parameters;
+        SR_ANIMATIONS_NS::AnimationPose referencePose;
+        SR_ANIMATIONS_NS::AnimationPose pose;
+        SR_ANIMATIONS_NS::AnimationPosePool posePool;
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationStateEvent> events;
+        SR_ANIMATIONS_NS::UpdateContext context;
+
+    };
+
+    /// Сэмплинг каналов, параметры и условия, переходы стейт-машины, форматы ассетов.
     class AnimationTest : public SR_UTILS_NS::ITestController {
         SR_CLASS()
     public:
@@ -51,14 +72,26 @@ namespace SR_CORE_NS::Tests {
     private:
         SR_NODISCARD bool TestChannelSampling() const;
         SR_NODISCARD bool TestConditions() const;
+        SR_NODISCARD bool TestParameters() const;
+        SR_NODISCARD bool TestTrigger() const;
         SR_NODISCARD bool TestCrossFade() const;
+        SR_NODISCARD bool TestFixedDurationAndOffset() const;
         SR_NODISCARD bool TestExitTime() const;
+        SR_NODISCARD bool TestAnyState() const;
+        SR_NODISCARD bool TestAnyStateInterruption() const;
+        SR_NODISCARD bool TestInterruption() const;
+        SR_NODISCARD bool TestSubStateMachine() const;
+        SR_NODISCARD bool TestRootExit() const;
         SR_NODISCARD bool TestSharedDefinition() const;
         SR_NODISCARD bool TestClipAssetFormat() const;
+        SR_NODISCARD bool TestGraphAssetFormat() const;
 
+        SR_NODISCARD static SR_ANIMATIONS_NS::AnimationParameter MakeParameter(SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type);
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateBoolCondition(SR_UTILS_NS::StringAtom name, bool value);
+        SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateTriggerCondition(SR_UTILS_NS::StringAtom name);
         SR_NODISCARD static bool IsPoseTranslation(const SR_ANIMATIONS_NS::AnimationPose& pose, float_t x);
-        static void RunStateMachine(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationStateMachineRuntime& runtime, SR_ANIMATIONS_NS::UpdateContext& context, uint32_t frames);
+        /// Переход без exit time с условием; duration - в долях длительности исходного стейта
+        static SR_ANIMATIONS_NS::AnimationStateTransition* AddTransition(SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationState* pFrom, SR_ANIMATIONS_NS::AnimationState* pTo, const SR_ANIMATIONS_NS::AnimationStateCondition::Ptr& pCondition, float_t duration);
 
     };
 }

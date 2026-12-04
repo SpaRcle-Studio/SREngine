@@ -173,6 +173,18 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnAnimationStateEnter(stateName);
+            }
+        }
+
+        void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnAnimationStateExit(stateName);
+            }
+        }
+
         void SetSceneObject(const SR_UTILS_NS::SceneObject::Ptr& pSceneObject) override;
 
         SR_NODISCARD bool IsValid() const override {

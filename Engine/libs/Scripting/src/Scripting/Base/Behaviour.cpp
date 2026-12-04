@@ -159,6 +159,20 @@ namespace SR_SCRIPTING_NS {
         Super::OnTriggerExit(data);
     }
 
+    void Behaviour::OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnAnimationStateEnter(stateName);
+        }
+        Super::OnAnimationStateEnter(stateName);
+    }
+
+    void Behaviour::OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnAnimationStateExit(stateName);
+        }
+        Super::OnAnimationStateExit(stateName);
+    }
+
     void Behaviour::OnTriggerStay(const SR_UTILS_NS::CollisionData& data) {
         if (m_behaviourInstance) {
             m_behaviourInstance->OnTriggerStay(data);

@@ -35,6 +35,8 @@ namespace SR_SCRIPTING_NS {
             OnTriggerEnter,
             OnTriggerStay,
             OnTriggerExit,
+            OnAnimationStateEnter,
+            OnAnimationStateExit,
             Count
         };
 
@@ -120,8 +122,11 @@ namespace SR_SCRIPTING_NS {
         void OnTriggerEnter(const SR_UTILS_NS::CollisionData& data) override;
         void OnTriggerStay(const SR_UTILS_NS::CollisionData& data) override;
         void OnTriggerExit(const SR_UTILS_NS::CollisionData& data) override;
+        void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) override;
+        void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) override;
 
     private:
+        void InvokeWithString(Callback callback, SR_UTILS_NS::StringAtom value) const;
         void RefreshProperties();
         void CapturePropertyState();
         void CacheCallbacks();

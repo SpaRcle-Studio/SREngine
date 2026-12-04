@@ -168,6 +168,8 @@ namespace SR_SCRIPTING_NS {
             "void OnTriggerEnter(ScriptCollisionData@)",
             "void OnTriggerStay(ScriptCollisionData@)",
             "void OnTriggerExit(ScriptCollisionData@)",
+            "void OnAnimationStateEnter(const String &in)",
+            "void OnAnimationStateExit(const String &in)",
         };
 
         for (uint32_t i = 0; i < static_cast<uint32_t>(Callback::Count); ++i) {
@@ -576,6 +578,40 @@ namespace SR_SCRIPTING_NS {
 
     void AngelScriptBehaviourInstance::OnTriggerExit(const SR_UTILS_NS::CollisionData& data) {
         InvokeCollision(Callback::OnTriggerExit, data);
+    }
+
+    void AngelScriptBehaviourInstance::OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) {
+        InvokeWithString(Callback::OnAnimationStateEnter, stateName);
+    }
+
+    void AngelScriptBehaviourInstance::OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) {
+        InvokeWithString(Callback::OnAnimationStateExit, stateName);
+    }
+
+    void AngelScriptBehaviourInstance::InvokeWithString(Callback callback, SR_UTILS_NS::StringAtom value) const {
+        auto&& pMethod = m_pMethods[static_cast<uint32_t>(callback)];
+        if (!m_pObject || !pMethod) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        auto&& pContext = m_pRuntime->AcquireContext();
+        if (!pContext) {
+            return;
+        }
+
+        ++m_contextDepth;
+
+        /// параметр скрипта const String &in передаётся адресом строки
+        SR_UTILS_NS::String argument(value.ToStringView());
+        if (pContext->Prepare(pMethod) >= 0 && pContext->SetObject(m_pObject) >= 0 && pContext->SetArgAddress(0, &argument) >= 0) {
+            m_pRuntime->Execute(pContext);
+        }
+
+        m_pRuntime->ReleaseContext(pContext);
+
+        --m_contextDepth;
     }
 }
 
