@@ -31,8 +31,8 @@ namespace SR_CORE_GUI_NS {
         /// Выделенный стейт или переход, nullptr - выделено не одно из них
         SR_NODISCARD SR_UTILS_NS::SRClass* GetSelectedObject(const SR_IMMEDIATE_GUI_NS::NodeEditorInstance& editor) const;
 
-        /// Индекс стейта с вложенной машиной, открытого двойным кликом; после вызова сбрасывается
-        SR_NODISCARD uint32_t TakeOpenedSubMachine();
+        /// Индекс стейта с вложенной машиной или графом, открытого двойным кликом; после вызова сбрасывается
+        SR_NODISCARD uint32_t TakeOpenedState();
 
     private:
         void DrawCreateStateMenu(SR_ANIMATIONS_NS::AnimationStateMachine& machine, const SR_MATH_NS::FVector2& popupPos);
@@ -41,7 +41,7 @@ namespace SR_CORE_GUI_NS {
         ChangeCallback m_onBeforeChange;
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_stateTypes;
         SR_UTILS_NS::String m_search;
-        uint32_t m_openedSubMachine = SR_ID_INVALID;
+        uint32_t m_openedState = SR_ID_INVALID;
 
     };
 }

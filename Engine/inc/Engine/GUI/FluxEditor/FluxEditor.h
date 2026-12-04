@@ -65,16 +65,27 @@ namespace SR_CORE_GUI_NS {
         void InspectAnimationGraph(const SR_ANIMATIONS_NS::AnimationGraph::Ptr& pGraph, const SR_UTILS_NS::DataAsset::Ptr& pAsset);
         /// объект, который сохраняет команда undo: граф аниматора целиком или Flux-граф
         SR_NODISCARD SR_HTYPES_NS::Ref<SR_UTILS_NS::SRClass> GetCommandRoot() const;
-        void OpenMachine(uint32_t nodeId);
-        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineNode* GetMachineNode() const;
-        /// машина узла m_machineNodeId или вложенная по m_subMachinePath; неразрешимый хвост пути отбрасывается
-        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachine* GetOpenedMachine();
+        struct AnimatorLocation {
+            SR_FLUX_NS::FluxGraph* pGraph = nullptr;
+            /// nullptr - на холсте граф pGraph
+            SR_ANIMATIONS_NS::AnimationStateMachine* pMachine = nullptr;
+            /// число шагов m_animatorPath, которые удалось пройти
+            uint32_t depth = 0;
+        };
+
+        /// onStep получает глубину после шага и имя того, что шаг открыл
+        SR_NODISCARD AnimatorLocation ResolveAnimatorPath(const SR_HTYPES_NS::Function<void(uint32_t, SR_UTILS_NS::StringAtom)>* pOnStep = nullptr) const;
+        /// шаг применяется в начале кадра: в графе - идентификатор узла State Machine или Sub-graph, в машине - индекс стейта
+        void OpenAnimatorStep(uint32_t step);
+        void OpenAnimatorDepth(uint32_t depth);
+        SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachine* GetOpenedMachine() const;
         /// nullptr вне live-режима
         SR_NODISCARD SR_ANIMATIONS_NS::AnimationStateMachineRuntime* GetOpenedMachineRuntime() const;
         void ApplyCanvasRequests();
         void DrawBreadcrumbs();
         void DrawParameterSelector(SR_FLUX_NS::FluxNativeNode& native);
         void DrawLiveParameters();
+        void DrawLiveSlots();
         SR_NODISCARD static SR_UTILS_NS::StringAtom GetPaletteCategory(SR_FLUX_NS::FluxGraphNodeType type);
         void DrawPaletteItems(const SR_HTYPES_NS::Function<void(const SR_FLUX_NS::FluxGraphNode&)>& onSelected);
         void AddNodeAt(const SR_FLUX_NS::FluxGraphNode& node, SR_MATH_NS::FVector2 pos);
@@ -130,12 +141,12 @@ namespace SR_CORE_GUI_NS {
         /// режим аниматора: m_pGraph - граф позы этого графа
         SR_ANIMATIONS_NS::AnimationGraph::Ptr m_animationGraph;
         SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
-        /// узел графа позы, машина которого на холсте; SR_ID_INVALID - на холсте граф
-        uint32_t m_machineNodeId = SR_ID_INVALID;
-        uint32_t m_requestedMachineNodeId = SR_ID_INVALID;
-        bool m_hasMachineRequest = false;
-        /// индексы стейтов-вложенных машин от машины узла до открытой
-        SR_UTILS_NS::Vector<uint32_t> m_subMachinePath;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_liveSlots;
+        SR_UTILS_NS::Path m_oneShotClip;
+        /// путь от графа позы до открытого на холсте, шаги - как у OpenAnimatorStep; пустой - на холсте граф позы
+        SR_UTILS_NS::Vector<uint32_t> m_animatorPath;
+        uint32_t m_requestedStep = SR_ID_INVALID;
+        uint32_t m_requestedDepth = SR_ID_INVALID;
         AnimatorStateMachineView m_machineView;
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_propertyDrawer;
         SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativeNode::Ptr> m_nativePrototypes;

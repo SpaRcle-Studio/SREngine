@@ -5,6 +5,7 @@
 #include <Engine/GUI/FluxEditor/AnimatorStateMachineView.h>
 
 #include <Graphics/Animations/AnimationStateMachine.h>
+#include <Graphics/Animations/AnimationSubGraph.h>
 
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 
@@ -41,8 +42,8 @@ namespace SR_CORE_GUI_NS {
 
         editor.SetNodeDoubleClickedCallback([this](SR_IMMEDIATE_GUI_NS::NodeInstance& node) {
             auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData());
-            if (auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState)) {
-                m_openedSubMachine = pSubState->GetStateIndex();
+            if (dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState) || dynamic_cast<SR_ANIMATIONS_NS::AnimationGraphState*>(pState)) {
+                m_openedState = pState->GetStateIndex();
             }
         });
 
@@ -150,9 +151,9 @@ namespace SR_CORE_GUI_NS {
         return nullptr;
     }
 
-    uint32_t AnimatorStateMachineView::TakeOpenedSubMachine() {
-        const uint32_t index = m_openedSubMachine;
-        m_openedSubMachine = SR_ID_INVALID;
+    uint32_t AnimatorStateMachineView::TakeOpenedState() {
+        const uint32_t index = m_openedState;
+        m_openedState = SR_ID_INVALID;
         return index;
     }
 

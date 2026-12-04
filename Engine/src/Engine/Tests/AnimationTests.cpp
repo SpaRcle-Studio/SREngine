@@ -12,6 +12,8 @@
 #include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/AnimationValueNodes.h>
 #include <Graphics/Animations/AnimationBlendSpaceNodes.h>
+#include <Graphics/Animations/AnimationLayerNodes.h>
+#include <Graphics/Animations/AnimationSubGraph.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -88,6 +90,23 @@ namespace SR_CORE_NS::Tests {
         auto&& runtime = context.GetRuntime<AnimationTestPhaseRuntime>();
         SR_MAYBE_UNUSED const bool isFollower = context.GetSyncLeaderPhase(m_group, runtime.phase);
         pose.GetTranslations()[0] = SR_MATH_NS::FVector3(runtime.phase, 0.f, 0.f);
+        return true;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationTestValueNode::AnimationTestValueNode(float_t value)
+        : m_value(value)
+    { }
+
+    void AnimationTestValueNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    bool AnimationTestValueNode::Evaluate(const SR_ANIMATIONS_NS::AnimationNodeContext& context, SR_ANIMATIONS_NS::AnimationPose& pose) const {
+        for (auto&& translation : pose.GetTranslations()) {
+            translation = SR_MATH_NS::FVector3(m_value, 0.f, 0.f);
+        }
         return true;
     }
 
@@ -192,7 +211,307 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestBoneMask()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestLayeredBlend()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestAdditive()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSubGraph()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestGraphState()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    uint32_t AnimationTest::AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode) {
+        SR_FLUX_NS::FluxGraphNode node;
+        node.SetType(SR_FLUX_NS::FluxGraphNodeType::Native);
+        node.SetNative(pNode);
+        return graph.AddNode(node);
+    }
+
+    void AnimationTest::LinkNodes(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin) {
+        SR_FLUX_NS::FluxGraphLink link;
+        link.SetSourceNode(sourceNode);
+        link.SetTargetNode(targetNode);
+        link.SetTargetPin(targetPin);
+        graph.AddLink(link);
+    }
+
+    uint32_t AnimationTest::FindOutputNode(const SR_FLUX_NS::FluxGraph& graph) {
+        for (auto&& node : graph.GetNodes()) {
+            if (dynamic_cast<const SR_ANIMATIONS_NS::AnimationOutputNode*>(node.GetNative().Get())) {
+                return node.GetId();
+            }
+        }
+        return SR_ID_INVALID;
+    }
+
+    bool AnimationTest::TestSubGraph() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pSubGraphNode = new SR_ANIMATIONS_NS::AnimationSubGraphNode();
+        const uint32_t subGraph = pGraph->AddNode(pSubGraphNode);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(4.f)), subGraph, 0);
+        pGraph->Link(subGraph, pGraph->FindOutputNode(), 0);
+
+        auto&& nested = *pSubGraphNode->GetSubGraph();
+        auto&& pInputPose = new SR_ANIMATIONS_NS::AnimationInputPoseNode();
+        pInputPose->SetIndex(0);
+
+        const uint32_t blend = AddNativeNode(nested, new SR_ANIMATIONS_NS::AnimationBlendNode());
+        LinkNodes(nested, AddNativeNode(nested, pInputPose), blend, 0);
+        LinkNodes(nested, AddNativeNode(nested, new AnimationTestValueNode(8.f)), blend, 1);
+        LinkNodes(nested, blend, FindOutputNode(nested), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(6.f)) {
+            SR_ERROR("AnimationTest::TestSubGraph() : nested graph must blend the node input with its own pose!");
+            return false;
+        }
+
+        auto&& pGraphState = SRNew<SR_ANIMATIONS_NS::AnimationGraphState>();
+        auto&& stateGraph = *pGraphState->GetSubGraph();
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, new SR_ANIMATIONS_NS::AnimationInputPoseNode()), FindOutputNode(stateGraph), 0);
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pMachine->AddState(pGraphState));
+
+        auto&& pRuntime = pMachine->CreateRuntime(true);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!test.IsValue(0.f)) {
+            SR_ERROR("AnimationTest::TestSubGraph() : Input Pose outside of a Sub-graph node must give no pose!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pSavedGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+        auto&& pSavedSubGraph = new SR_ANIMATIONS_NS::AnimationSubGraphNode();
+        const uint32_t savedSubGraph = pSavedGraph->AddNode(pSavedSubGraph);
+        pSavedGraph->Link(pSavedGraph->AddNode(new SR_ANIMATIONS_NS::AnimationReferencePoseNode()), savedSubGraph, 0);
+        pSavedGraph->Link(savedSubGraph, pSavedGraph->FindOutputNode(), 0);
+
+        auto&& savedNested = *pSavedSubGraph->GetSubGraph();
+        LinkNodes(savedNested, AddNativeNode(savedNested, new SR_ANIMATIONS_NS::AnimationInputPoseNode()), FindOutputNode(savedNested), 0);
+
+        static constexpr auto GRAPH_ID = SR_UTILS_NS::SerializationId::Create("graph");
+
+        SR_UTILS_NS::SRASerializer serializer;
+        SR_UTILS_NS::Serialization::Save(serializer, *pSavedGraph, GRAPH_ID);
+
+        SR_UTILS_NS::SRADeserializer deserializer;
+        if (!deserializer.LoadFromString(serializer.ToString())) {
+            SR_ERROR("AnimationTest::TestSubGraph() : failed to parse saved graph!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pLoaded = new SR_ANIMATIONS_NS::AnimationGraph();
+        SR_UTILS_NS::Serialization::Load(deserializer, *pLoaded, GRAPH_ID);
+
+        test.referencePose.GetTranslations()[0] = SR_MATH_NS::FVector3(5.f, 0.f, 0.f);
+        SR_ANIMATIONS_NS::AnimationGraphInstance loadedInstance(pLoaded);
+
+        if (!RunPoseGraph(loadedInstance, *pLoaded, test, 1) || !test.IsValue(5.f)) {
+            SR_ERROR("AnimationTest::TestSubGraph() : nested graph of the loaded node must pass its input through!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestGraphState() const {
+        auto&& pGraphState = SRNew<SR_ANIMATIONS_NS::AnimationGraphState>();
+        auto&& stateGraph = *pGraphState->GetSubGraph();
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.25f);
+
+        const uint32_t blend = AddNativeNode(stateGraph, pBlend);
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, new AnimationTestValueNode(2.f)), blend, 0);
+        LinkNodes(stateGraph, AddNativeNode(stateGraph, new AnimationTestValueNode(6.f)), blend, 1);
+
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pMachine->AddState(pGraphState));
+
+        AnimationTestMachine test;
+        auto&& pRuntime = pMachine->CreateRuntime(true);
+        test.Run(*pMachine, *pRuntime, 2);
+
+        if (!test.IsValue(0.f)) {
+            SR_ERROR("AnimationTest::TestGraphState() : graph state without a linked output must leave the reference pose!");
+            return false;
+        }
+
+        LinkNodes(stateGraph, blend, FindOutputNode(stateGraph), 0);
+        test.Run(*pMachine, *pRuntime, 1);
+
+        if (!test.IsValue(3.f)) {
+            SR_ERROR("AnimationTest::TestGraphState() : changed state graph must be rebuilt in the running instance!");
+            return false;
+        }
+
+        return true;
+    }
+
+    void AnimationTest::BuildTestHierarchy(SR_ANIMATIONS_NS::AnimationBoneHierarchy& hierarchy) {
+        hierarchy.Clear();
+        hierarchy.AddBone("root", SR_UINT16_MAX);
+        hierarchy.AddBone("spine", 0);
+        hierarchy.AddBone("arm", 1);
+        hierarchy.AddBone("hand", 2);
+        hierarchy.AddBone("leg", 0);
+    }
+
+    bool AnimationTest::IsBonesTranslation(const SR_ANIMATIONS_NS::AnimationPose& pose, std::span<const float_t> x) {
+        if (pose.GetBonesCount() != x.size()) {
+            return false;
+        }
+        for (uint32_t i = 0; i < x.size(); ++i) {
+            if (!SR_EQUALS(pose.GetTranslations()[i].x, x[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool AnimationTest::TestBoneMask() const {
+        SR_ANIMATIONS_NS::AnimationBoneHierarchy hierarchy;
+        BuildTestHierarchy(hierarchy);
+
+        auto&& isWeights = [](const SR_UTILS_NS::Vector<float_t>& weights, std::span<const float_t> expected) {
+            if (weights.size() != expected.size()) {
+                return false;
+            }
+            for (uint32_t i = 0; i < expected.size(); ++i) {
+                if (!SR_EQUALS(weights[i], expected[i])) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        SR_ANIMATIONS_NS::AnimationBoneMask mask;
+        auto&& spine = mask.branches.emplace_back();
+        spine.bone = "spine";
+
+        SR_UTILS_NS::Vector<float_t> weights;
+
+        mask.Build(hierarchy, weights);
+        if (!isWeights(weights, std::array<float_t, 5> { 0.f, 1.f, 1.f, 1.f, 0.f })) {
+            SR_ERROR("AnimationTest::TestBoneMask() : branch must include the bone and all its children!");
+            return false;
+        }
+
+        mask.branches[0].blendDepth = 2;
+        mask.Build(hierarchy, weights);
+        if (!isWeights(weights, std::array<float_t, 5> { 0.f, 0.5f, 1.f, 1.f, 0.f })) {
+            SR_ERROR("AnimationTest::TestBoneMask() : blend depth must ramp the weight down the branch!");
+            return false;
+        }
+
+        mask.branches[0].blendDepth = 0;
+        auto&& arm = mask.branches.emplace_back();
+        arm.bone = "arm";
+        arm.blendDepth = -1;
+
+        mask.Build(hierarchy, weights);
+        if (!isWeights(weights, std::array<float_t, 5> { 0.f, 1.f, 0.f, 0.f, 0.f })) {
+            SR_ERROR("AnimationTest::TestBoneMask() : negative blend depth must exclude the branch!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestLayeredBlend() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pLayered = new SR_ANIMATIONS_NS::AnimationLayeredBlendNode();
+        auto&& mask = pLayered->GetLayers().emplace_back();
+        mask.branches.emplace_back().bone = "spine";
+
+        const uint32_t layered = pGraph->AddNode(pLayered);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(1.f)), layered, 0);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(5.f)), layered, 1);
+        pGraph->Link(layered, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationBoneHierarchy hierarchy;
+        BuildTestHierarchy(hierarchy);
+        test.referencePose.SetBonesCount(hierarchy.GetBonesCount());
+        test.context.pBoneHierarchy = &hierarchy;
+
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !IsBonesTranslation(test.pose, std::array<float_t, 5> { 1.f, 5.f, 5.f, 5.f, 1.f })) {
+            SR_ERROR("AnimationTest::TestLayeredBlend() : layer must replace only the bones of its mask!");
+            return false;
+        }
+
+        LinkPins(*pGraph, AddFloatConstant(*pGraph, 0.5f), 0, layered, 2);
+        SR_ANIMATIONS_NS::AnimationGraphInstance weightedInstance(pGraph);
+
+        if (!RunPoseGraph(weightedInstance, *pGraph, test, 1) ||!IsBonesTranslation(test.pose, std::array<float_t, 5> { 1.f, 3.f, 3.f, 3.f, 1.f })) {
+            SR_ERROR("AnimationTest::TestLayeredBlend() : layer weight must blend the masked bones!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestAdditive() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pApply = new SR_ANIMATIONS_NS::AnimationApplyAdditiveNode();
+        pApply->SetAlpha(0.5f);
+
+        const uint32_t make = pGraph->AddNode(new SR_ANIMATIONS_NS::AnimationMakeAdditiveNode());
+        const uint32_t apply = pGraph->AddNode(pApply);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(2.f)), make, 0);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(5.f)), make, 1);
+        pGraph->Link(pGraph->AddNode(new AnimationTestValueNode(1.f)), apply, 0);
+        pGraph->Link(make, apply, 1);
+        pGraph->Link(apply, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(2.5f)) {
+            SR_ERROR("AnimationTest::TestAdditive() : base must get the difference of target and base multiplied by alpha!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pReferenceGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        const uint32_t referenceMake = pReferenceGraph->AddNode(new SR_ANIMATIONS_NS::AnimationMakeAdditiveNode());
+        const uint32_t referenceApply = pReferenceGraph->AddNode(new SR_ANIMATIONS_NS::AnimationApplyAdditiveNode());
+        pReferenceGraph->Link(pReferenceGraph->AddNode(new AnimationTestValueNode(5.f)), referenceMake, 1);
+        pReferenceGraph->Link(pReferenceGraph->AddNode(new SR_ANIMATIONS_NS::AnimationReferencePoseNode()), referenceApply, 0);
+        pReferenceGraph->Link(referenceMake, referenceApply, 1);
+        pReferenceGraph->Link(referenceApply, pReferenceGraph->FindOutputNode(), 0);
+
+        test.referencePose.GetTranslations()[0] = SR_MATH_NS::FVector3(3.f, 0.f, 0.f);
+        SR_ANIMATIONS_NS::AnimationGraphInstance referenceInstance(pReferenceGraph);
+
+        if (!RunPoseGraph(referenceInstance, *pReferenceGraph, test, 1) || !test.IsValue(5.f)) {
+            SR_ERROR("AnimationTest::TestAdditive() : additive without base must be relative to the reference pose!");
+            return false;
+        }
+
+        return true;
     }
 
     bool AnimationTest::TestBlendSpaceWeights() const {

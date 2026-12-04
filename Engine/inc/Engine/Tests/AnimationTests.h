@@ -10,6 +10,7 @@
 #include <Graphics/Animations/AnimationStateMachine.h>
 #include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationPoseNode.h>
+#include <Graphics/Animations/AnimationBoneMask.h>
 
 #include <Utils/Tests/TestManager.h>
 
@@ -68,6 +69,20 @@ namespace SR_CORE_NS::Tests {
 
     };
 
+    /// Узел позы, пишущий value в translation.x всех костей
+    class AnimationTestValueNode final : public SR_ANIMATIONS_NS::AnimationPoseNode {
+    public:
+        explicit AnimationTestValueNode(float_t value);
+
+    public:
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+        SR_NODISCARD bool Evaluate(const SR_ANIMATIONS_NS::AnimationNodeContext& context, SR_ANIMATIONS_NS::AnimationPose& pose) const override;
+
+    private:
+        float_t m_value = 0.f;
+
+    };
+
     /// Обновление стейт-машины на позе из одной кости, без скелета; стейты пишут своё значение в translation.x
     class AnimationTestMachine final : public SR_UTILS_NS::NonCopyable {
     public:
@@ -119,6 +134,15 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestInterpTo() const;
         SR_NODISCARD bool TestBlendSpaceWeights() const;
         SR_NODISCARD bool TestSyncGroup() const;
+        SR_NODISCARD bool TestBoneMask() const;
+        SR_NODISCARD bool TestLayeredBlend() const;
+        SR_NODISCARD bool TestAdditive() const;
+        SR_NODISCARD bool TestSubGraph() const;
+        SR_NODISCARD bool TestGraphState() const;
+
+        static uint32_t AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode);
+        static void LinkNodes(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);
+        SR_NODISCARD static uint32_t FindOutputNode(const SR_FLUX_NS::FluxGraph& graph);
 
         SR_NODISCARD static uint32_t AddParameterNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type);
         SR_NODISCARD static uint32_t AddMathNode(SR_ANIMATIONS_NS::AnimationGraph& graph, SR_UTILS_NS::StringAtom function);
@@ -134,6 +158,9 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateBoolCondition(SR_UTILS_NS::StringAtom name, bool value);
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateTriggerCondition(SR_UTILS_NS::StringAtom name);
         SR_NODISCARD static bool IsPoseTranslation(const SR_ANIMATIONS_NS::AnimationPose& pose, float_t x);
+        SR_NODISCARD static bool IsBonesTranslation(const SR_ANIMATIONS_NS::AnimationPose& pose, std::span<const float_t> x);
+        /// root(0) -> spine(1) -> arm(2) -> hand(3), root(0) -> leg(4)
+        static void BuildTestHierarchy(SR_ANIMATIONS_NS::AnimationBoneHierarchy& hierarchy);
         /// Переход без exit time с условием; duration - в долях длительности исходного стейта
         static SR_ANIMATIONS_NS::AnimationStateTransition* AddTransition(SR_ANIMATIONS_NS::AnimationStateMachine& machine, SR_ANIMATIONS_NS::AnimationState* pFrom, SR_ANIMATIONS_NS::AnimationState* pTo, const SR_ANIMATIONS_NS::AnimationStateCondition::Ptr& pCondition, float_t duration);
 

@@ -27,11 +27,14 @@ namespace SR_CORE_GUI_NS {
         auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
         const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
 
+        static const SR_UTILS_NS::StringAtom hideAssetDataTag = "hideAssetData";
+        const bool canOpen = !context.pProperty || !context.pProperty->HasTag(hideAssetDataTag);
+
         const auto direction = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-        const float_t arrowWidth = context.GetArrowWidth() * 1.15f;
+        const float_t arrowWidth = canOpen ? context.GetArrowWidth() * 1.15f : 0.f;
         const SR_MATH_NS::FVector2 arrowButtonSize = { arrowWidth, context.fieldHeight };
 
-        {
+        if (canOpen) {
             const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
             SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), direction, 1.f);
 
@@ -61,7 +64,7 @@ namespace SR_CORE_GUI_NS {
         if (auto&& pSlot = dynamic_cast<SR_UTILS_NS::AssetSlot*>(value.GetSRClass())) {
             DrawSource(context, *pSlot, feedback);
 
-            if (m_isOpened) {
+            if (canOpen && m_isOpened) {
                 DrawData(context, *pSlot, feedback);
             }
         }

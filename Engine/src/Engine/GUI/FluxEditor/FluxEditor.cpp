@@ -8,6 +8,8 @@
 
 #include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/AnimationValueNodes.h>
+#include <Graphics/Animations/AnimationSlotNode.h>
+#include <Graphics/Animations/AnimationSubGraph.h>
 #include <Graphics/Animations/Animator.h>
 
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
@@ -18,6 +20,7 @@
 #include <Utils/Common/SubscriptionMessage.h>
 #include <Utils/Events/Broadcaster.h>
 #include <Utils/FileSystem/FileDialog.h>
+#include <Utils/FileSystem/VFS.h>
 #include <Utils/Flux/Graph/FluxGraphClipboard.h>
 #include <Utils/Flux/Runtime/FluxComponent.h>
 #include <Utils/Flux/Runtime/FluxRuntime.h>
@@ -114,9 +117,9 @@ namespace SR_CORE_GUI_NS {
         m_animator.Reset();
         m_openedFunction = SR_UTILS_NS::StringAtom();
         m_hasFunctionRequest = false;
-        m_machineNodeId = SR_ID_INVALID;
-        m_hasMachineRequest = false;
-        m_subMachinePath.clear();
+        m_animatorPath.clear();
+        m_requestedStep = SR_ID_INVALID;
+        m_requestedDepth = SR_ID_INVALID;
         m_currentFile = SR_UTILS_NS::Path();
         m_previewCompiled = false;
 
@@ -210,47 +213,81 @@ namespace SR_CORE_GUI_NS {
         return m_pGraph.DynamicCast<SR_UTILS_NS::SRClass>();
     }
 
-    void FluxEditor::OpenMachine(const uint32_t nodeId) {
-        m_requestedMachineNodeId = nodeId;
-        m_hasMachineRequest = true;
+    void FluxEditor::OpenAnimatorStep(const uint32_t step) {
+        m_requestedStep = step;
     }
 
-    SR_ANIMATIONS_NS::AnimationStateMachineNode* FluxEditor::GetMachineNode() const {
-        auto&& pNode = m_animationGraph && m_pGraph ? m_pGraph->GetNode(m_machineNodeId) : nullptr;
-        if (!pNode) {
-            return nullptr;
-        }
-        return dynamic_cast<SR_ANIMATIONS_NS::AnimationStateMachineNode*>(const_cast<SR_FLUX_NS::FluxNativeNode*>(pNode->GetNative().Get()));
+    void FluxEditor::OpenAnimatorDepth(const uint32_t depth) {
+        m_requestedDepth = depth;
+        m_requestedStep = SR_ID_INVALID;
     }
 
-    SR_ANIMATIONS_NS::AnimationStateMachine* FluxEditor::GetOpenedMachine() {
-        auto&& pNode = GetMachineNode();
-        if (!pNode || !pNode->GetMachine()) {
-            return nullptr;
+    FluxEditor::AnimatorLocation FluxEditor::ResolveAnimatorPath(const SR_HTYPES_NS::Function<void(uint32_t, SR_UTILS_NS::StringAtom)>* pOnStep) const {
+        AnimatorLocation location;
+        location.pGraph = const_cast<SR_FLUX_NS::FluxGraph*>(m_pGraph.Get());
+
+        if (!m_animationGraph) {
+            return location;
         }
 
-        const SR_ANIMATIONS_NS::AnimationStateMachine* pMachine = pNode->GetMachine().Get();
-        for (uint32_t i = 0; i < m_subMachinePath.size(); ++i) {
-            auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pMachine->GetStateOrNull(m_subMachinePath[i]));
-            if (!pSubState || !pSubState->GetSubMachine()) {
-                m_subMachinePath.resize(i);
-                break;
+        for (; location.depth < m_animatorPath.size(); ++location.depth) {
+            const uint32_t step = m_animatorPath[location.depth];
+            SR_UTILS_NS::StringAtom title;
+
+            if (location.pMachine) {
+                auto&& pState = location.pMachine->GetStateOrNull(step);
+                if (auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState); pSubState && pSubState->GetSubMachine()) {
+                    location.pMachine = const_cast<SR_ANIMATIONS_NS::AnimationStateMachine*>(pSubState->GetSubMachine().Get());
+                    title = pSubState->GetStateName();
+                }
+                else if (auto&& pGraphState = dynamic_cast<SR_ANIMATIONS_NS::AnimationGraphState*>(pState); pGraphState && pGraphState->GetSubGraph()) {
+                    location.pGraph = pGraphState->GetSubGraph();
+                    location.pMachine = nullptr;
+                    title = pGraphState->GetStateName();
+                }
+                else {
+                    break;
+                }
             }
-            pMachine = pSubState->GetSubMachine().Get();
+            else {
+                auto&& pNode = location.pGraph ? location.pGraph->GetNode(step) : nullptr;
+                auto&& pNative = pNode ? pNode->GetNative().Get() : nullptr;
+                if (auto&& pMachineNode = dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNative); pMachineNode && pMachineNode->GetMachine()) {
+                    location.pMachine = const_cast<SR_ANIMATIONS_NS::AnimationStateMachine*>(pMachineNode->GetMachine().Get());
+                    title = pMachineNode->GetTitle();
+                }
+                else if (auto&& pSubGraphNode = dynamic_cast<const SR_ANIMATIONS_NS::AnimationSubGraphNode*>(pNative); pSubGraphNode && pSubGraphNode->GetSubGraph()) {
+                    location.pGraph = pSubGraphNode->GetSubGraph();
+                    title = pSubGraphNode->GetTitle();
+                }
+                else {
+                    break;
+                }
+            }
+
+            if (pOnStep) {
+                (*pOnStep)(location.depth + 1, title);
+            }
         }
 
-        return const_cast<SR_ANIMATIONS_NS::AnimationStateMachine*>(pMachine);
+        return location;
+    }
+
+    SR_ANIMATIONS_NS::AnimationStateMachine* FluxEditor::GetOpenedMachine() const {
+        return ResolveAnimatorPath().pMachine;
     }
 
     SR_ANIMATIONS_NS::AnimationStateMachineRuntime* FluxEditor::GetOpenedMachineRuntime() const {
-        auto&& pNode = GetMachineNode();
         auto&& pInstance = m_animator ? m_animator->GetGraphInstance() : nullptr;
-        if (!pNode || !pInstance) {
+        auto&& pNode = pInstance && !m_animatorPath.empty() && m_pGraph ? m_pGraph->GetNode(m_animatorPath.front()) : nullptr;
+        auto&& pMachineNode = pNode ? dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNode->GetNative().Get()) : nullptr;
+        if (!pMachineNode) {
             return nullptr;
         }
 
-        auto&& pRuntime = pInstance->FindStateMachineRuntime(pNode->GetMachine().Get());
-        for (const uint32_t stateIndex : m_subMachinePath) {
+        auto&& pRuntime = pInstance->FindStateMachineRuntime(pMachineNode->GetMachine().Get());
+        for (uint32_t i = 1; i < m_animatorPath.size(); ++i) {
+            const uint32_t stateIndex = m_animatorPath[i];
             if (!pRuntime || stateIndex >= pRuntime->states.size()) {
                 return nullptr;
             }
@@ -272,6 +309,9 @@ namespace SR_CORE_GUI_NS {
             if (auto&& pFunction = pRoot->FindFunction(m_openedFunction)) {
                 return pFunction->GetGraph();
             }
+        }
+        if (pRoot && !m_animatorPath.empty()) {
+            return ResolveAnimatorPath().pGraph;
         }
         return pRoot;
     }
@@ -374,6 +414,10 @@ namespace SR_CORE_GUI_NS {
             if (m_pGraph) {
                 m_pGraph->Invalidate();
             }
+            /// вложенный граф позы собирает свою программу по своей ревизии
+            if (auto&& pGraph = GetGraph(); pGraph && pGraph != m_pGraph.Get()) {
+                pGraph->Invalidate();
+            }
         }
     }
 
@@ -399,15 +443,28 @@ namespace SR_CORE_GUI_NS {
             isChanged = true;
         }
 
-        if (m_hasMachineRequest) {
-            m_hasMachineRequest = false;
-            m_machineNodeId = m_requestedMachineNodeId;
-            m_subMachinePath.clear();
+        if (m_requestedDepth != SR_ID_INVALID) {
+            if (m_requestedDepth < m_animatorPath.size()) {
+                m_animatorPath.resize(m_requestedDepth);
+                isChanged = true;
+            }
+            m_requestedDepth = SR_ID_INVALID;
+        }
+
+        if (m_requestedStep != SR_ID_INVALID) {
+            m_animatorPath.emplace_back(m_requestedStep);
+            m_requestedStep = SR_ID_INVALID;
             isChanged = true;
         }
 
-        if (const uint32_t subMachine = m_machineView.TakeOpenedSubMachine(); subMachine != SR_ID_INVALID) {
-            m_subMachinePath.emplace_back(subMachine);
+        if (const uint32_t state = m_machineView.TakeOpenedState(); state != SR_ID_INVALID) {
+            m_animatorPath.emplace_back(state);
+            isChanged = true;
+        }
+
+        /// шаги, которые больше не открывают машину или граф (удалили узел или стейт), отбрасываются
+        if (const uint32_t depth = ResolveAnimatorPath().depth; depth < m_animatorPath.size()) {
+            m_animatorPath.resize(depth);
             isChanged = true;
         }
 
@@ -421,14 +478,13 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::DrawBreadcrumbs() {
-        auto&& pMachineNode = GetMachineNode();
-        if (m_openedFunction.empty() && !pMachineNode) {
+        if (m_openedFunction.empty() && m_animatorPath.empty()) {
             return;
         }
 
         if (SR_IMMEDIATE_GUI_NS::Button("Graph")) {
             OpenFunction(SR_UTILS_NS::StringAtom());
-            OpenMachine(SR_ID_INVALID);
+            OpenAnimatorDepth(0);
         }
 
         if (!m_openedFunction.empty()) {
@@ -437,42 +493,19 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        SR_IMMEDIATE_GUI_NS::SameLine();
-        SR_IMMEDIATE_GUI_NS::Text(">");
-        SR_IMMEDIATE_GUI_NS::SameLine();
-
-        /// глубина, до которой надо подняться по клику; SR_ID_INVALID - не кликали
-        uint32_t depth = SR_ID_INVALID;
-
-        if (SR_IMMEDIATE_GUI_NS::Button(pMachineNode->GetTitle().c_str())) {
-            depth = 0;
-        }
-
-        const SR_ANIMATIONS_NS::AnimationStateMachine* pMachine = pMachineNode->GetMachine().Get();
-        for (uint32_t i = 0; pMachine && i < m_subMachinePath.size(); ++i) {
-            auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pMachine->GetStateOrNull(m_subMachinePath[i]));
-            if (!pSubState || !pSubState->GetSubMachine()) {
-                break;
-            }
-
+        const SR_HTYPES_NS::Function<void(uint32_t, SR_UTILS_NS::StringAtom)> drawStep = [this](const uint32_t depth, const SR_UTILS_NS::StringAtom title) {
             SR_IMMEDIATE_GUI_NS::SameLine();
             SR_IMMEDIATE_GUI_NS::Text(">");
             SR_IMMEDIATE_GUI_NS::SameLine();
 
-            SR_IMMEDIATE_GUI_NS::PushID(static_cast<int32_t>(i));
-            if (SR_IMMEDIATE_GUI_NS::Button(pSubState->GetStateName().c_str())) {
-                depth = i + 1;
+            SR_IMMEDIATE_GUI_NS::PushID(static_cast<int32_t>(depth));
+            if (SR_IMMEDIATE_GUI_NS::Button(title.c_str())) {
+                OpenAnimatorDepth(depth);
             }
             SR_IMMEDIATE_GUI_NS::PopID();
+        };
 
-            pMachine = pSubState->GetSubMachine().Get();
-        }
-
-        if (depth != SR_ID_INVALID && depth < m_subMachinePath.size()) {
-            m_subMachinePath.resize(depth);
-            m_nodeGraphEditor->ClearSelection();
-            m_nodeGraphEditor->ResetEditor();
-        }
+        SR_MAYBE_UNUSED auto&& location = ResolveAnimatorPath(&drawStep);
     }
 
     void FluxEditor::SyncLogicToVisual() {
@@ -519,8 +552,11 @@ namespace SR_CORE_GUI_NS {
             if (pNode && pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::CallFunction && m_pGraph->FindFunction(pNode->GetName())) {
                 OpenFunction(pNode->GetName());
             }
-            if (pNode && m_animationGraph && dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNode->GetNative().Get())) {
-                OpenMachine(pNode->GetId());
+            auto&& pNative = pNode ? pNode->GetNative().Get() : nullptr;
+            const bool isMachine = dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNative) != nullptr;
+            const bool isSubGraph = dynamic_cast<const SR_ANIMATIONS_NS::AnimationSubGraphNode*>(pNative) != nullptr;
+            if (m_animationGraph && (isMachine || isSubGraph)) {
+                OpenAnimatorStep(pNode->GetId());
             }
         });
 
@@ -1092,7 +1128,7 @@ namespace SR_CORE_GUI_NS {
                     }
                     else {
                         SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Select a state or a transition to edit its properties.");
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click a sub state machine to open it.");
+                        SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click a sub state machine or a graph state to open it.");
                     }
                 }
                 else if (auto&& pNode = GetSelectedNode()) {
@@ -1154,6 +1190,9 @@ namespace SR_CORE_GUI_NS {
                 if (m_animationGraph && dynamic_cast<SR_ANIMATIONS_NS::AnimationStateMachineNode*>(&native)) {
                     SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click the node to open the state machine.");
                 }
+                if (m_animationGraph && dynamic_cast<SR_ANIMATIONS_NS::AnimationSubGraphNode*>(&native)) {
+                    SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click the node to open its graph. Input Pose nodes inside read the node inputs.");
+                }
             }
             else {
                 SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_ERROR_COLOR, "Native class is not found!");
@@ -1202,7 +1241,7 @@ namespace SR_CORE_GUI_NS {
     }
 
     void FluxEditor::DrawLiveParameters() {
-        if (!m_animator || !m_animator->GetGraphInstance() || !m_animationGraph || m_animationGraph->GetParameters().empty()) {
+        if (!m_animator || !m_animator->GetGraphInstance() || !m_animationGraph || !m_pGraph) {
             return;
         }
 
@@ -1249,7 +1288,52 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
+        DrawLiveSlots();
+
         SR_IMMEDIATE_GUI_NS::Separator();
+    }
+
+    void FluxEditor::DrawLiveSlots() {
+        m_liveSlots.clear();
+        for (auto&& node : m_pGraph->GetNodes()) {
+            auto&& pSlot = dynamic_cast<const SR_ANIMATIONS_NS::AnimationSlotNode*>(node.GetNative().Get());
+            if (pSlot && std::find(m_liveSlots.begin(), m_liveSlots.end(), pSlot->GetSlotName()) == m_liveSlots.end()) {
+                m_liveSlots.emplace_back(pSlot->GetSlotName());
+            }
+        }
+
+        if (m_liveSlots.empty()) {
+            return;
+        }
+
+        SR_IMMEDIATE_GUI_NS::Separator();
+
+        if (SR_IMMEDIATE_GUI_NS::Button("Clip...")) {
+            auto&& path = SR_UTILS_NS::FileDialog::Instance().OpenDialog(SR_UTILS_NS::ResourceManager::Instance().GetResPath(), { { "Animation", "animation" } });
+            if (!path.IsEmpty()) {
+                SR_UTILS_NS::VFS::Instance().UnResolvePath(path);
+                path = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetCachePath());
+                m_oneShotClip = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
+            }
+        }
+        SR_IMMEDIATE_GUI_NS::SameLine();
+        SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "%s", m_oneShotClip.IsEmpty() ? "Pick a clip to play in a slot" : m_oneShotClip.c_str());
+
+        for (auto&& slotName : m_liveSlots) {
+            SR_IMMEDIATE_GUI_NS::PushID(slotName.c_str());
+
+            if (!m_oneShotClip.IsEmpty() && SR_IMMEDIATE_GUI_NS::Button("Play")) {
+                m_animator->PlayOneShot(slotName, m_oneShotClip);
+            }
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            if (SR_IMMEDIATE_GUI_NS::Button("Stop")) {
+                m_animator->StopSlot(slotName);
+            }
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            SR_IMMEDIATE_GUI_NS::Text("Slot %s%s", slotName.c_str(), m_animator->IsSlotPlaying(slotName) ? " (playing)" : "");
+
+            SR_IMMEDIATE_GUI_NS::PopID();
+        }
     }
 
     void FluxEditor::DrawObjectProperties(SR_UTILS_NS::SRClass& object) {
@@ -1549,7 +1633,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::Text("Animator parameters");
             SR_IMMEDIATE_GUI_NS::Separator();
             DrawObjectProperties(*m_animationGraph);
-            SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click a State Machine node to open it.");
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "Double click a State Machine or Sub-graph node to open it.");
             SR_IMMEDIATE_GUI_NS::Separator();
         }
         else if (SR_IMMEDIATE_GUI_NS::BeginCombo("Domain", SR_UTILS_NS::EnumReflector::ToStringAtom(pGraph->GetDomain()).c_str())) {
