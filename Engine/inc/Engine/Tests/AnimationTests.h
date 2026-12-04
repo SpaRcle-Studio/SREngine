@@ -8,6 +8,7 @@
 #include <Engine/stdInclude.h>
 
 #include <Graphics/Animations/AnimationStateMachine.h>
+#include <Graphics/Animations/AnimationGraphInstance.h>
 
 #include <Utils/Tests/TestManager.h>
 
@@ -85,6 +86,14 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestSharedDefinition() const;
         SR_NODISCARD bool TestClipAssetFormat() const;
         SR_NODISCARD bool TestGraphAssetFormat() const;
+        SR_NODISCARD bool TestPoseGraph() const;
+        SR_NODISCARD bool TestSharedPoseNode() const;
+        SR_NODISCARD bool TestPoseGraphSerialization() const;
+
+        SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateMachine::Ptr CreateConstantMachine(SR_UTILS_NS::StringAtom stateName, float_t value);
+        SR_NODISCARD static uint32_t AddMachineNode(SR_ANIMATIONS_NS::AnimationGraph& graph, const SR_ANIMATIONS_NS::AnimationStateMachine::Ptr& pMachine);
+        /// Обе фазы выхода графа на позе из одной кости, без скелета
+        SR_NODISCARD static bool RunPoseGraph(SR_ANIMATIONS_NS::AnimationGraphInstance& instance, const SR_ANIMATIONS_NS::AnimationGraph& graph, AnimationTestMachine& test, uint32_t frames);
 
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationParameter MakeParameter(SR_UTILS_NS::StringAtom name, SR_ANIMATIONS_NS::AnimationParameterType type);
         SR_NODISCARD static SR_ANIMATIONS_NS::AnimationStateCondition::Ptr CreateBoolCondition(SR_UTILS_NS::StringAtom name, bool value);

@@ -30,8 +30,9 @@ namespace SR_CORE_GUI_NS {
 
     public:
         void Inspect(const SR_UTILS_NS::Path& path);
-        /// Граф, встроенный во владельца: правится на месте и сохраняется вместе с ним
-        void InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph);
+        /// Граф, встроенный во владельца: правится на месте и сохраняется вместе с ним.
+        /// pOwnerAsset - файл владельца, который сохраняет кнопка Save
+        void InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph, const SR_UTILS_NS::DataAsset::Ptr& pOwnerAsset = SR_UTILS_NS::DataAsset::Ptr());
         void Init() override;
 
     protected:
@@ -92,8 +93,8 @@ namespace SR_CORE_GUI_NS {
         SR_NODISCARD bool IsFocusedImpl() const override;
 
     protected:
-        /// только у графа из файла
-        SR_FLUX_NS::FluxGraphAsset::Ptr m_graphAsset;
+        /// файл, в котором сохраняется граф: сам граф или его владелец
+        SR_UTILS_NS::DataAsset::Ptr m_graphAsset;
         SR_FLUX_NS::FluxGraph::Ptr m_pGraph;
         SR_UTILS_NS::StringAtom m_openedFunction;
         /// смена графа на холсте применяется в начале кадра: во время отрисовки узлы хранят экземпляры редактора

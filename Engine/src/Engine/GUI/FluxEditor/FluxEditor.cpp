@@ -4,7 +4,10 @@
 
 #include <Engine/Engine.h>
 #include <Engine/GUI/FluxEditor/FluxEditor.h>
+#include <Engine/GUI/AnimatorEditor/AnimatorEditor.h>
 #include <Engine/GUI/EditorGUI.h>
+
+#include <Graphics/Animations/AnimationPoseNodes.h>
 
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 #include <ImmediateGUI/GUI/NodeEditor.h>
@@ -114,24 +117,24 @@ namespace SR_CORE_GUI_NS {
         Focus();
 
         auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
-        m_graphAsset = SR_UTILS_NS::Asset::Load<SR_FLUX_NS::FluxGraphAsset>(loadPath);
+        auto&& pAsset = SR_UTILS_NS::Asset::Load<SR_FLUX_NS::FluxGraphAsset>(loadPath);
 
-        if (!m_graphAsset || !m_graphAsset->GetGraph()) {
+        if (!pAsset || !pAsset->GetGraph()) {
             SR_ERROR("FluxEditor::Inspect() : failed to load flux graph asset: {}", loadPath);
-            m_graphAsset.Reset();
             return;
         }
 
-        m_pGraph = m_graphAsset->GetGraph();
+        m_graphAsset = pAsset;
+        m_pGraph = pAsset->GetGraph();
 
         m_nodeGraphEditor->ClearSelection();
         m_nodeGraphEditor->ResetEditor();
     }
 
-    void FluxEditor::InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph) {
+    void FluxEditor::InspectEmbedded(SR_FLUX_NS::FluxGraph* pGraph, const SR_UTILS_NS::DataAsset::Ptr& pOwnerAsset) {
         m_runtime = {};
         m_executedNodes.clear();
-        m_graphAsset.Reset();
+        m_graphAsset = pOwnerAsset;
         m_pGraph = pGraph;
         m_openedFunction = SR_UTILS_NS::StringAtom();
         m_hasFunctionRequest = false;
@@ -299,6 +302,11 @@ namespace SR_CORE_GUI_NS {
             auto&& pNode = pGraph ? pGraph->GetNode(FromUserData(nodeInstance.GetUserData())) : nullptr;
             if (pNode && pNode->GetType() == SR_FLUX_NS::FluxGraphNodeType::CallFunction && m_pGraph->FindFunction(pNode->GetName())) {
                 OpenFunction(pNode->GetName());
+            }
+            if (pNode && dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNode->GetNative().Get())) {
+                if (auto&& pAnimatorEditor = GetManager()->GetWidget<AnimatorEditor>()) {
+                    pAnimatorEditor->OpenStateMachine(pGraph, pNode->GetId());
+                }
             }
         });
 
@@ -761,6 +769,11 @@ namespace SR_CORE_GUI_NS {
     void FluxEditor::DrawGraphPreviewCode() {
         auto&& pGraph = GetGraph();
         if (!pGraph) {
+            return;
+        }
+
+        if (m_pGraph->GetDomain() != SR_FLUX_NS::FluxGraphDomain::Logic) {
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_FLUX_HINT_COLOR, "The graph is executed by its domain backend, it has no IR.");
             return;
         }
 
@@ -1292,6 +1305,11 @@ namespace SR_CORE_GUI_NS {
 
     void FluxEditor::Execute() {
         if (!m_pGraph) {
+            return;
+        }
+
+        if (m_pGraph->GetDomain() != SR_FLUX_NS::FluxGraphDomain::Logic) {
+            SR_WARN("FluxEditor::Execute() : only Logic domain graphs can be executed from the editor!");
             return;
         }
 

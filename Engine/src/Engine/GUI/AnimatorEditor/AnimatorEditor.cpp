@@ -3,13 +3,14 @@
 //
 
 #include <Engine/GUI/AnimatorEditor/AnimatorEditor.h>
+#include <Engine/GUI/FluxEditor/FluxEditor.h>
 #include <Engine/GUI/EditorGUI.h>
 #include <Engine/GUI/PropertyDrawers/ObjectPropertyDrawer.h>
 #include <Engine/GUI/PropertyDrawer.h>
 #include <Engine/EngineCommands.h>
 
 #include <Graphics/Animations/Animator.h>
-#include <Graphics/Animations/AnimationGraphNode.h>
+#include <Graphics/Animations/AnimationPoseNodes.h>
 
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 #include <ImmediateGUI/GUI/NodeEditor.h>
@@ -83,6 +84,8 @@ namespace SR_CORE_GUI_NS {
         m_pActiveGraph.Reset();
         m_animator.Reset();
         m_live = false;
+        m_machineNodeId = SR_ID_INVALID;
+        m_subMachinePath.clear();
         m_currentFile = SR_UTILS_NS::Path();
     }
 
@@ -107,8 +110,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         SetActiveAsset(pAsset);
-        m_pActiveGraph = new SR_ANIMATIONS_NS::AnimationGraph();
-        pAsset->GetGraph()->CloneTo(*m_pActiveGraph);
+        m_pActiveGraph = pAsset->GetGraph();
     }
 
     void AnimatorEditor::InspectAnimator(const SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator>& pAnimator) {
@@ -133,6 +135,44 @@ namespace SR_CORE_GUI_NS {
 
         Open();
         Focus();
+    }
+
+    void AnimatorEditor::OpenStateMachine(const SR_FLUX_NS::FluxGraph* pPoseGraph, const uint32_t nodeId) {
+        if (!m_pActiveGraph || m_pActiveGraph->GetPoseGraph() != pPoseGraph) {
+            SR_WARN("AnimatorEditor::OpenStateMachine() : the graph is not opened in the animator editor!");
+            return;
+        }
+
+        SelectMachine(nodeId);
+        Open();
+        Focus();
+    }
+
+    void AnimatorEditor::SelectMachine(const uint32_t nodeId) {
+        m_machineNodeId = nodeId;
+        m_subMachinePath.clear();
+        m_tab = Tab::StateMachine;
+        m_skipSync = true;
+        m_nodeGraphEditor->ClearSelection();
+        m_nodeGraphEditor->ResetEditor();
+    }
+
+    void AnimatorEditor::OpenPoseGraph() {
+        auto&& pFluxEditor = GetManager()->GetWidget<FluxEditor>();
+        if (!pFluxEditor || !m_pActiveGraph) {
+            return;
+        }
+
+        pFluxEditor->InspectEmbedded(m_pActiveGraph->GetPoseGraph(), m_pActiveAsset);
+    }
+
+    SR_ANIMATIONS_NS::AnimationStateMachineNode* AnimatorEditor::GetMachineNode() const {
+        auto&& pPoseGraph = m_pActiveGraph ? m_pActiveGraph->GetPoseGraph() : nullptr;
+        auto&& pNode = pPoseGraph ? pPoseGraph->GetNode(m_machineNodeId) : nullptr;
+        if (!pNode) {
+            return nullptr;
+        }
+        return dynamic_cast<SR_ANIMATIONS_NS::AnimationStateMachineNode*>(const_cast<SR_FLUX_NS::FluxNativeNode*>(pNode->GetNative().Get()));
     }
 
     void AnimatorEditor::DrawNodeEditor() {
@@ -177,6 +217,11 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
+        if (m_tab == Tab::Graph) {
+            DrawGraphTab();
+            return;
+        }
+
         const auto size = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
         if (SR_IMMEDIATE_GUI_NS::BeginChild("Node Editor")) {
             m_backgroundText.clear();
@@ -188,16 +233,13 @@ namespace SR_CORE_GUI_NS {
                 m_backgroundText = "Animator: embedded in ";
                 m_backgroundText += m_animator->GetGameObject()->GetName();
             }
-            if (!IsStateMachineActive() && m_tab == Tab::StateMachine) {
+            if (!IsStateMachineActive()) {
                 m_nodeGraphEditor->ClearSelection();
-                SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.0f, 0.25f, 0.25f, 1.0f), "State machine is not active!");
+                SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.0f, 0.25f, 0.25f, 1.0f), "State machine is not selected! Select it on the Graph tab.");
             }
             else {
                 SyncLogicToVisual();
-                m_nodeGraphEditor->SetStyleType(m_tab == Tab::Graph ?
-                    SR_IMMEDIATE_GUI_NS::NodeEditorStyleType::Graph :
-                    SR_IMMEDIATE_GUI_NS::NodeEditorStyleType::StateMachine
-                );
+                m_nodeGraphEditor->SetStyleType(SR_IMMEDIATE_GUI_NS::NodeEditorStyleType::StateMachine);
                 m_nodeGraphEditor->SetBackgroundText(m_backgroundText);
                 m_nodeGraphEditor->SetSize(size);
                 m_nodeGraphEditor->Draw();
@@ -213,8 +255,41 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
+    void AnimatorEditor::DrawGraphTab() {
+        if (!m_pActiveGraph) {
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(0.7f, 0.7f, 0.7f, 1.0f), "Open an animator asset or inspect an Animator.");
+            return;
+        }
+
+        if (SR_IMMEDIATE_GUI_NS::Button("Edit pose graph")) {
+            OpenPoseGraph();
+        }
+
+        SR_IMMEDIATE_GUI_NS::Separator();
+        SR_IMMEDIATE_GUI_NS::Text("State machines");
+
+        auto&& pPoseGraph = m_pActiveGraph->GetPoseGraph();
+        uint32_t count = 0;
+        for (auto&& node : pPoseGraph->GetNodes()) {
+            if (!dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(node.GetNative().Get())) {
+                continue;
+            }
+
+            ++count;
+            SR_IMMEDIATE_GUI_NS::PushID(static_cast<int32_t>(node.GetId()));
+            if (SR_IMMEDIATE_GUI_NS::Button(SR_FORMAT("State Machine #{}", node.GetId()).c_str())) {
+                SelectMachine(node.GetId());
+            }
+            SR_IMMEDIATE_GUI_NS::PopID();
+        }
+
+        if (count == 0) {
+            SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(0.7f, 0.7f, 0.7f, 1.0f), "The pose graph has no State Machine nodes.");
+        }
+    }
+
     void AnimatorEditor::DrawMachineBreadcrumbs() {
-        auto&& pNode = m_pActiveStateMachine.Lock();
+        auto&& pNode = GetMachineNode();
         if (!pNode || !pNode->GetMachine()) {
             return;
         }
@@ -260,7 +335,7 @@ namespace SR_CORE_GUI_NS {
     }
 
     SR_ANIMATIONS_NS::AnimationStateMachine* AnimatorEditor::GetActiveMachine() {
-        auto&& pNode = m_pActiveStateMachine.Lock();
+        auto&& pNode = GetMachineNode();
         if (!pNode || !pNode->GetMachine()) {
             return nullptr;
         }
@@ -280,19 +355,15 @@ namespace SR_CORE_GUI_NS {
     }
 
     void AnimatorEditor::OnNodeTypeSelected(SR_UTILS_NS::StringAtom type, SR_MATH_NS::FVector2 pos) {
-        if (IsStateMachineActive()) {
-            auto&& pMachine = GetActiveMachine();
-            auto&& pState = SR_UTILS_NS::Factory::Instance().Create<SR_ANIMATIONS_NS::AnimationState>(type);
-            if (pMachine && pState) {
-                pMachine->AddState(pState.Get());
-                pState->SetEditorPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
-            }
+        if (!IsStateMachineActive()) {
+            return;
         }
-        else {
-            if (auto&& pNode = SR_UTILS_NS::Factory::Instance().Create<SR_ANIMATIONS_NS::AnimationGraphNode>(type)) {
-                auto&& pGraphNode = m_pActiveGraph->AddNode(pNode.Get());
-                pGraphNode->SetEditorPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
-            }
+
+        auto&& pMachine = GetActiveMachine();
+        auto&& pState = SR_UTILS_NS::Factory::Instance().Create<SR_ANIMATIONS_NS::AnimationState>(type);
+        if (pMachine && pState) {
+            pMachine->AddState(pState.Get());
+            pState->SetEditorPosition(SR_IMMEDIATE_GUI_NS::NodeEditor::ScreenToCanvas(pos));
         }
     }
 
@@ -301,22 +372,21 @@ namespace SR_CORE_GUI_NS {
 
         m_nodeGraphEditor->ResetEditor();
 
-        if (!m_pActiveGraph) {
+        auto&& pMachine = GetActiveMachine();
+        if (!pMachine) {
             return;
         }
 
         m_nodeGraphEditor->SetNodePopupCallback([this](SR_IMMEDIATE_GUI_NS::NodeInstance& node, const SR_MATH_NS::FVector2& pos) {
-            if (IsStateMachineActive()) {
-                auto&& pMachine = GetActiveMachine();
-                auto&& pRuntime = GetActiveMachineRuntime();
-                if (pMachine && pRuntime && SR_IMMEDIATE_GUI_NS::MenuItem("Fast forward")) {
-                    if (auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData())) {
-                        pMachine->FastForwardState(pState->GetStateIndex(), *pRuntime);
-                    }
+            auto&& pActiveMachine = GetActiveMachine();
+            auto&& pRuntime = GetActiveMachineRuntime();
+            if (pActiveMachine && pRuntime && SR_IMMEDIATE_GUI_NS::MenuItem("Fast forward")) {
+                if (auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData())) {
+                    pActiveMachine->FastForwardState(pState->GetStateIndex(), *pRuntime);
                 }
-                if (SR_IMMEDIATE_GUI_NS::MenuItem("New transition")) {
-                    m_nodeGraphEditor->CreateStateMachineTransition(node);
-                }
+            }
+            if (SR_IMMEDIATE_GUI_NS::MenuItem("New transition")) {
+                m_nodeGraphEditor->CreateStateMachineTransition(node);
             }
         });
 
@@ -328,19 +398,6 @@ namespace SR_CORE_GUI_NS {
         });
 
         m_nodeGraphEditor->SetNodeDoubleClickedCallback([this](SR_IMMEDIATE_GUI_NS::NodeInstance& node) {
-            if (!IsStateMachineActive()) {
-                auto&& pGraphNode = static_cast<SR_ANIMATIONS_NS::AnimationGraphNode*>(node.GetUserData());
-                if (auto&& pSMNode = dynamic_cast<SR_ANIMATIONS_NS::AnimationGraphNodeStateMachine*>(pGraphNode)) {
-                    m_tab = Tab::StateMachine;
-                    m_skipSync = true;
-                    m_pActiveStateMachine = pSMNode;
-                    m_subMachinePath.clear();
-                    m_nodeGraphEditor->ResetEditor();
-                    m_nodeGraphEditor->ClearSelection();
-                }
-                return;
-            }
-
             auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData());
             if (auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState)) {
                 m_subMachinePath.emplace_back(pSubState->GetStateIndex());
@@ -350,165 +407,89 @@ namespace SR_CORE_GUI_NS {
             }
         });
 
-        m_nodeGraphEditor->SetNodeDeletedCallback([this](SR_IMMEDIATE_GUI_NS::NodeInstance& node) {
-            if (IsStateMachineActive()) {
-                auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData());
-                if (pState && pState->GetMachine()) {
-                    pState->GetMachine()->RemoveState(pState);
-                }
+        m_nodeGraphEditor->SetNodeDeletedCallback([](SR_IMMEDIATE_GUI_NS::NodeInstance& node) {
+            auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(node.GetUserData());
+            if (pState && pState->GetMachine()) {
+                pState->GetMachine()->RemoveState(pState);
             }
-            else {
-                if (auto&& pNodeData = (SR_ANIMATIONS_NS::AnimationGraphNode*)node.GetUserData()) {
-                    m_pActiveGraph->RemoveNode(pNodeData->GetIndex());
+        });
+
+        m_nodeGraphEditor->SetLinkDeletedCallback([](SR_IMMEDIATE_GUI_NS::LinkInstance& link) {
+            if (auto&& pTransition = static_cast<SR_ANIMATIONS_NS::AnimationStateTransition*>(link.GetUserData())) {
+                if (auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(link.GetOutputPin()->GetNode()->GetUserData())) {
+                    pState->RemoveTransition(pTransition);
                 }
             }
         });
 
-        m_nodeGraphEditor->SetLinkDeletedCallback([this](SR_IMMEDIATE_GUI_NS::LinkInstance& link) {
-            if (IsStateMachineActive()) {
-                if (auto&& pTransition = static_cast<SR_ANIMATIONS_NS::AnimationStateTransition*>(link.GetUserData())) {
-                    if (auto&& pState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(link.GetOutputPin()->GetNode()->GetUserData())) {
-                        pState->RemoveTransition(pTransition);
-                    }
-                }
-            }
-            else {
-                auto&& pInputPin = link.GetInputPin();
-                auto&& pInputNode = pInputPin->GetNode();
-                const uint32_t inputIndex = pInputNode->GetPinIndex(pInputPin);
-                static_cast<SR_ANIMATIONS_NS::AnimationGraphNode*>(pInputNode->GetUserData())->BreakLink(inputIndex);
-            }
-        });
-
-        m_nodeGraphEditor->SetLinkCreatedCallback([this](SR_IMMEDIATE_GUI_NS::LinkInstance& link) {
-            auto&& pInputPin = link.GetInputPin();
-            auto&& pOutputPin = link.GetOutputPin();
-            auto&& pInputNode = pInputPin->GetNode();
-            auto&& pOutputNode = pOutputPin->GetNode();
-            if (m_tab == Tab::StateMachine) {
-                auto&& pSourceState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(pOutputNode->GetUserData());
-                auto&& pTargetState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(pInputNode->GetUserData());
-                pSourceState->GetMachine()->AddTransition(pSourceState, pTargetState);
-            }
-            else {
-                const uint32_t inputIndex = pInputNode->GetPinIndex(pInputPin);
-                const uint32_t outputIndex = pOutputNode->GetPinIndex(pOutputPin);
-                static_cast<SR_ANIMATIONS_NS::AnimationGraphNode*>(pOutputNode->GetUserData())->ConnectTo(
-                    static_cast<SR_ANIMATIONS_NS::AnimationGraphNode*>(pInputNode->GetUserData()), outputIndex, inputIndex
-                );
-            }
+        m_nodeGraphEditor->SetLinkCreatedCallback([](SR_IMMEDIATE_GUI_NS::LinkInstance& link) {
+            auto&& pSourceState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(link.GetOutputPin()->GetNode()->GetUserData());
+            auto&& pTargetState = static_cast<SR_ANIMATIONS_NS::AnimationState*>(link.GetInputPin()->GetNode()->GetUserData());
+            pSourceState->GetMachine()->AddTransition(pSourceState, pTargetState);
         });
 
         m_nodeGraphEditor->SetBackgroundPopupCallback([this](const SR_MATH_NS::FVector2& pos) {
-            if (m_pActiveGraph) {
-                if (m_nodeSearchTabCached != m_tab) {
-                    m_nodeSearchTabCached = m_tab;
-                    m_createNodeSearch.clear();
-                    m_availableNodeTypes.clear();
-                }
+            BuildNodeMenu(m_categories, SR_ANIMATIONS_NS::AnimationState::GetClassStaticName());
+            SR_IMMEDIATE_GUI_NS::InputText("##NodeSearch", &m_createNodeSearch);
+            SR_IMMEDIATE_GUI_NS::Separator();
+            DrawNodeMenuRecursive(m_categories, "", pos);
+        });
 
-                BuildNodeMenu(m_categories, m_tab == Tab::Graph ?
-                    SR_ANIMATIONS_NS::AnimationGraphNode::GetClassStaticName() :
-                    SR_ANIMATIONS_NS::AnimationState::GetClassStaticName()
-                );
-                SR_IMMEDIATE_GUI_NS::InputText("##NodeSearch", &m_createNodeSearch);
-                SR_IMMEDIATE_GUI_NS::Separator();
-                DrawNodeMenuRecursive(m_categories, "", pos);
+        auto&& pRuntime = GetActiveMachineRuntime();
+
+        pMachine->ForEachState([this, pRuntime](SR_ANIMATIONS_NS::AnimationState& state) {
+            if (auto&& pNode = m_nodeGraphEditor->CreateNode()) {
+                const uint32_t stateIndex = state.GetStateIndex();
+                const bool hasRuntime = pRuntime && stateIndex < pRuntime->states.size();
+                const bool isActive = hasRuntime && (pRuntime->currentState == stateIndex || pRuntime->transitionDestination == stateIndex);
+
+                state.SetUserData(pNode);
+                pNode->SetUserData(&state);
+                pNode->SetPosition(state.GetEditorPosition());
+                pNode->SetTitle(state.GetStateName());
+                pNode->SetProgress(isActive ? pRuntime->states[stateIndex]->GetProgress() : 0.f);
+
+                /// в Entry и Any State переходы не ведут, из Exit не выходят
+                const bool hasInput = !dynamic_cast<SR_ANIMATIONS_NS::AnimationEntryPointState*>(&state) && !dynamic_cast<SR_ANIMATIONS_NS::AnimationAnyState*>(&state);
+                const bool hasOutput = !dynamic_cast<SR_ANIMATIONS_NS::AnimationExitState*>(&state);
+                if (hasInput) {
+                    pNode->AddInputPin("In", SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
+                }
+                if (hasOutput) {
+                    pNode->AddOutputPin("Out", SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
+                }
             }
         });
 
-        if (IsStateMachineActive()) {
-            auto&& pMachine = GetActiveMachine();
-            auto&& pRuntime = GetActiveMachineRuntime();
-            if (!pMachine) {
+        pMachine->ForEachState([pMachine, pRuntime](SR_ANIMATIONS_NS::AnimationState& state) {
+            auto&& pNode = state.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>();
+            if (!pNode) {
                 return;
             }
 
-            pMachine->ForEachState([this, pRuntime](SR_ANIMATIONS_NS::AnimationState& state) {
-                if (auto&& pNode = m_nodeGraphEditor->CreateNode()) {
-                    const uint32_t stateIndex = state.GetStateIndex();
-                    const bool hasRuntime = pRuntime && stateIndex < pRuntime->states.size();
-                    const bool isActive = hasRuntime && (pRuntime->currentState == stateIndex || pRuntime->transitionDestination == stateIndex);
+            const uint32_t stateIndex = state.GetStateIndex();
+            auto&& transitions = state.GetTransitions();
 
-                    state.SetUserData(pNode);
-                    pNode->SetUserData(&state);
-                    pNode->SetPosition(state.GetEditorPosition());
-                    pNode->SetTitle(state.GetStateName());
-                    pNode->SetProgress(isActive ? pRuntime->states[stateIndex]->GetProgress() : 0.f);
-
-                    /// в Entry и Any State переходы не ведут, из Exit не выходят
-                    const bool hasInput = !dynamic_cast<SR_ANIMATIONS_NS::AnimationEntryPointState*>(&state) && !dynamic_cast<SR_ANIMATIONS_NS::AnimationAnyState*>(&state);
-                    const bool hasOutput = !dynamic_cast<SR_ANIMATIONS_NS::AnimationExitState*>(&state);
-                    if (hasInput) {
-                        pNode->AddInputPin("In", SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
-                    }
-                    if (hasOutput) {
-                        pNode->AddOutputPin("Out", SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
-                    }
-                }
-            });
-
-            pMachine->ForEachState([pMachine, pRuntime](SR_ANIMATIONS_NS::AnimationState& state) {
-                auto&& pNode = state.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>();
-                if (!pNode) {
-                    return;
+            for (uint32_t transitionIndex = 0; transitionIndex < transitions.size(); ++transitionIndex) {
+                auto&& pTransition = transitions[transitionIndex];
+                auto&& pTargetState = pTransition ? pMachine->GetStateOrNull(static_cast<uint32_t>(pTransition->GetTargetIndex())) : nullptr;
+                if (!pTargetState) {
+                    continue;
                 }
 
-                const uint32_t stateIndex = state.GetStateIndex();
-                auto&& transitions = state.GetTransitions();
-
-                for (uint32_t transitionIndex = 0; transitionIndex < transitions.size(); ++transitionIndex) {
-                    auto&& pTransition = transitions[transitionIndex];
-                    auto&& pTargetState = pTransition ? pMachine->GetStateOrNull(static_cast<uint32_t>(pTransition->GetTargetIndex())) : nullptr;
-                    if (!pTargetState) {
-                        continue;
-                    }
-
-                    auto&& pTargetNodeInstance = pTargetState->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>();
-                    if (!pTargetNodeInstance) {
-                        continue;
-                    }
-
-                    const bool hasRuntime = pRuntime && stateIndex < pRuntime->transitions.size() && transitionIndex < pRuntime->transitions[stateIndex].size();
-
-                    auto&& pLink = pNode->LinkTo(pTargetNodeInstance, 0, 0);
-                    pLink->SetProgress(hasRuntime ? pTransition->GetProgress(pRuntime->transitions[stateIndex][transitionIndex]) : 0.f);
-                    pLink->SetActive(hasRuntime && pRuntime->transitions[stateIndex][transitionIndex].isActive);
-                    pLink->SetUserData(pTransition.Get());
+                auto&& pTargetNodeInstance = pTargetState->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>();
+                if (!pTargetNodeInstance) {
+                    continue;
                 }
-            });
-        }
-        else {
-            m_pActiveGraph->ForEachNode([this](SR_ANIMATIONS_NS::AnimationGraphNode& node) {
-                if (auto&& pNode = m_nodeGraphEditor->CreateNode()) {
-                    node.SetUserData(pNode);
-                    pNode->SetUserData(&node);
-                    pNode->SetPosition(node.GetEditorPosition());
-                    pNode->SetTitle(node.GetMeta()->GetDisplayName());
-                    for (auto&& inputLink : node.GetInputLinks()) {
-                        pNode->AddInputPin(inputLink.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
-                    }
-                    for (auto&& outputLink : node.GetOutputLinks()) {
-                        pNode->AddOutputPin(outputLink.name, SR_IMMEDIATE_GUI_NS::PinTypeInfo(nullptr, true));
-                    }
-                }
-            });
 
-            m_pActiveGraph->ForEachNode([this](SR_ANIMATIONS_NS::AnimationGraphNode& node) {
-                if (auto&& pNode = node.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                    uint32_t inputIndex = 0;
-                    for (auto&& inputLink : node.GetInputLinks()) {
-                        inputIndex++;
-                        if (inputLink.IsConnected()) {
-                            auto&& pTargetNode = m_pActiveGraph->GetNode(inputLink.GetTargetNodeIndex());
-                            if (auto&& pTargetNodeInstance = pTargetNode->GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                                pTargetNodeInstance->LinkTo(pNode, inputLink.GetTargetPinIndex(), inputIndex - 1);
-                            }
-                        }
-                    }
-                }
-            });
-        }
+                const bool hasRuntime = pRuntime && stateIndex < pRuntime->transitions.size() && transitionIndex < pRuntime->transitions[stateIndex].size();
+
+                auto&& pLink = pNode->LinkTo(pTargetNodeInstance, 0, 0);
+                pLink->SetProgress(hasRuntime ? pTransition->GetProgress(pRuntime->transitions[stateIndex][transitionIndex]) : 0.f);
+                pLink->SetActive(hasRuntime && pRuntime->transitions[stateIndex][transitionIndex].isActive);
+                pLink->SetUserData(pTransition.Get());
+            }
+        });
     }
 
     void AnimatorEditor::SyncVisualToLogic() {
@@ -519,23 +500,10 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        if (!m_pActiveGraph) {
-            return;
-        }
-
-        if (IsStateMachineActive()) {
-            if (auto&& pMachine = GetActiveMachine()) {
-                pMachine->ForEachState([](SR_ANIMATIONS_NS::AnimationState& state) {
-                    if (auto&& pNode = state.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                        state.SetEditorPosition(pNode->GetPosition());
-                    }
-                });
-            }
-        }
-        else {
-            m_pActiveGraph->ForEachNode([](SR_ANIMATIONS_NS::AnimationGraphNode& node) {
-                if (auto&& pNode = node.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
-                    node.SetEditorPosition(pNode->GetPosition());
+        if (auto&& pMachine = GetActiveMachine()) {
+            pMachine->ForEachState([](SR_ANIMATIONS_NS::AnimationState& state) {
+                if (auto&& pNode = state.GetUserData<SR_IMMEDIATE_GUI_NS::NodeInstance>()) {
+                    state.SetEditorPosition(pNode->GetPosition());
                 }
             });
         }
@@ -560,25 +528,18 @@ namespace SR_CORE_GUI_NS {
 
         SR_UTILS_NS::SRClass* pSelectedObject = nullptr;
 
-        auto&& selectedNodes = m_nodeGraphEditor->GetSelectedNodes();
-        auto&& selectedLinks = m_nodeGraphEditor->GetSelectedLinks();
-        if (selectedNodes.size() == 1) {
-            if (IsStateMachineActive()) {
+        if (IsStateMachineActive()) {
+            auto&& selectedNodes = m_nodeGraphEditor->GetSelectedNodes();
+            auto&& selectedLinks = m_nodeGraphEditor->GetSelectedLinks();
+            if (selectedNodes.size() == 1) {
                 pSelectedObject = static_cast<SR_ANIMATIONS_NS::AnimationState*>(selectedNodes.front()->GetUserData());
             }
-            else {
-                pSelectedObject = static_cast<SR_ANIMATIONS_NS::AnimationGraphNode*>(selectedNodes.front()->GetUserData());
-            }
-        }
-        else if (selectedLinks.size() == 1) {
-            if (IsStateMachineActive()) {
+            else if (selectedLinks.size() == 1) {
                 auto&& pUserData = selectedLinks.front()->GetUserData();
                 pSelectedObject = pUserData ? static_cast<SR_ANIMATIONS_NS::AnimationStateTransition*>(pUserData) : nullptr;
             }
         }
-
-        if (!pSelectedObject && m_tab == Tab::Graph) {
-            /// без выделения редактируются свойства самого графа - объявленные параметры
+        else if (m_tab == Tab::Graph) {
             pSelectedObject = m_pActiveGraph.Get();
         }
 
@@ -623,23 +584,13 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        auto&& pAssetGraph = m_pActiveAsset->GetGraph();
-        if (!pAssetGraph) {
-            SR_ERROR("AnimatorEditor::TopPanelSave() : asset \"{}\" has no graph!", m_pActiveAsset->GetResourcePath());
-            return;
-        }
-
-        if (pAssetGraph != m_pActiveGraph.Get()) {
-            m_pActiveGraph->CloneTo(*pAssetGraph);
-        }
-
         if (!m_pActiveAsset->SaveAsset()) {
             SR_ERROR("AnimatorEditor::TopPanelSave() : failed to save asset \"{}\"!", m_pActiveAsset->GetResourcePath());
         }
     }
 
     SR_ANIMATIONS_NS::AnimationStateMachineRuntime* AnimatorEditor::GetActiveMachineRuntime() {
-        auto&& pNode = m_pActiveStateMachine.Lock();
+        auto&& pNode = GetMachineNode();
         auto&& pInstance = m_live && m_animator ? m_animator->GetGraphInstance() : nullptr;
         if (!pNode || !pInstance) {
             return nullptr;
@@ -664,10 +615,10 @@ namespace SR_CORE_GUI_NS {
 
     void AnimatorEditor::TopPanelOpen() {
         auto&& path = SR_UTILS_NS::FileDialog::Instance().OpenDialog(
-            SR_UTILS_NS::ResourceManager::Instance().GetResPath(), 
+            SR_UTILS_NS::ResourceManager::Instance().GetResPath(),
             { { "Animator", "animator" } }
         );
-        
+
         if (path.empty()) {
             return;
         }
@@ -675,4 +626,3 @@ namespace SR_CORE_GUI_NS {
         Inspect(path);
     }
 }
-

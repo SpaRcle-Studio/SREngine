@@ -8,6 +8,8 @@
 #include <Graphics/Animations/AnimationPose.h>
 #include <Graphics/Animations/AnimationClip.h>
 #include <Graphics/Animations/AnimationGraph.h>
+#include <Graphics/Animations/AnimationGraphInstance.h>
+#include <Graphics/Animations/AnimationPoseNodes.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -44,7 +46,9 @@ namespace SR_CORE_NS::Tests {
     void AnimationTestConstantState::Update(SR_ANIMATIONS_NS::UpdateContext& context, SR_ANIMATIONS_NS::AnimationStateRuntime& runtime) const {
         auto&& stateRuntime = static_cast<AnimationTestConstantStateRuntime&>(runtime);
 
-        context.pPose->GetTranslations()[0] = SR_MATH_NS::FVector3(m_value, 0.f, 0.f);
+        if (context.pPose) {
+            context.pPose->GetTranslations()[0] = SR_MATH_NS::FVector3(m_value, 0.f, 0.f);
+        }
 
         if (stateRuntime.lastFrame == context.frame) {
             return;
@@ -122,7 +126,180 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestPoseGraph()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSharedPoseNode()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestPoseGraphSerialization()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    SR_ANIMATIONS_NS::AnimationStateMachine::Ptr AnimationTest::CreateConstantMachine(SR_UTILS_NS::StringAtom stateName, float_t value) {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        auto&& pState = pMachine->AddState(SRNew<AnimationTestConstantState>(value, 1.f));
+        pState->SetStateName(stateName);
+        pMachine->AddTransition(pMachine->GetEntryPoint(), pState);
+        return pMachine;
+    }
+
+    uint32_t AnimationTest::AddMachineNode(SR_ANIMATIONS_NS::AnimationGraph& graph, const SR_ANIMATIONS_NS::AnimationStateMachine::Ptr& pMachine) {
+        auto&& pNode = new SR_ANIMATIONS_NS::AnimationStateMachineNode();
+        pNode->SetMachine(pMachine);
+        return graph.AddNode(pNode);
+    }
+
+    bool AnimationTest::RunPoseGraph(SR_ANIMATIONS_NS::AnimationGraphInstance& instance, const SR_ANIMATIONS_NS::AnimationGraph& graph, AnimationTestMachine& test, uint32_t frames) {
+        auto&& pProgram = graph.GetProgram();
+        if (!pProgram) {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < frames; ++i) {
+            ++test.context.frame;
+            test.pose.CopyFrom(test.referencePose);
+            test.context.pPose = nullptr;
+            instance.UpdateNode(test.context, pProgram->GetOutput(), 1.f);
+            if (!instance.EvaluateNode(test.context, pProgram->GetOutput(), test.pose)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestPoseGraph() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pFirstMachine = CreateConstantMachine("First", 2.f);
+        auto&& pSecondMachine = CreateConstantMachine("Second", 6.f);
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.25f);
+
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        pGraph->Link(AddMachineNode(*pGraph, pFirstMachine), blend, 0);
+        pGraph->Link(AddMachineNode(*pGraph, pSecondMachine), blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(3.f)) {
+            SR_ERROR("AnimationTest::TestPoseGraph() : wrong blended pose of two state machines!");
+            return false;
+        }
+
+        pBlend->SetAlpha(0.f);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 3) || !test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestPoseGraph() : blend with zero alpha must give the first pose!");
+            return false;
+        }
+
+        auto&& pFirstRuntime = instance.FindStateMachineRuntime(pFirstMachine.Get());
+        auto&& pSecondRuntime = instance.FindStateMachineRuntime(pSecondMachine.Get());
+        if (!pFirstRuntime || !pSecondRuntime) {
+            SR_ERROR("AnimationTest::TestPoseGraph() : state machine runtimes are not found!");
+            return false;
+        }
+
+        const uint32_t firstState = pFirstMachine->FindStateIndex("First");
+        const uint32_t secondState = pSecondMachine->FindStateIndex("Second");
+        const float_t firstTime = pFirstRuntime->states[firstState]->GetTime();
+        const float_t secondTime = pSecondRuntime->states[secondState]->GetTime();
+
+        if (firstTime <= 0.f || !SR_EQUALS(firstTime, secondTime)) {
+            SR_ERROR("AnimationTest::TestPoseGraph() : input with zero weight must keep its time! First: {}, second: {}", firstTime, secondTime);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSharedPoseNode() const {
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+
+        auto&& pMachine = CreateConstantMachine("First", 2.f);
+        auto&& pSecond = pMachine->AddState(SRNew<AnimationTestConstantState>(6.f, 1.f));
+        pSecond->SetStateName("Second");
+
+        auto&& pBlend = new SR_ANIMATIONS_NS::AnimationBlendNode();
+        pBlend->SetAlpha(0.5f);
+
+        const uint32_t machine = AddMachineNode(*pGraph, pMachine);
+        const uint32_t blend = pGraph->AddNode(pBlend);
+        pGraph->Link(machine, blend, 0);
+        pGraph->Link(machine, blend, 1);
+        pGraph->Link(blend, pGraph->FindOutputNode(), 0);
+
+        AnimationTestMachine test;
+        SR_ANIMATIONS_NS::AnimationGraphInstance instance(pGraph);
+
+        if (!RunPoseGraph(instance, *pGraph, test, 1) || !test.IsValue(2.f)) {
+            SR_ERROR("AnimationTest::TestSharedPoseNode() : wrong pose of the shared node!");
+            return false;
+        }
+
+        if (!instance.CrossFade("Second", 1.f, true)) {
+            SR_ERROR("AnimationTest::TestSharedPoseNode() : crossfade failed!");
+            return false;
+        }
+
+        if (!RunPoseGraph(instance, *pGraph, test, 2)) {
+            SR_ERROR("AnimationTest::TestSharedPoseNode() : failed to run the graph!");
+            return false;
+        }
+
+        auto&& pRuntime = instance.FindStateMachineRuntime(pMachine.Get());
+        if (!pRuntime || !SR_EQUALS(pRuntime->transitionTime, 2.f * test.context.dt) || !test.IsValue(3.f)) {
+            SR_ERROR("AnimationTest::TestSharedPoseNode() : node with two consumers must be updated once per frame!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestPoseGraphSerialization() const {
+        SR_ANIMATIONS_NS::AnimationStateMachine::Ptr pMachine = SRNew<SR_ANIMATIONS_NS::AnimationStateMachine>();
+        pMachine->AddState(SRNew<SR_ANIMATIONS_NS::AnimationNoneState>())->SetStateName("First");
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pGraph = new SR_ANIMATIONS_NS::AnimationGraph();
+        pGraph->Link(AddMachineNode(*pGraph, pMachine), pGraph->FindOutputNode(), 0);
+
+        static constexpr auto GRAPH_ID = SR_UTILS_NS::SerializationId::Create("graph");
+
+        SR_UTILS_NS::SRASerializer serializer;
+        SR_UTILS_NS::Serialization::Save(serializer, *pGraph, GRAPH_ID);
+
+        SR_UTILS_NS::SRADeserializer deserializer;
+        if (!deserializer.LoadFromString(serializer.ToString())) {
+            SR_ERROR("AnimationTest::TestPoseGraphSerialization() : failed to parse saved graph!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationGraph::Ptr pLoaded = new SR_ANIMATIONS_NS::AnimationGraph();
+        SR_UTILS_NS::Serialization::Load(deserializer, *pLoaded, GRAPH_ID);
+
+        auto&& pProgram = pLoaded->GetProgram();
+        if (!pProgram || pProgram->GetNodes().size() != 2) {
+            SR_ERROR("AnimationTest::TestPoseGraphSerialization() : pose graph is lost!");
+            return false;
+        }
+
+        auto&& pMachineNode = dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pProgram->GetNodes().front().pNode);
+        if (!pMachineNode || !pMachineNode->GetMachine() || !pMachineNode->GetMachine()->HasState("First")) {
+            SR_ERROR("AnimationTest::TestPoseGraphSerialization() : state machine of the node is lost!");
+            return false;
+        }
+
+        return true;
     }
 
     bool AnimationTest::TestClipAssetFormat() const {
@@ -227,12 +404,48 @@ namespace SR_CORE_NS::Tests {
             "\t\t\t\t\t\t\t\t\t9-s:Float\n"
             "\t\t\t\t\t\t\t\t8-v:defaultFloat\n"
             "\t\t\t\t\t\t\t\t\t9-f:1.5\n"
-            "\t\t\t\t\t5-a:nodes\n"
-            "\t\t\t\t\t\t6-k:i\n"
-            "\t\t\t\t\t\t\t7-o:d\n"
-            "\t\t\t\t\t\t\t\t8-v:type\n"
-            "\t\t\t\t\t\t\t\t\t9-s:AnimationGraphNodeFinal\n"
-            "\t\t\t\t\t\t\t\t8-o:ptr\n";
+            "\t\t\t\t\t5-o:graph\n"
+            "\t\t\t\t\t\t6-v:type\n"
+            "\t\t\t\t\t\t\t7-s:FluxGraph\n"
+            "\t\t\t\t\t\t6-o:ptr\n"
+            "\t\t\t\t\t\t\t7-v:nextNodeId\n"
+            "\t\t\t\t\t\t\t\t8-i:2\n"
+            "\t\t\t\t\t\t\t7-a:nodes\n"
+            "\t\t\t\t\t\t\t\t8-k:i\n"
+            "\t\t\t\t\t\t\t\t\t9-o:d\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:id\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:0\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:type\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-s:Native\n"
+            "\t\t\t\t\t\t\t\t\t\t10-o:native\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-v:type\n"
+            "\t\t\t\t\t\t\t\t\t\t\t\t12-s:AnimationOutputNode\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-o:ptr\n"
+            "\t\t\t\t\t\t\t\t8-k:i\n"
+            "\t\t\t\t\t\t\t\t\t9-o:d\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:id\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:1\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:type\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-s:Native\n"
+            "\t\t\t\t\t\t\t\t\t\t10-o:native\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-v:type\n"
+            "\t\t\t\t\t\t\t\t\t\t\t\t12-s:AnimationBlendNode\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-o:ptr\n"
+            "\t\t\t\t\t\t\t\t\t\t\t\t12-v:alpha\n"
+            "\t\t\t\t\t\t\t\t\t\t\t\t\t13-f:0.75\n"
+            "\t\t\t\t\t\t\t7-a:links\n"
+            "\t\t\t\t\t\t\t\t8-k:i\n"
+            "\t\t\t\t\t\t\t\t\t9-o:d\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:sourceNode\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:1\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:targetNode\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:0\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:sourcePin\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:0\n"
+            "\t\t\t\t\t\t\t\t\t\t10-v:targetPin\n"
+            "\t\t\t\t\t\t\t\t\t\t\t11-i:0\n"
+            "\t\t\t\t\t\t\t7-v:domain\n"
+            "\t\t\t\t\t\t\t\t8-s:Animation\n";
 
         if (!SR_UTILS_NS::FileSystem::WriteToFile(path.View(), graphFile)) {
             SR_ERROR("AnimationTest::TestGraphAssetFormat() : failed to write test file!");
@@ -251,6 +464,13 @@ namespace SR_CORE_NS::Tests {
 
         if (parameters.GetCount() != 2 || !parameters.GetBool("Idle").value_or(false) || !SR_EQUALS(parameters.GetFloat("Speed").value_or(0.f), 1.5f)) {
             SR_ERROR("AnimationTest::TestGraphAssetFormat() : parameters are not loaded!");
+            return false;
+        }
+
+        auto&& pProgram = pGraph->GetProgram();
+        auto&& pBlend = pProgram && pProgram->GetNodes().size() == 2 ? dynamic_cast<const SR_ANIMATIONS_NS::AnimationBlendNode*>(pProgram->GetNodes().front().pNode) : nullptr;
+        if (!pBlend || !SR_EQUALS(pBlend->GetAlpha(), 0.75f)) {
+            SR_ERROR("AnimationTest::TestGraphAssetFormat() : pose graph is not loaded!");
             return false;
         }
 
@@ -934,7 +1154,10 @@ namespace SR_CORE_NS::Tests {
         for (uint32_t i = 0; i < frames; ++i) {
             ++context.frame;
             pose.CopyFrom(referencePose);
+            context.pPose = nullptr;
             machine.Update(context, runtime);
+            context.pPose = &pose;
+            machine.Evaluate(context, runtime);
         }
     }
 
