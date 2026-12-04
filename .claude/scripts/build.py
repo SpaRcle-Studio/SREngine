@@ -5,8 +5,9 @@
 # `cmake --build` of an existing build directory inside the MSVC environment.
 # The full log goes to <build dir>/claude-build.log, stdout gets only a short summary of errors.
 #
-# Usage: python .claude/scripts/build.py [--config debug|release|release-monolithic] [--dir <build dir>]
+# Usage: python .claude/scripts/build.py [--config auto|debug|release|release-monolithic] [--dir <build dir>]
 #                                        [--target SREngine|all|<target>] [--no-configure] [--keep-going] [--clean-pch]
+#   --config auto (default) -> the build directory of the profile the user has selected in CLion
 
 import argparse
 import glob
@@ -16,13 +17,7 @@ import subprocess
 import sys
 import time
 
-ROOT_DIRECTORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-
-DEFAULT_BUILD_DIRECTORIES = {
-    "debug": "cmake-build-debug-visual-studio",
-    "release": "cmake-build-release-visual-studio",
-    "release-monolithic": "cmake-build-release-monolithic",
-}
+from build_config import DEFAULT_BUILD_DIRECTORIES, ROOT_DIRECTORY, FindRunningBuildProcesses, GetBuildDirectory
 
 VSWHERE_PATH = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
 
@@ -125,7 +120,7 @@ def RunStep(name, command, environment, logFile):
 
 def Main():
     parser = argparse.ArgumentParser(description="Configure (with codegen) and build SREngine.")
-    parser.add_argument("--config", choices=sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="debug")
+    parser.add_argument("--config", choices=["auto"] + sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="auto")
     parser.add_argument("--dir", help="build directory (absolute or relative to the repo root)")
     parser.add_argument("--target", default="SREngine", help="SREngine (engine with all its modules), all, or any CMake target")
     parser.add_argument("--no-configure", action="store_true", help="skip CMake reconfigure and codegen")
@@ -133,7 +128,14 @@ def Main():
     parser.add_argument("--clean-pch", action="store_true", help="remove precompiled headers so they are rebuilt (stale PCH errors)")
     arguments = parser.parse_args()
 
-    buildDirectory = os.path.join(ROOT_DIRECTORY, arguments.dir or DEFAULT_BUILD_DIRECTORIES[arguments.config])
+    runningProcesses = FindRunningBuildProcesses()
+    if runningProcesses:
+        print(f"build.py : another build is running ({', '.join(runningProcesses)}), probably from the IDE. "
+              "Two builds in one directory corrupt ninja state; wait for it to finish and retry.")
+        return 3
+
+    buildDirectory, source = GetBuildDirectory(arguments.config, arguments.dir)
+    print(f"build.py : build directory from {source}")
     cache = ReadCache(buildDirectory)
     if cache is None:
         print(f"build.py : no CMakeCache.txt in {buildDirectory}. Configure it once from the IDE first.")

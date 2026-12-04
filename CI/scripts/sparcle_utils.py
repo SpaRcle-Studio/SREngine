@@ -12,13 +12,15 @@ DEFAULT_CPP_TRIVIAL_TYPES = [
 
 class StringStream:
     def __init__(self):
-        self._buffer = ''
+        self._parts = []
 
     def write(self, data):
-        self._buffer += data
+        self._parts.append(data)
 
     def __str__(self):
-        return self._buffer
+        if len(self._parts) > 1:
+            self._parts = [''.join(self._parts)]
+        return self._parts[0] if self._parts else ''
 
 
 def normalize_path(path):

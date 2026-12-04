@@ -3,8 +3,8 @@
 #
 # PreToolUse hook for Bash/PowerShell.
 # Shell edits of sources are always blocked (exit code 2, stderr is shown to the agent).
-# Builds, compilers, codegen, .claude/scripts/build.py|run.py, the engine executable and .bat/.cmd scripts
-# (they may build inside) require user confirmation ("ask"); SRENGINE_ALLOW_BUILD=1 in the
+# Direct calls of build tools and compilers bypass codegen and the user's build directory, so they require
+# user confirmation ("ask"); .claude/scripts/build.py and run.py are allowed. SRENGINE_ALLOW_BUILD=1 in the
 # environment of Claude Code disables this check for the whole session.
 
 import json
@@ -28,13 +28,13 @@ SHELL_EDIT_PATTERNS = [
     (r"\b(Set-Content|Add-Content|Out-File|WriteAllText|WriteAllLines)\b[^|;]*" + SOURCE_EXTENSION, "запись PowerShell в исходник"),
 ]
 
-SHELL_LAUNCHERS = {"cmd", "powershell", "pwsh", "bash", "sh", "start-process"}
+SHELL_LAUNCHERS = {"cmd", "powershell", "pwsh", "bash", "sh"}
 
-SHELL_LAUNCHER_PATTERN = re.compile(
-    r"\b(?:cmd|powershell|pwsh|bash|sh)(?:\.exe)?\s+(?:/[a-z]\s+|//[a-z]\s+|-\w+\s+)*?(?:/c|//c|-c|-command)\s+(?P<quote>[\"'])(?P<body>.*?)(?P=quote)(?=\s|$)",
-    re.IGNORECASE | re.DOTALL)
+SHELL_COMMAND_FLAGS = {"/c", "//c", "/k", "-c", "-command"}
 
-SPLIT_PATTERN = re.compile(r"&&|\|\||[;|\n]|\$\(|`|\(")
+COMMAND_PREFIXES = {"&", "sudo", "time", "call", "start", "exec", "env", "command", "start-process", "-filepath"}
+
+SEPARATORS = ("&&", "||", "$(", ";", "|", "\n", "`", "(", ")")
 
 
 def ReadInput():
@@ -53,31 +53,87 @@ def NormalizeProgram(token):
     return token
 
 
+def SplitSegments(command):
+    """Splits by command separators outside quotes, so text inside string arguments is never treated as a command."""
+    segments = []
+    current = []
+    quote = None
+    index = 0
+
+    while index < len(command):
+        character = command[index]
+
+        if quote:
+            current.append(character)
+            if character == quote:
+                quote = None
+            index += 1
+            continue
+
+        if character == "\\" and index + 1 < len(command) and command[index + 1] in "\"'":
+            current.append(command[index:index + 2])
+            index += 2
+            continue
+
+        if character in "\"'":
+            quote = character
+            current.append(character)
+            index += 1
+            continue
+
+        separator = next((item for item in SEPARATORS if command.startswith(item, index)), None)
+        if separator:
+            segments.append("".join(current))
+            current = []
+            index += len(separator)
+            continue
+
+        current.append(character)
+        index += 1
+
+    segments.append("".join(current))
+    return segments
+
+
+def Tokenize(segment):
+    tokens = []
+    current = []
+    quote = None
+    hasToken = False
+
+    for character in segment:
+        if quote:
+            if character == quote:
+                quote = None
+            else:
+                current.append(character)
+        elif character in "\"'":
+            quote = character
+            hasToken = True
+        elif character.isspace():
+            if hasToken:
+                tokens.append("".join(current))
+                current = []
+                hasToken = False
+        else:
+            current.append(character)
+            hasToken = True
+
+    if hasToken:
+        tokens.append("".join(current))
+
+    return tokens
+
+
 def GetSegmentTokens(segment):
-    tokens = segment.strip().split()
-    while tokens and (tokens[0] in ("&", "sudo", "time", "call", "start", "exec", "env", "command") or re.match(r"^\w+=", tokens[0])):
+    tokens = Tokenize(segment)
+    while tokens and (tokens[0].lower() in COMMAND_PREFIXES or re.match(r"^\w+=", tokens[0])):
         tokens = tokens[1:]
     return tokens
 
 
-def FlattenQuoted(match):
-    return re.sub(r"[\s|;&()`$]+", "_", match.group(0)[1:-1])
-
-
 def FindBuildCommand(command):
-    for match in SHELL_LAUNCHER_PATTERN.finditer(command):
-        nested = FindBuildCommand(match.group("body"))
-        if nested:
-            return nested
-
-    if re.search(r"\b(cmd|powershell|pwsh|bash|sh)(\.exe)?\s+(/c|//c|-c|-command)\b", command, re.IGNORECASE):
-        nestedProgram = re.search(r"\b(cmake|ninja|msbuild|vcvars\w*|devenv)(\.exe|\.bat)?\b", command, re.IGNORECASE)
-        if nestedProgram:
-            return f"запуск `{nestedProgram.group(1).lower()}` во вложенном shell"
-
-    unquoted = re.sub(r"'[^']*'|\"[^\"]*\"", FlattenQuoted, command)
-
-    for segment in SPLIT_PATTERN.split(unquoted):
+    for segment in SplitSegments(command):
         tokens = GetSegmentTokens(segment)
         if not tokens:
             continue
@@ -85,28 +141,15 @@ def FindBuildCommand(command):
         program = NormalizeProgram(tokens[0])
 
         if program in BLOCKED_PROGRAMS or program.startswith("vcvars"):
-            return f"запуск `{program}`"
-
-        if re.search(r"\.(bat|cmd)$", tokens[0].strip("'\""), re.IGNORECASE):
-            return f"запуск скрипта `{program}` (может собирать)"
+            return f"прямой запуск `{program}`"
 
         if program in SHELL_LAUNCHERS:
-            for token in tokens[1:]:
-                if re.search(r"\.(bat|cmd|ps1)['\"]?$", token, re.IGNORECASE):
-                    return f"запуск скрипта `{NormalizeProgram(token)}` (может собирать)"
-
-    if re.search(r"codegen\.py", command, re.IGNORECASE):
-        return "запуск кодогенерации"
-
-    if re.search(r"\.claude[\\/]scripts[\\/]build\.py", command, re.IGNORECASE):
-        return "сборка движка (.claude/scripts/build.py)"
-
-    if re.search(r"\.claude[\\/]scripts[\\/]run\.py", command, re.IGNORECASE):
-        return "запуск движка (.claude/scripts/run.py)"
-
-    if re.search(r"SREngine_[^\s'\"]*\.exe", command, re.IGNORECASE) \
-            and not re.search(r"^\s*(ls|dir|stat|file|du|Get-ChildItem|Get-Item|Test-Path)\b", command, re.IGNORECASE):
-        return "запуск бинарника движка"
+            for index, token in enumerate(tokens[1:], start=1):
+                if token.lower() in SHELL_COMMAND_FLAGS:
+                    nested = FindBuildCommand(" ".join(tokens[index + 1:]))
+                    if nested:
+                        return nested
+                    break
 
     return None
 
@@ -142,7 +185,8 @@ def Main():
 
     buildCommand = FindBuildCommand(command)
     if buildCommand:
-        reason = f"guard_shell.py : {buildCommand} — по CLAUDE.md сборку и запуск делает пользователь. Разрешить этот вызов?"
+        reason = (f"guard_shell.py : {buildCommand} — по CLAUDE.md сборка только через .claude/scripts/build.py "
+                  f"(кодоген и конфигурация пользователя). Разрешить этот вызов?")
         output = {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

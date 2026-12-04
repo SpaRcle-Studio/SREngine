@@ -41,8 +41,27 @@ def collect_files(logger: logger_utils.Logger, context: codegen_context.CodegenC
     tokens = TARGET_TOKENS
     files_for_codegen = []
 
+    analyze_dir = sparcle_utils.normalize_path(context.analyze_dir)
+
+    # от порядка обхода зависит порядок AllIncludes.cxx и регистрации классов
+    prune_by_includes = not context.is_script and len(includes) > 0 and all('/' in inc for inc in includes)
+
     try:
-        for dir_path, _, files in os.walk(context.analyze_dir):
+        for dir_path, dir_names, files in os.walk(analyze_dir):
+            dir_prefix = sparcle_utils.normalize_path(dir_path) + '/'
+
+            kept_dir_names = []
+            for dir_name in dir_names:
+                child_path = dir_prefix + dir_name + '/'
+                if any(ex in child_path for ex in excludes):
+                    continue
+                if prune_by_includes:
+                    relative_child_path = child_path[len(analyze_dir) + 1:]
+                    if not any(inc in child_path or inc.startswith(relative_child_path) for inc in includes):
+                        continue
+                kept_dir_names.append(dir_name)
+            dir_names[:] = kept_dir_names
+
             for name in files:
                 file_path = sparcle_utils.normalize_path(os.path.join(dir_path, name))
 

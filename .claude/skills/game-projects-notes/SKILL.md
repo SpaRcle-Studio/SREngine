@@ -1,14 +1,13 @@
 ---
 name: game-projects-notes
-description: How SREngine game projects work (.srproject, sra scenes and prefabs, AngelScript scripts, engine/game boundary). Use before changing scripting, scenes, prefabs or game project files.
+description: How SREngine game projects work (.srproject, engine/game boundary, networking) and AngelScript scripting. Use before changing scripting, networking or game project files.
 user-invocable: false
 paths:
   - Engine/libs/Scripting/**
   - "**/*.srproject"
   - "**/*.as"
-  - "**/*.prefab"
 ---
 
-Before editing, read [.claude/docs/GameProjects.md](../../docs/GameProjects.md) in full.
+Before editing, read [.claude/docs/GameProjects.md](../../docs/GameProjects.md) and, for scripts or the scripting module, [.claude/docs/Scripting.md](../../docs/Scripting.md) in full.
 
-New non-obvious findings go into `.claude/docs/GameProjects.md`, not here.
+New non-obvious findings go into these files, not here, following the notes rules in CLAUDE.md.

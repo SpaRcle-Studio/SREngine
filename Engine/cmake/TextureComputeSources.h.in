@@ -6,12 +6,13 @@
 #define SR_ENGINE_TEXTURE_COMPUTE_SOURCES_H
 
 namespace SR_CORE_NS::TextureComputeSources {
-    static void Get(uint32_t codec, SR_UTILS_NS::Vector<const char*>& sources) {
-        switch (codec) {
-@SR_CL_CASES@
-            default: return;
-        }
-    }
+    struct CompressedSource {
+        const uint8_t* pData = nullptr;
+        uint32_t compressedSize = 0;
+        uint32_t size = 0;
+    };
+
+@SR_CL_PACKED_SOURCES@
 }
 
 #endif //SR_ENGINE_TEXTURE_COMPUTE_SOURCES_H

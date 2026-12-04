@@ -126,7 +126,16 @@ def generate_class_meta_properties(f, class_structures, class_obj, tabs):
 
     f.write('\t' * (tabs + 1) + f'isPropertiesInited = true;\n\n')
 
+    is_default_instance_declared = False
+
     for index, prop in enumerate(class_obj.variables):
+        has_byte_offset = codegen_context.CODEGEN_ENTT_ENABLED and not prop.virtual and not prop.getter and not prop.setter and not prop.change_callback
+        has_default_from_instance = codegen_context.CODEGEN_ENTT_ENABLED and not prop.default_value and not prop.virtual
+
+        if (has_byte_offset or has_default_from_instance) and not is_default_instance_declared:
+            f.write('\t' * (tabs + 1) + f'SR_MAYBE_UNUSED auto&& pDefaultTypeInstance = DefaultTypeInstance();\n\n')
+            is_default_instance_declared = True
+
         f.write('\t' * (tabs + 1) + f'properties[{index}]')
         f.write('\n' + '\t' * (tabs + 3) + f'.SetName("{prop.name}")')
 
@@ -159,8 +168,8 @@ def generate_class_meta_properties(f, class_structures, class_obj, tabs):
         elif not prop.virtual:
             f.write('\n' + '\t' * (tabs + 3) + f'.SetReturnReference(true, {"true" if prop.read_only else "false"})')
 
-        if codegen_context.CODEGEN_ENTT_ENABLED and not prop.virtual and not prop.getter and not prop.setter and not prop.change_callback:
-            f.write('\n' + '\t' * (tabs + 3) + f'.SetByteOffset(DefaultTypeInstance() ? static_cast<int32_t>(reinterpret_cast<const char*>(&DefaultTypeInstance()->{prop.name}) - reinterpret_cast<const char*>(static_cast<SpaRcle::Utils::SRClass*>(DefaultTypeInstance()))) : INT32_MIN)')
+        if has_byte_offset:
+            f.write('\n' + '\t' * (tabs + 3) + f'.SetByteOffset(pDefaultTypeInstance ? static_cast<int32_t>(reinterpret_cast<const char*>(&pDefaultTypeInstance->{prop.name}) - reinterpret_cast<const char*>(static_cast<SpaRcle::Utils::SRClass*>(pDefaultTypeInstance))) : INT32_MIN)')
 
         if codegen_context.CODEGEN_ENTT_ENABLED:
             type_expression = None
@@ -187,7 +196,7 @@ def generate_class_meta_properties(f, class_structures, class_obj, tabs):
             else:
                 default_value = None
         else:
-            default_value = 'DefaultTypeInstance() ? DefaultTypeInstance()->' + prop.name + ' : ' + f'decltype({class_obj.name}::{prop.name})()'
+            default_value = 'pDefaultTypeInstance ? pDefaultTypeInstance->' + prop.name + ' : ' + f'decltype({class_obj.name}::{prop.name})()'
 
         if codegen_context.CODEGEN_ENTT_ENABLED:
             if default_value:
@@ -564,6 +573,14 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
     f.write('\t' * (tabs + 1) + f'}}\n')
     f.write('\t' * tabs + '}\n\n')
 
+    f.write('\t' * tabs + f'static {class_name}* CastOwner(SpaRcle::Utils::SRClass* pClass) noexcept {{\n')
+    f.write('\t\t#ifdef SR_DEBUG\n')
+    f.write('\t' * (tabs + 1) + f'return dynamic_cast<{class_name}*>(pClass);\n')
+    f.write('\t\t#else\n')
+    f.write('\t' * (tabs + 1) + f'return static_cast<{class_name}*>(pClass);\n')
+    f.write('\t\t#endif\n')
+    f.write('\t' * tabs + '}\n\n')
+
     #f.write('\t' * (tabs + 0) + f'template <typename T> T static SetterSharedSRClassConvert(SpaRcle::Utils::SRClass* pSRClass) {{\n')
     #f.write('\t' * (tabs + 1) + f'if constexpr (SpaRcle::Utils::IsSharedPointerV<T>) {{\n')
     #f.write('\t' * (tabs + 2) + f'if (pSRClass) {{\n')
@@ -591,7 +608,7 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
     for method in class_obj.methods:
         if method.condition:
             f.write('\t' * tabs + f'static auto IsMethodActive_{method.name}(SpaRcle::Utils::SRClass* pClass) {{' + '\n')
-            f.write('\t' * (tabs + 1) + f'{class_name}& This = *dynamic_cast<{class_name}*>(pClass);' + '\n')
+            f.write('\t' * (tabs + 1) + f'{class_name}& This = *CastOwner(pClass);' + '\n')
             f.write('\t' * (tabs + 1) + f'return {method.condition};' + '\n')
             f.write('\t' * tabs + '}\n\n')
 
@@ -599,7 +616,7 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
         if not prop.property_condition:
             continue
         f.write('\t' * tabs + f'static auto IsPropertyActive_{prop.serialize_name}(SpaRcle::Utils::SRClass* pClass) {{' + '\n')
-        f.write('\t' * (tabs + 1) + f'{class_name}& This = *dynamic_cast<{class_name}*>(pClass);' + '\n')
+        f.write('\t' * (tabs + 1) + f'{class_name}& This = *CastOwner(pClass);' + '\n')
         f.write('\t' * (tabs + 1) + f'return {prop.property_condition};' + '\n')
         f.write('\t' * tabs + '}\n\n')
 
@@ -607,7 +624,7 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
         if not prop.load_condition:
             continue
         f.write('\t' * tabs + f'static auto IsPropertyLoadAllowed_{prop.serialize_name}(SpaRcle::Utils::SRClass* pClass) {{' + '\n')
-        f.write('\t' * (tabs + 1) + f'{class_name}& This = *dynamic_cast<{class_name}*>(pClass);' + '\n')
+        f.write('\t' * (tabs + 1) + f'{class_name}& This = *CastOwner(pClass);' + '\n')
         f.write('\t' * (tabs + 1) + f'return {prop.load_condition};' + '\n')
         f.write('\t' * tabs + '}\n\n')
 
@@ -711,7 +728,7 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
 
     for property in class_obj.variables:
         f.write('\t' * tabs + f'static void Set_{property.name}(SpaRcle::Utils::SRClass* pClass, const SpaRcle::Utils::Reflection::Value& value) {{' + '\n')
-        get_class_impl_code = f'dynamic_cast<{class_name}*>(pClass)'
+        get_class_impl_code = 'CastOwner(pClass)'
         bool_do_gen_setter = True
         if property.virtual:
             if not property.setter or not property.getter:
@@ -793,7 +810,7 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
 
         if property.change_callback:
             f.write('\t' * tabs + f'static void OnChange_{property.name}(SpaRcle::Utils::SRClass* pClass) {{' + '\n')
-            f.write('\t' * (tabs + 1) + f'dynamic_cast<{class_name}*>(pClass)->{property.change_callback}();\n')
+            f.write('\t' * (tabs + 1) + f'CastOwner(pClass)->{property.change_callback}();\n')
             f.write('\t' * tabs + '}\n\n')
 
     tabs -= 1
@@ -810,25 +827,20 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
     if len(class_obj.variables) > 0:
         f.write(f'\t' * (tabs + 1) + f'if (meta.isPropertiesInited) {{' + '\n')
         f.write(f'\t' * (tabs + 2) + f'meta.isPropertiesInited = false;' + '\n')
-        f.write(f'\t' * (tabs + 2) + f'for (auto& property : meta.properties) {{' + '\n')
-        f.write(f'\t' * (tabs + 3) + f'property = SpaRcle::Utils::Reflection::Property();' + '\n')
-        f.write(f'\t' * (tabs + 2) + f'}}\n')
+        f.write(f'\t' * (tabs + 2) + f'SpaRcle::Utils::SRClassMeta::ResetProperties(meta.properties);' + '\n')
         f.write(f'\t' * (tabs + 1) + f'}}\n\n')
 
     if len(class_obj.methods) > 0:
         f.write(f'\t' * (tabs + 1) + f'if (meta.isMethodsInited) {{' + '\n')
         f.write(f'\t' * (tabs + 2) + f'meta.isMethodsInited = false;' + '\n')
-        f.write(f'\t' * (tabs + 2) + f'for (auto& method : meta.methods) {{' + '\n')
-        f.write(f'\t' * (tabs + 3) + f'method = SpaRcle::Utils::Reflection::Method();' + '\n')
-        f.write(f'\t' * (tabs + 2) + f'}}\n')
+        f.write(f'\t' * (tabs + 2) + f'SpaRcle::Utils::SRClassMeta::ResetMethods(meta.methods);' + '\n')
         f.write(f'\t' * (tabs + 1) + f'}}\n\n')
 
     f.write(f'\t' * (tabs + 1) + f'if (meta.pDefaultInstance) {{' + '\n')
     f.write(f'\t' * (tabs + 2) + f'if constexpr (std::is_base_of_v<SpaRcle::Utils::Types::RefObjectBase, {class_name}>) {{' + '\n')
     f.write(f'\t' * (tabs + 3) + f'const auto count = dynamic_cast<SpaRcle::Utils::Types::RefObjectBase*>(meta.pDefaultInstance)->GetStrongCount();' + '\n')
     f.write(f'\t' * (tabs + 3) + f'if (count != 0) {{\n')
-    f.write(f'\t' * (tabs + 4) + f'SpaRcle::Utils::Breakpoint();\n')
-    f.write(f'\t' * (tabs + 4) + f'std::cerr << "Warning: Deleting default instance of shared pointer type {class_name} with zero strong references!" << std::endl;\n')
+    f.write(f'\t' * (tabs + 4) + f'SpaRcle::Utils::SRClassMeta::WarnDefaultInstanceHasStrongRefs("{class_name}");\n')
     f.write(f'\t' * (tabs + 3) + f'}}\n')
     f.write(f'\t' * (tabs + 2) + f'}}\n')
     f.write(f'\t' * (tabs + 2) + f'SRDelete(meta.pDefaultInstance);' + '\n')
@@ -1134,6 +1146,11 @@ def generate_enums_registerer_code(logger: logger_utils.Logger, context: codegen
     f.write(f'#endif // SR_CODEGEN_ENUM_MODULE_{context.module_name}_REGISTERER_HPP' + '\n')
 
     codegen_file = os.path.normpath(f'{context.codegen_dir}/../Enum/EnumModuleRegisterer_{context.module_name}.hpp')
+    if os.path.isfile(codegen_file):
+        with open(codegen_file, 'r', encoding='utf8') as old_f:
+            if old_f.read() == str(f):
+                return
+
     with open(codegen_file, 'w', encoding='utf8') as new_f:
         new_f.write(str(f))
 
@@ -1147,7 +1164,7 @@ def generate_enums_code(logger: logger_utils.Logger, context: codegen_context.Co
 
     os.makedirs(os.path.normpath(f'{context.codegen_dir}/../Enum'), exist_ok=True)
 
-    generated_files = set()
+    generated_files = { f'EnumModuleRegisterer_{context.module_name}.hpp' }
     generated = 0
     skipped = 0
 
@@ -1462,8 +1479,8 @@ def generate_meta_module_core_code(logger: logger_utils.Logger, context: codegen
 
         f.write(f'#endif // SR_CODEGEN_SPARCLE_MODULE_{context.module_name.upper()}_CORE_HPP' + '\n')
 
-    if os.path.isfile(context.codegen_dir):
-        with open(full_path, 'w', encoding='utf8') as old_f:
+    if os.path.isfile(full_path):
+        with open(full_path, 'r', encoding='utf8') as old_f:
             if old_f.read() == str(f):
                 logger.log_info(f'Core module is already up to date.')
                 return

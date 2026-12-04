@@ -178,6 +178,12 @@ if (WIN32)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DNOMINMAX")
 endif()
 
+# Детерминированные вычисления должны совпадать между платформами:
+# clang/gcc по умолчанию сливают a * b + c в FMA там, где он есть (ARM64), MSVC с /fp:precise - нет
+if (NOT MSVC)
+    add_compile_options(-ffp-contract=off)
+endif()
+
 option(SR_MSVC_EMBEDDED_DEBUG_INFO "Use /Z7 instead of /Zi to avoid shared PDB contention in parallel builds" ON)
 
 if (MSVC AND SR_MSVC_EMBEDDED_DEBUG_INFO)

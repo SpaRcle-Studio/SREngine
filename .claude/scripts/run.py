@@ -4,10 +4,11 @@
 # Runs the built SREngine executable (unit tests in headless mode by default) with a timeout.
 # The full output goes to <build dir>/claude-run.log, stdout gets only a short summary.
 #
-# Usage: python .claude/scripts/run.py [--config debug|release] [--dir <build dir>] [--timeout <seconds>]
-#                                      [--editor] [-- <engine arguments>]
-#   no engine arguments  -> --unit-tests --headless (as in CI)
-#   --editor             -> run without arguments (editor with window), only on explicit user request
+# Usage: python .claude/scripts/run.py [--config auto|debug|release|release-monolithic] [--dir <build dir>]
+#                                      [--timeout <seconds>] [--editor] [-- <engine arguments>]
+#   --config auto (default) -> the build directory of the profile the user has selected in CLion
+#   no engine arguments     -> --unit-tests --headless (as in CI)
+#   --editor                -> run without arguments (editor with window), only on explicit user request
 
 import argparse
 import glob
@@ -17,12 +18,7 @@ import subprocess
 import sys
 import time
 
-ROOT_DIRECTORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-
-DEFAULT_BUILD_DIRECTORIES = {
-    "debug": "cmake-build-debug-visual-studio",
-    "release": "cmake-build-release-visual-studio",
-}
+from build_config import DEFAULT_BUILD_DIRECTORIES, GetBuildDirectory
 
 DEFAULT_TEST_ARGUMENTS = ["--unit-tests", "--headless"]
 
@@ -45,14 +41,15 @@ def FindExecutable(buildDirectory):
 
 def Main():
     parser = argparse.ArgumentParser(description="Run the built SREngine executable (unit tests by default).")
-    parser.add_argument("--config", choices=sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="debug")
+    parser.add_argument("--config", choices=["auto"] + sorted(DEFAULT_BUILD_DIRECTORIES.keys()), default="auto")
     parser.add_argument("--dir", help="build directory (absolute or relative to the repo root)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds before the process is killed")
     parser.add_argument("--editor", action="store_true", help="run the editor without arguments")
     parser.add_argument("engine_arguments", nargs=argparse.REMAINDER, help="arguments after -- are passed to the engine")
     arguments = parser.parse_args()
 
-    buildDirectory = os.path.join(ROOT_DIRECTORY, arguments.dir or DEFAULT_BUILD_DIRECTORIES[arguments.config])
+    buildDirectory, source = GetBuildDirectory(arguments.config, arguments.dir)
+    print(f"run.py : build directory from {source}")
     executablePath = FindExecutable(buildDirectory)
     if not executablePath:
         print(f"run.py : no Bin/SREngine_*.exe in {buildDirectory}. Build it first (/build).")

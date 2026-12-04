@@ -8,6 +8,6 @@ paths:
   - "**/*.mat"
 ---
 
-Before editing, read [.claude/docs/Scenes.md](../../docs/Scenes.md) in full. Scripts and the engine/game boundary are in [.claude/docs/GameProjects.md](../../docs/GameProjects.md).
+Before editing, read [.claude/docs/Scenes.md](../../docs/Scenes.md) in full. Scripts on objects — [.claude/docs/Scripting.md](../../docs/Scripting.md).
 
-New non-obvious findings go into `.claude/docs/Scenes.md`, not here.
+New non-obvious findings go into `.claude/docs/Scenes.md`, not here, following the notes rules in CLAUDE.md.
