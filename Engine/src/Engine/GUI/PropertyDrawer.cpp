@@ -382,30 +382,29 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
-        auto&& pOptionalBase = value.GetOptionalBase();
-        if (pOptionalBase) {
+        if (const auto optional = value.AsOptional()) {
             if (!m_valueDrawer) {
-                SR_UTILS_NS::Reflection::Value optionalValue = pOptionalBase->GetReflectionValue();
+                SR_UTILS_NS::Reflection::Value optionalValue = optional.CopyValue();
                 SR_UTILS_NS::StringAtom inspector = GetValueInspector(optionalValue);
                 m_valueDrawer = SR_UTILS_NS::Factory::Instance().Create<PropertyDrawerBase>(inspector);
             }
 
             if (m_valueDrawer) {
-                bool hasValue = pOptionalBase->HasValue();
+                bool hasValue = optional.HasValue();
                 if (SR_IMMEDIATE_GUI_NS::Checkbox("##Checkbox", &hasValue)) {
                     BeginChange(context, feedback);
                     if (!hasValue) {
-                        pOptionalBase->Reset();
+                        optional.Reset();
                     }
                     else {
-                        pOptionalBase->SetValue(pOptionalBase->GetReflectionValue());
+                        optional.SetValue(optional.CopyValue().AsRef());
                     }
                 }
 
                 SR_IMMEDIATE_GUI_NS::SameLine();
                 SR_IMMEDIATE_GUI_NS::PushID("Value");
 
-                SR_UTILS_NS::Reflection::Value optionalValue = pOptionalBase->GetReflectionValue();
+                SR_UTILS_NS::Reflection::Value optionalValue = optional.CopyValue();
 
                 SR_GRAPH_GUI_NS::ImGuiDisabledLockGuard lock(!hasValue);
                 m_valueContext = context;
@@ -421,7 +420,7 @@ namespace SR_CORE_GUI_NS {
 
                 if (elementFeedback.isChanged) {
                     feedback.isChanged = true;
-                    pOptionalBase->SetValue(optionalValue);
+                    optional.SetValue(optionalValue.AsRef());
                 }
 
                 SR_IMMEDIATE_GUI_NS::PopID();

@@ -296,10 +296,10 @@ namespace SR_SCRIPTING_NS {
             return;
         }
 
-        if (auto&& pOptional = value.GetOptionalBase()) {
-            serializer.WriteBool(pOptional->HasValue(), SR_UTILS_NS::SerializationId::Create("hasValue"));
-            if (pOptional->HasValue()) {
-                SaveAngelScriptValue(pOptional->GetReflectionValue(), serializer);
+        if (const auto optional = value.AsOptional()) {
+            serializer.WriteBool(optional.HasValue(), SR_UTILS_NS::SerializationId::Create("hasValue"));
+            if (optional.HasValue()) {
+                SaveAngelScriptValue(optional.CopyValue(), serializer);
             }
             return;
         }
@@ -435,10 +435,10 @@ namespace SR_SCRIPTING_NS {
             return pSerializable && pSerializable->Load(deserializer);
         }
 
-        if (auto&& pOptional = value.GetOptionalBase()) {
+        if (const auto optional = value.AsOptional()) {
             bool hasValue = false;
             deserializer.ReadBool(hasValue, SR_UTILS_NS::SerializationId::Create("hasValue"));
-            pOptional->Reset();
+            optional.Reset();
             if (!hasValue) {
                 return true;
             }
@@ -446,8 +446,7 @@ namespace SR_SCRIPTING_NS {
             if (!element || !LoadAngelScriptValue(element, deserializer)) {
                 return false;
             }
-            pOptional->SetValue(element);
-            return true;
+            return optional.SetValue(element.AsRef());
         }
 
         if (info.IsContainer()) {

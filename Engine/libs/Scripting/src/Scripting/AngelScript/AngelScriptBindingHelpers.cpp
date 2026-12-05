@@ -1007,19 +1007,19 @@ namespace SR_SCRIPTING_NS {
                 return;
             }
 
-            if (auto&& pOptional = value.GetOptionalBase()) {
+            if (const auto optional = value.AsOptional()) {
                 if (operation == AngelScriptBindings::Operation::HasValue) {
-                    pCall->SetReturnByte(pOptional->HasValue());
+                    pCall->SetReturnByte(optional.HasValue());
                 }
                 else if (operation == AngelScriptBindings::Operation::Reset) {
-                    pOptional->Reset();
+                    optional.Reset();
                 }
                 else if (operation == AngelScriptBindings::Operation::Get) {
-                    if (!pOptional->HasValue()) {
+                    if (!optional.HasValue()) {
                         Exception("Optional has no value");
                         return;
                     }
-                    pBindings->Return(pCall, pOptional->GetReflectionValue());
+                    pBindings->Return(pCall, optional.CopyValue());
                 }
                 else {
                     auto source = pBindings->Read(pCall, 0, *value.GetTypeInfo().pNext[0]);
@@ -1027,7 +1027,7 @@ namespace SR_SCRIPTING_NS {
                         Exception("Invalid Optional value");
                         return;
                     }
-                    pOptional->SetValue(source);
+                    optional.SetValue(source.AsRef());
                 }
                 return;
             }

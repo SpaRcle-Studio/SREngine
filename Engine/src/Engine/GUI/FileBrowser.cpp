@@ -329,9 +329,8 @@ namespace SR_CORE_NS::GUI {
                 m_dirtySelectedDir = true;
                 m_dirtyFoldersTree = true;
             }
-
-            SR_IMMEDIATE_GUI_NS::EndChild();
         }
+        SR_IMMEDIATE_GUI_NS::EndChild();
 
         SR_IMMEDIATE_GUI_NS::PopStyleVar(2);
     }
@@ -498,9 +497,8 @@ namespace SR_CORE_NS::GUI {
 
             CheckHovered();
             CheckFocused();
-
-            SR_IMMEDIATE_GUI_NS::EndChild();
         }
+        SR_IMMEDIATE_GUI_NS::EndChild();
     }
 
     void FileBrowser::Draw() {

@@ -2,7 +2,6 @@
 name: new-file
 description: Create a new SREngine C++ header/source pair with the correct location, header comment, include guard, includes and codegen include.
 argument-hint: "<Module>/<Path>/<Name> [reflected]"
-disable-model-invocation: true
 ---
 
 Create the file pair for `$ARGUMENTS` following CLAUDE.md:

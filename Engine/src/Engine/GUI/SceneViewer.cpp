@@ -139,27 +139,28 @@ namespace SR_CORE_GUI_NS {
         }
 
         const static SR_UTILS_NS::StringAtom firstFrameKey = "IsFirstFrame";
-        if (!SR_UTILS_NS::StoreUtils::Temp::GetBool(firstFrameKey) && SR_IMMEDIATE_GUI_NS::BeginChild("ViewerTexture"))
-        {
-            m_windowSize = SR_MATH_NS::Vector2(static_cast<int32_t>(SR_IMMEDIATE_GUI_NS::GetWindowSize().x), static_cast<int32_t>(SR_IMMEDIATE_GUI_NS::GetWindowSize().y));
+        if (!SR_UTILS_NS::StoreUtils::Temp::GetBool(firstFrameKey)) {
+            if (SR_IMMEDIATE_GUI_NS::BeginChild("ViewerTexture")) {
+                m_windowSize = SR_MATH_NS::Vector2(static_cast<int32_t>(SR_IMMEDIATE_GUI_NS::GetWindowSize().x), static_cast<int32_t>(SR_IMMEDIATE_GUI_NS::GetWindowSize().y));
 
-            if (!UpdateViewSize() && pCamera && m_id != SR_ID_INVALID && pCamera->IsActive())
-            {
-                if (GetSubWidget<SceneTools>()->GetViewMode() == EditorSceneViewMode::WindowSize) {
-                    DrawTexture(m_windowSize, m_window->GetSize().Cast<int32_t>(), m_id, true);
-                }
-                else if (GetSubWidget<SceneTools>()->GetViewMode() == EditorSceneViewMode::FreeAspect) {
-                    DrawTexture(m_windowSize, m_windowSize, m_id, true);
+                if (!UpdateViewSize() && pCamera && m_id != SR_ID_INVALID && pCamera->IsActive())
+                {
+                    if (GetSubWidget<SceneTools>()->GetViewMode() == EditorSceneViewMode::WindowSize) {
+                        DrawTexture(m_windowSize, m_window->GetSize().Cast<int32_t>(), m_id, true);
+                    }
+                    else if (GetSubWidget<SceneTools>()->GetViewMode() == EditorSceneViewMode::FreeAspect) {
+                        DrawTexture(m_windowSize, m_windowSize, m_id, true);
+                    }
+                    else {
+                        DrawTexture(m_windowSize, pCamera->GetViewportSize().Cast<int32_t>(), m_id, true);
+                    }
+
+                    CheckFocused();
+                    CheckHovered();
                 }
                 else {
-                    DrawTexture(m_windowSize, pCamera->GetViewportSize().Cast<int32_t>(), m_id, true);
+                    SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.f, 0.f, 0.f), "Invalid framebuffer or camera is not active!");
                 }
-
-                CheckFocused();
-                CheckHovered();
-            }
-            else {
-                SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.f, 0.f, 0.f), "Invalid framebuffer or camera is not active!");
             }
             SR_IMMEDIATE_GUI_NS::EndChild();
         }

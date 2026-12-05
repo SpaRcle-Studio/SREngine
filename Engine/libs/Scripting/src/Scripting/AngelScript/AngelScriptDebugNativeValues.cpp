@@ -126,10 +126,10 @@ namespace SR_SCRIPTING_NS::AngelScriptDebugNativeValues {
             result.emplace_back(Child{"value", payload.Ref()});
             return result;
         }
-        if (auto&& pOptional = value.GetOptionalBase()) {
-            result.emplace_back(Child{"hasValue", SR_UTILS_NS::Reflection::Value::Create(pOptional->HasValue())});
-            if (pOptional->HasValue()) {
-                result.emplace_back(Child{"value", pOptional->GetReflectionValue()});
+        if (const auto optional = value.AsOptional()) {
+            result.emplace_back(Child{"hasValue", SR_UTILS_NS::Reflection::Value::Create(optional.HasValue())});
+            if (optional.HasValue()) {
+                result.emplace_back(Child{"value", optional.CopyValue()});
             }
             return result;
         }

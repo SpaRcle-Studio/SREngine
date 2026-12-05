@@ -532,9 +532,8 @@ namespace SR_CORE_GUI_NS {
                 SyncVisualToLogic();
                 ApplyPendingRemoves();
             }
-
-            SR_IMMEDIATE_GUI_NS::EndChild();
         }
+        SR_IMMEDIATE_GUI_NS::EndChild();
 
         if (m_serializer && !SR_UTILS_NS::Input::Instance().GetKey(SR_UTILS_NS::KeyCode::MouseLeft)) {
             auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();

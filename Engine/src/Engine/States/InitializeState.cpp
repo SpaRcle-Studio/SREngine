@@ -107,7 +107,10 @@ namespace SR_CORE_NS {
     void InitializeState::FinalizeImpl() {
         Engine::Ptr pEngine = (Engine*)SR_UTILS_NS::StoreUtils::Temp::GetPointer("Engine");
 
-        if (auto&& pWindow = pEngine->GetMainWindow()) {
+        auto&& pWindow = pEngine->GetMainWindow();
+        auto&& pWindowImpl = pWindow ? pWindow->GetImplementation<SR_GRAPH_NS::BasicWindowImpl>() : nullptr;
+
+        if (pWindow && pWindowImpl && pWindowImpl->GetType() != SR_GRAPH_NS::WindowType::Headless) {
             if (!pWindow->GetSize().HasZero()) {
                 SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowWidth", pWindow->GetSize().x);
                 SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowHeight", pWindow->GetSize().y);

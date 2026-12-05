@@ -40,9 +40,9 @@ namespace SR_SCRIPTING_NS {
                 }
                 return true;
             }
-            if (auto&& pOptional = value.GetOptionalBase()) {
-                if (pOptional->HasValue()) {
-                    visitor(pOptional->GetReflectionValue().AsRef());
+            if (const auto optional = value.AsOptional()) {
+                if (const auto element = optional.GetValue()) {
+                    visitor(element);
                 }
                 return true;
             }
