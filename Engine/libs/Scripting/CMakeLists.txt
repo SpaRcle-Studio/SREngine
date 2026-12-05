@@ -98,7 +98,6 @@ endif()
 
 target_include_directories(Scripting PUBLIC inc)
 target_include_directories(Scripting PUBLIC libs/EvoScript/Core/inc)
-target_include_directories(Scripting PUBLIC ${SR_CMAKE_ROOT_SOURCE_DIRECTORY}/Engine/libs/Utils/libs/tree-sitter/lib/include)
 target_include_directories(Scripting PUBLIC libs)
 
 if (SR_USE_PCH)

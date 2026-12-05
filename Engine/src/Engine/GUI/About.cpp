@@ -95,8 +95,8 @@ namespace SR_CORE_GUI_NS {
         static constexpr std::array<const char*, 24> libraries = {
             "Vulkan", "EvoVulkan", "WebGPU", "Dear ImGui", "ImPlot", "PhysX",
             "Box2D", "OpenAL Soft", "Assimp", "AngelScript", "FreeType", "HarfBuzz",
-            "msdfgen", "glslang", "KTX", "Yoga", "SDL", "meshoptimizer",
-            "Tracy", "fmt", "curl", "OpenSSL", "zlib", "tree-sitter"
+            "msdfgen", "glslang", "KTX", "SDL", "meshoptimizer",
+            "Tracy", "fmt", "curl", "OpenSSL", "zlib"
         };
         EditorBanner::Tags(libraries);
 
