@@ -239,6 +239,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestMachineWithoutPose() const;
         SR_NODISCARD bool TestBlendByIntRetarget() const;
         SR_NODISCARD bool TestRetargetAlignment() const;
+        SR_NODISCARD bool TestRetargetTwoBoneIK() const;
         SR_NODISCARD bool TestBlendSpaceOrder() const;
         SR_NODISCARD bool TestScalarWrite() const;
         SR_NODISCARD bool TestSubGraphSharedInput() const;

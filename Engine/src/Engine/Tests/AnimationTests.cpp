@@ -19,6 +19,7 @@
 #include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/Skeleton.h>
 #include <Graphics/Animations/Retarget/RetargetReferencePoseDeltaAlgorithm.h>
+#include <Graphics/Animations/Retarget/RetargetIKCorrection.h>
 
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
@@ -390,6 +391,10 @@ namespace SR_CORE_NS::Tests {
         }
 
         if (!TestRetargetAlignment()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestRetargetTwoBoneIK()) {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
@@ -1422,6 +1427,55 @@ namespace SR_CORE_NS::Tests {
         const SR_MATH_NS::FVector3 alignedUp = symmetric * up;
         if (SR_MATH_NS::Abs(alignedUp.x) > 0.01f) {
             SR_ERROR("AnimationTest::TestRetargetAlignment() : symmetric directions tilt the symmetry axis sideways, x = {}!", alignedUp.x);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestRetargetTwoBoneIK() const {
+        auto&& checkSolve = [](const SR_MATH_NS::FVector3& midPos, const SR_MATH_NS::FVector3& tipPos, const SR_MATH_NS::FVector3& targetPos, SR_UTILS_NS::StringView name) {
+            const SR_MATH_NS::FVector3 rootPos = SR_MATH_NS::FVector3::Zero();
+            const SR_MATH_NS::FVector3 bendDirection = SR_MATH_NS::FVector3(0.f, 0.f, 1.f);
+            const SR_MATH_NS::Quaternion rootOriginal = SR_MATH_NS::Quaternion::AngleAxis(30.f, SR_MATH_NS::FVector3(0.3f, 1.f, 0.2f).Normalized());
+            const SR_MATH_NS::Quaternion midOriginal = SR_MATH_NS::Quaternion::AngleAxis(-50.f, SR_MATH_NS::FVector3(1.f, 0.4f, -0.3f).Normalized());
+
+            SR_MATH_NS::Quaternion rootWorld = rootOriginal;
+            SR_MATH_NS::Quaternion midWorld = midOriginal;
+            SR_ANIMATIONS_NS::RetargetIKCorrection::SolveTwoBoneRotations(rootPos, midPos, tipPos, targetPos, bendDirection, rootWorld, midWorld);
+
+            const SR_MATH_NS::FVector3 solvedMid = rootPos + rootWorld * (rootOriginal.Inverse() * (midPos - rootPos));
+            const SR_MATH_NS::FVector3 solvedTip = solvedMid + midWorld * (midOriginal.Inverse() * (tipPos - midPos));
+            if ((solvedTip - targetPos).Magnitude() > 0.001f) {
+                SR_ERROR("AnimationTest::TestRetargetTwoBoneIK() : {} - tip misses the target by {}!", name, (solvedTip - targetPos).Magnitude());
+                return false;
+            }
+
+            /// изменение локального поворота середины - вращение вокруг одной оси, лежащей поперёк плоскости сгиба
+            const SR_MATH_NS::Quaternion localChange = (rootWorld.Inverse() * midWorld * (rootOriginal.Inverse() * midOriginal).Inverse()).NormalizeSafe();
+            const SR_MATH_NS::FVector3 solvedUpper = (solvedMid - rootPos).Normalized();
+            const SR_MATH_NS::FVector3 solvedLower = (solvedTip - solvedMid).Normalized();
+            const SR_MATH_NS::FVector3 solvedHinge = rootWorld.Inverse() * SR_MATH_NS::FVector3::Cross(solvedUpper, solvedLower).Normalized();
+            if ((localChange * solvedHinge - solvedHinge).Magnitude() > 0.001f) {
+                SR_ERROR("AnimationTest::TestRetargetTwoBoneIK() : {} - middle joint is twisted, not only bent!", name);
+                return false;
+            }
+
+            const SR_MATH_NS::FVector3 targetDirection = targetPos.Normalized();
+            const SR_MATH_NS::FVector3 midOffset = SR_MATH_NS::ProjectOnPlane(solvedMid - rootPos, targetDirection);
+            if (SR_MATH_NS::FVector3::Dot(midOffset, SR_MATH_NS::ProjectOnPlane(bendDirection, targetDirection)) <= 0.f) {
+                SR_ERROR("AnimationTest::TestRetargetTwoBoneIK() : {} - middle joint bends away from the bend direction!", name);
+                return false;
+            }
+
+            return true;
+        };
+
+        if (!checkSolve(SR_MATH_NS::FVector3(0.f, -0.45f, 0.05f), SR_MATH_NS::FVector3(0.f, -0.88f, 0.f), SR_MATH_NS::FVector3(0.15f, -0.55f, 0.25f), "bent")) {
+            return false;
+        }
+
+        if (!checkSolve(SR_MATH_NS::FVector3(0.f, -0.45f, 0.f), SR_MATH_NS::FVector3(0.f, -0.9f, 0.f), SR_MATH_NS::FVector3(0.f, -0.6f, 0.1f), "straight")) {
             return false;
         }
 
