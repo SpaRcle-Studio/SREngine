@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS` (default: `auto` — the user's current configuration, u
    ```
    - `--config auto` (default) picks the same build directory as `/build`; pass another configuration only if the user asked for it.
    - Without engine arguments it runs `--unit-tests --headless`, the same as CI (`.github/workflows/WindowsTestsCI.yml`): exit code 0 = success.
-   - Engine CLI (`Utils/Common/CLIManager.h`): flags `--unit-tests`, `--continue-after-tests`, `--headless`, `--validation`, `--error-warn-as-assert`, `--disable-editor`, `--no-gpu-assist`; options `--resources <dir>`, `--log-dir <dir>`, `--run-scene <scene>`; the first non-option argument is a project file.
+   - Engine CLI (`Utils/Common/CLIManager.h`): flags `--unit-tests`, `--continue-after-tests`, `--headless`, `--validation`, `--error-warn-as-assert`, `--disable-editor`, `--no-gpu-assist`; options `--resources <dir>`, `--log-dir <dir>`, `--run-scene <scene>` (path from `Resources`), `--window-rect x,y,width,height` (main window geometry; the saved user geometry is neither applied nor overwritten); the first non-option argument is a project file.
    - Run the editor with a window (`--editor`) only if the user asked for exactly that; it does not exit by itself — use a short `--timeout` or tell the user to close it.
    - Do not run the exe directly or with your own scripts: the timeout and the log summary are in the script.
 2. If sources changed after the last build, build first (`/build`), otherwise the tests check old code.

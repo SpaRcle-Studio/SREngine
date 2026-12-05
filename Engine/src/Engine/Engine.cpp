@@ -361,7 +361,9 @@ namespace SR_CORE_NS {
                 m_cmdManager->Clear();
             }
 
-            if (m_engineScene && m_engineScene->pScene) {
+            /// Запущенная сцена и ее копия для запуска хранят игровое состояние, а не редактируемое
+            if (m_engineScene && m_engineScene->pScene && !m_isActive
+                && !m_engineScene->pScene->GetPath().Contains(SR_WORLD_NS::Scene::RuntimeScenePath)) {
                 m_engineScene->pScene->SaveScene();
             }
 
@@ -397,7 +399,12 @@ namespace SR_CORE_NS {
         auto&& optionPath = SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::RunScene);
         if (optionPath.has_value()) {
             SR_LOG("Engine::LoadStartupScene() : command line option to run scene detected: {}", optionPath.value());
-            RunSceneGameMode(optionPath.value(), true);
+
+            SR_UTILS_NS::Path scenePath(optionPath.value());
+            if (!scenePath.IsFile()) {
+                scenePath = CoreResLoader::GetResPath().Concat(scenePath);
+            }
+            RunSceneGameMode(scenePath, true);
         }
         else if (SR_UTILS_NS::StoreUtils::Temp::GetBool("ApplicationIsGame")) {
             if (auto&& pSettings = CoreResLoader::Load<ProjectSettings>(".srproject")) {
@@ -427,14 +434,20 @@ namespace SR_CORE_NS {
         }
     }
 
-    void Engine::RunSceneGameMode(const SR_UTILS_NS::Path& path, bool gameMode) {
+    bool Engine::RunSceneGameMode(const SR_UTILS_NS::Path& path, bool gameMode) {
         SR_TRACY_ZONE;
-        SR_WORLD_NS::Scene::PlayScene(path);
+
+        if (!SR_WORLD_NS::Scene::PlayScene(path)) {
+            SR_ERROR("Engine::RunSceneGameMode() : failed to run scene \"{}\"", path);
+            return false;
+        }
+
         if (gameMode) {
             SetGameMode(true);
         }
         SetActive(true);
         SR_LOG("Engine::RunSceneGameMode() : running scene \"{}\"...", path);
+        return true;
     }
 
     void Engine::SetGameMode(bool enabled) {

@@ -13,6 +13,7 @@
 
 #include <Scripting/Base/ScriptSystem.h>
 
+#include <Utils/Common/CLIManager.h>
 #include <Utils/Common/StoreUtils.h>
 #include <Utils/Platform/Platform.h>
 #include <Utils/TaskManager/TaskManager.h>
@@ -54,7 +55,23 @@ namespace SR_CORE_NS {
                 SR_UTILS_NS::StoreUtils::User::GetInt("MainWindowPosY", SR_INT32_MAX)
             );
 
-            if (!resolution.HasZero() && position.x != SR_INT32_MAX && position.y != SR_INT32_MAX) {
+            const auto windowRect = SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::WindowRect);
+
+            if (windowRect.has_value()) {
+                int32_t x = 0;
+                int32_t y = 0;
+                int32_t width = 0;
+                int32_t height = 0;
+
+                if (std::sscanf(windowRect.value().c_str(), "%d,%d,%d,%d", &x, &y, &width, &height) == 4 && width > 0 && height > 0) {
+                    pWindowImpl->Move(x, y);
+                    pWindowImpl->Resize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+                }
+                else {
+                    SR_ERROR("InitializeState::Execute() : invalid --window-rect \"{}\", expected x,y,width,height", windowRect.value());
+                }
+            }
+            else if (!resolution.HasZero() && position.x != SR_INT32_MAX && position.y != SR_INT32_MAX) {
                 const bool isMaximized = SR_UTILS_NS::StoreUtils::User::GetBool("MainWindowIsMaximized", false);
 
                 pWindowImpl->Move(position.x, position.y);
@@ -110,7 +127,10 @@ namespace SR_CORE_NS {
         auto&& pWindow = pEngine->GetMainWindow();
         auto&& pWindowImpl = pWindow ? pWindow->GetImplementation<SR_GRAPH_NS::BasicWindowImpl>() : nullptr;
 
-        if (pWindow && pWindowImpl && pWindowImpl->GetType() != SR_GRAPH_NS::WindowType::Headless) {
+        /// Окно, заданное --window-rect, не меняет сохраненную пользователем геометрию
+        const bool isWindowRectGiven = SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::WindowRect).has_value();
+
+        if (pWindow && pWindowImpl && pWindowImpl->GetType() != SR_GRAPH_NS::WindowType::Headless && !isWindowRectGiven) {
             if (!pWindow->GetSize().HasZero()) {
                 SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowWidth", pWindow->GetSize().x);
                 SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowHeight", pWindow->GetSize().y);

@@ -168,7 +168,10 @@ namespace SR_CORE_NS::GUI {
 
         SR_LOG("SceneRunner::PlayScene() : playing scene \"" + m_lastPath.ToString() + "\"");
 
-        pEngine->RunSceneGameMode(m_lastPath, false);
+        if (!pEngine->RunSceneGameMode(m_lastPath, false)) {
+            return false;
+        }
+
         m_scenePath = m_lastPath;
         return true;
     }
