@@ -206,13 +206,74 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
+    void PropertyDrawerBase::BeginChange(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, bool drag) {
+        if (context.onBeforeChangeCallback) {
+            context.onBeforeChangeCallback(drag);
+        }
+        feedback.isChanged = true;
+    }
+
+    const SR_UTILS_NS::Reflection::Value& PropertyDrawerBase::GetPropertyResetValue(const PropertyDrawerContext& context) {
+        auto&& property = context.GetProperty();
+        return property.GetResetValue() ? property.GetResetValue() : property.GetDefaultValue();
+    }
+
+    bool PropertyDrawerBase::DrawResetTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, SR_UTILS_NS::Reflection::Value& value) {
+        return DrawResetTitle(context, feedback, value, SR_MATH_NS::FVector2(context.fieldTitleWidth, context.fieldHeight));
+    }
+
+    bool PropertyDrawerBase::DrawResetTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, SR_UTILS_NS::Reflection::Value& value, const SR_MATH_NS::FVector2& size) {
+        const bool isReset = SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), size) && context.pProperty;
+        if (isReset) {
+            BeginChange(context, feedback);
+            value = GetPropertyResetValue(context).Copy();
+        }
+        DrawTitleContextMenu(context, feedback);
+        return isReset;
+    }
+
+    void PropertyDrawerBase::DrawFoldArrow(bool isOpened, const SR_MATH_NS::FVector2& offset) {
+        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
+        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
+        const auto arrowPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow) + offset;
+        const auto direction = isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
+        SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), direction, 1.f);
+    }
+
+    bool PropertyDrawerBase::DrawFoldButton(bool& isOpened, const char* label, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& arrowOffset) {
+        DrawFoldArrow(isOpened, arrowOffset);
+
+        const uint32_t stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
+        const bool isClicked = SR_IMMEDIATE_GUI_NS::Button(label, size);
+        if (isClicked) {
+            isOpened = !isOpened;
+        }
+        SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+
+        return isClicked;
+    }
+
+    bool PropertyDrawerBase::DrawFoldTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, bool& isOpened, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& arrowOffset) {
+        DrawFoldArrow(isOpened, arrowOffset);
+
+        const uint32_t stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
+        const bool isClicked = SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), size);
+        if (isClicked) {
+            isOpened = !isOpened;
+        }
+        DrawTitleContextMenu(context, feedback);
+        SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+
+        return isClicked;
+    }
+
     SR_UTILS_NS::Optional<uint64_t> PropertyDrawerBase::SearchComboBox(const PropertyDrawerContext& context, const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>& types, bool& comboOpened,
                                             SR_UTILS_NS::Optional<SR_UTILS_NS::StringAtom> activeType, SR_UTILS_NS::StringView defaultValue
     ) {
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>::const_iterator pTypeIt = types.end();
 
         if (activeType) {
-            pTypeIt = std::find(types.begin(), types.end(), activeType);
+            pTypeIt = std::find(types.begin(), types.end(), *activeType);
         }
 
         SR_UTILS_NS::Optional<uint64_t> selectedIndex;
@@ -279,29 +340,15 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-            }
-            DrawTitleContextMenu(context, feedback);
-
+            DrawResetTitle(context, feedback, value);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
         if (auto&& bValue = value.Cast<bool>()) {
             bool isChecked = *bValue;
             if (SR_IMMEDIATE_GUI_NS::Checkbox("##Checkbox", &isChecked)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
+                BeginChange(context, feedback);
                 *bValue = isChecked;
-                feedback.isChanged = true;
             }
         }
         else {
@@ -331,18 +378,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-            }
-            DrawTitleContextMenu(context, feedback);
-
+            DrawResetTitle(context, feedback, value);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -357,16 +393,13 @@ namespace SR_CORE_GUI_NS {
             if (m_valueDrawer) {
                 bool hasValue = pOptionalBase->HasValue();
                 if (SR_IMMEDIATE_GUI_NS::Checkbox("##Checkbox", &hasValue)) {
-                    if (context.onBeforeChangeCallback) {
-                        context.onBeforeChangeCallback(false);
-                    }
+                    BeginChange(context, feedback);
                     if (!hasValue) {
                         pOptionalBase->Reset();
                     }
                     else {
                         pOptionalBase->SetValue(pOptionalBase->GetReflectionValue());
                     }
-                    feedback.isChanged = true;
                 }
 
                 SR_IMMEDIATE_GUI_NS::SameLine();
@@ -524,18 +557,8 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
         if (!context.pValue) {
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-            }
-            DrawTitleContextMenu(context, feedback);
+            DrawResetTitle(context, feedback, value);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -568,11 +591,8 @@ namespace SR_CORE_GUI_NS {
             }
 
             if (SR_IMMEDIATE_GUI_NS::DragScalar("", dataType, &dataTypeUnion, drag, pMin, pMax)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(true);
-                }
+                BeginChange(context, feedback, true);
                 SR_IMMEDIATE_GUI_NS::WriteDataType(pValue, dataType, dataTypeUnion);
-                feedback.isChanged = true;
             }
         }
         else {
@@ -606,17 +626,9 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-        if (!context.pValue && SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(false);
-            }
-            feedback.isChanged = true;
-            value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-            value = value.Copy();
+        if (!context.pValue) {
+            DrawResetTitle(context, feedback, value);
         }
-        DrawTitleContextMenu(context, feedback);
 
         const float_t drag = context.GetEditorParams().GetDragSpeed();
 
@@ -631,22 +643,16 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::SameLine();
 
             if (SR_IMMEDIATE_GUI_NS::DragFloat3("Min", &min.x, drag)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(true);
-                }
+                BeginChange(context, feedback, true);
                 pAABB->SetMin(min);
-                feedback.isChanged = true;
             }
 
             SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.fieldTitleWidth, 0.0f));
             SR_IMMEDIATE_GUI_NS::SameLine();
 
             if (SR_IMMEDIATE_GUI_NS::DragFloat3("Max", &max.x, drag)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(true);
-                }
+                BeginChange(context, feedback, true);
                 pAABB->SetMax(max);
-                feedback.isChanged = true;
             }
 
             SR_IMMEDIATE_GUI_NS::PopItemWidth();
@@ -734,17 +740,8 @@ namespace SR_CORE_GUI_NS {
                     SR_MIN(context.fieldTitleWidth > 0.f ? context.fieldTitleWidth : 30.f, totalWidth);
                 float_t valueWidth = SR_MAX(totalWidth - titleWidth, 1.f);
                 if (!context.noHeader) {
-                    auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-                    auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-                    const auto arrowPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow) + SR_MATH_NS::FVector2(1.f, 5.f);
-                    const auto direction = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-                    SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), direction, 1.f);
-                    const auto enabledState = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-                    if (SR_IMMEDIATE_GUI_NS::Button(context.fieldTitleWidth > 0.f && !displayName.empty() ? displayName.c_str() : "##Expand",
-                        { titleWidth, context.fieldHeight })) {
-                        m_isOpened = !m_isOpened;
-                    }
-                    SR_IMMEDIATE_GUI_NS::EndForceEnabled(enabledState);
+                    DrawFoldButton(m_isOpened, context.fieldTitleWidth > 0.f && !displayName.empty() ? displayName.c_str() : "##Expand",
+                        { titleWidth, context.fieldHeight }, SR_MATH_NS::FVector2(1.f, 5.f));
                     DrawTitleContextMenu(context, feedback);
                     SR_IMMEDIATE_GUI_NS::SameLine();
                 }
@@ -782,7 +779,7 @@ namespace SR_CORE_GUI_NS {
         }
         SR_UTILS_NS::Reflection::Value reset;
         if (context.pProperty && !context.pValue) {
-            reset = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
+            reset = GetPropertyResetValue(context);
         }
         if (!info.vtable.pFieldCount && !context.noHeader && !displayName.empty()) {
             if (SR_IMMEDIATE_GUI_NS::Button(displayName.c_str(),
@@ -914,7 +911,7 @@ namespace SR_CORE_GUI_NS {
         const char* pLabels[] = { "X", "Y", "Z", "W", "V", "U" };
         SR_UTILS_NS::Reflection::Value reset;
         if (context.pProperty) {
-            reset = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
+            reset = GetPropertyResetValue(context);
         }
 
         SR_IMMEDIATE_GUI_NS::PushID(context.pUID);
@@ -941,11 +938,7 @@ namespace SR_CORE_GUI_NS {
             const auto dataType = SR_IMMEDIATE_GUI_NS::GetDataType(pType->GetScalarSize(), pType->IsSigned(), pType->IsIntegral());
 
             SR_IMMEDIATE_GUI_NS::PushID(i);
-            const auto color = colors[i % 3];
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Button, color);
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonHovered, color + SR_MATH_NS::FColor(0.1f, 0.1f, 0.1f, 0.f));
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonActive, color + SR_MATH_NS::FColor(0.2f, 0.2f, 0.2f, 0.f));
-            if (SR_IMMEDIATE_GUI_NS::Button(pLabels[i], buttonSize)) {
+            if (SR_IMMEDIATE_GUI_NS::ButtonColored(pLabels[i], colors[i % 3], buttonSize)) {
                 if (reset && &reset.GetTypeInfo() == &info) {
                     pType->CopyAssign(pData, static_cast<const uint8_t*>(reset.Data()) + offset);
                 }
@@ -955,7 +948,6 @@ namespace SR_CORE_GUI_NS {
                 }
                 feedback.isChanged = true;
             }
-            SR_IMMEDIATE_GUI_NS::PopStyleColor(3);
             SR_IMMEDIATE_GUI_NS::SameLine();
             SR_IMMEDIATE_GUI_NS::PushItemWidth(partWidth - axisWidth);
             if (pType->kind == SR_UTILS_NS::Reflection::TypeKind::Bool) {
@@ -1020,7 +1012,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::BeginDisabled(value.IsConst());
         if (!context.pValue) {
             if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), { context.fieldTitleWidth, context.fieldHeight })) {
-                auto reset = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
+                auto reset = GetPropertyResetValue(context);
                 if (reset) {
                     SetReflectedValue(context, feedback, reset);
                     angles = reset.Cast<SR_MATH_NS::Quaternion>()->EulerAngle();
@@ -1058,24 +1050,16 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyName().ToCStr());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 mainButtonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), mainButtonSize)) {
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-                SetReflectedValue(context, feedback, value);
+            if (DrawResetTitle(context, feedback, value)) {
+                SetValue(context, feedback, value);
             }
-            DrawTitleContextMenu(context, feedback);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
         SR_IMMEDIATE_GUI_NS::PushItemWidth(context.fieldWidth);
         if (SR_MATH_NS::FColor* pColor = value.Cast<SR_MATH_NS::FColor>()) {
             if (SR_IMMEDIATE_GUI_NS::ColorEditAlpha("##ColorPicker", *pColor, SR_IMMEDIATE_GUI_NS::ColorEditFlags::DefaultOptions)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(true);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, true);
             }
         }
         else {

@@ -34,15 +34,9 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetProperty().GetDisplayName().c_str(), buttonSize)) {
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-                SetReflectedValue(context, feedback, value);
+            if (DrawResetTitle(context, feedback, value)) {
+                SetValue(context, feedback, value);
             }
-            DrawTitleContextMenu(context, feedback);
-
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 

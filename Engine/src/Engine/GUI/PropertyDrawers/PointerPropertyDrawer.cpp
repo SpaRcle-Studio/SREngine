@@ -28,12 +28,6 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-
-        const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-
         const SR_UTILS_NS::StringView typeName = value.GetTypeInfo().pNext[0] ? SR_UTILS_NS::StringView(value.GetTypeInfo().pNext[0]->name.ToStringView()) : SR_UTILS_NS::StringView();
 
         if (!m_openedByDefault) {
@@ -44,35 +38,11 @@ namespace SR_CORE_GUI_NS {
         m_isOpened |= context.noHeader;
 
         if (context.pValue && !context.noHeader) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
-
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button("", mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else if (!context.noHeader) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(1, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            //const float_t arrowWidth = context.lineHeight * 0.75f;
-            //SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(arrowWidth, 0));
-
-            //SR_IMMEDIATE_GUI_NS::SameLine();
-
-            //const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth - arrowWidth, 0), context.fieldHeight };
-            const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight };
-
-            SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button(displayName.c_str(), mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            const SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
+            DrawFoldButton(m_isOpened, displayName.c_str(), SR_MATH_NS::FVector2(SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));
         }
 
         const SR_HTYPES_NS::RefAccessor refAccessor = value.GetRefAccessor();
@@ -109,62 +79,15 @@ namespace SR_CORE_GUI_NS {
                 }
             }
 
-            std::vector<SR_UTILS_NS::StringAtom>::iterator pTypeNameIt = m_typeNames.end();
-
+            SR_UTILS_NS::Optional<SR_UTILS_NS::StringAtom> activeType;
             if (pClassValue) {
                 const SR_UTILS_NS::SRClassMeta* pMeta = pClassValue->GetMeta();
                 SRAssert(pMeta);
-                const SR_UTILS_NS::StringAtom factoryName = pMeta->GetFactoryName();
-                pTypeNameIt = std::find(m_typeNames.begin(), m_typeNames.end(), factoryName);
+                activeType = pMeta->GetFactoryName();
             }
 
-            std::optional<uint64_t> selectedIndex = pTypeNameIt != m_typeNames.end() ? std::make_optional(std::distance(m_typeNames.begin(), pTypeNameIt)) : std::nullopt;
-
-            const char* pPrevValue = selectedIndex.has_value() ? m_typeNames[selectedIndex.value()].data() : m_default.c_str();
-
-            SR_IMMEDIATE_GUI_NS::PushItemWidth(context.fieldWidth);
-
-            if (m_typeNames.size() < 1) {
-                SR_IMMEDIATE_GUI_NS::BeginDisabled();
-            }
-
-            if (SR_IMMEDIATE_GUI_NS::BeginCombo("##Combo", pPrevValue, SR_IMMEDIATE_GUI_NS::ComboFlags::NoArrowButton)) {
-                if (!m_comboOpened) {
-                    SR_IMMEDIATE_GUI_NS::SetKeyboardFocusHere();
-                    m_comboOpened = true;
-                }
-
-                if (SR_IMMEDIATE_GUI_NS::InputText("##Search", &m_searchBuffer)) {
-                    SR_NOOP;
-                }
-
-                for (uint64_t i = 0; i < m_typeNames.size(); ++i) {
-                    if (!m_searchBuffer.empty() && !SR_UTILS_NS::StringUtils::CheckSearchMatch(m_searchBuffer, m_typeNames[i])) {
-                        continue;
-                    }
-
-                    bool isSelected = (selectedIndex == i);
-                    if (SR_IMMEDIATE_GUI_NS::Selectable(m_typeNames[i].data(), isSelected))
-                    {
-                        selectedIndex = i;
-                        m_searchBuffer = m_typeNames[i];
-                        SR_IMMEDIATE_GUI_NS::CloseCurrentPopup();
-                    }
-
-                    if (isSelected) {
-                        SR_IMMEDIATE_GUI_NS::SetItemDefaultFocus();
-                    }
-                }
-                SR_IMMEDIATE_GUI_NS::EndCombo();
-            }
-            else {
-                m_comboOpened = false;
-                m_searchBuffer.clear();
-            }
-
-            if (m_typeNames.size() < 1) {
-                SR_IMMEDIATE_GUI_NS::EndDisabled();
-            }
+            /// оставляет ширину элемента в стеке, её снимает PopItemWidth ниже
+            SR_UTILS_NS::Optional<uint64_t> selectedIndex = SearchComboBox(context, m_typeNames, m_comboOpened, activeType, SR_UTILS_NS::StringView(m_default));
 
             if (SR_IMMEDIATE_GUI_NS::BeginPopupContextItem("PointerPropertyContextMenu")) {
                 auto&& pSerializable = dynamic_cast<SR_UTILS_NS::Serializable*>(pClassValue);
@@ -198,15 +121,12 @@ namespace SR_CORE_GUI_NS {
                             if (deserializer.BeginObject(serializeId)) {
                                 SR_UTILS_NS::StringAtom loadTypeName;
                                 if (SR_UTILS_NS::Serialization::Load(deserializer, loadTypeName, SR_UTILS_NS::SerializationId::Create("type"))) {
-                                    if (std::ranges::find(m_typeNames, loadTypeName) != m_typeNames.end()) {
+                                    if (m_typeNames.find(loadTypeName) != m_typeNames.end()) {
                                         SR_UTILS_NS::SRClass* pNewValue = SR_UTILS_NS::Factory::Instance().CreateBase(loadTypeName);
                                         if (pNewValue && SR_UTILS_NS::Serialization::Load(deserializer, *dynamic_cast<SR_UTILS_NS::Serializable*>(pNewValue), SR_UTILS_NS::SerializationId::Create("data"))) {
-                                            if (context.onBeforeChangeCallback) {
-                                                context.onBeforeChangeCallback(false);
-                                            }
+                                            BeginChange(context, feedback);
                                             OnObjectReplaced(pClassValue, pNewValue);
                                             refAccessor.AssignSRClass(pNewValue);
-                                            feedback.isChanged = true;
                                             pClassValue = value.GetSRClass();
                                         }
                                     }
@@ -229,30 +149,21 @@ namespace SR_CORE_GUI_NS {
                 SRClass* pNew = nullptr;
 
                 if (m_typeNames[selectedIndex.value()] == "(nullptr)") {
-                    if (context.onBeforeChangeCallback) {
-                        context.onBeforeChangeCallback(false);
-                    }
+                    BeginChange(context, feedback);
                     OnObjectReplaced(pClassValue, nullptr);
                     pNew = nullptr;
-                    feedback.isChanged = true;
                 }
                 else if (pClassValue) {
                     if (m_typeNames[selectedIndex.value()] != pClassValue->GetMeta()->GetFactoryName()) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
+                        BeginChange(context, feedback);
                         pNew = SR_UTILS_NS::Factory::Instance().CreateBase(m_typeNames[selectedIndex.value()]);
                         OnObjectReplaced(pClassValue, pNew);
-                        feedback.isChanged = true;
                     }
                 }
                 else {
-                    if (context.onBeforeChangeCallback) {
-                        context.onBeforeChangeCallback(false);
-                    }
+                    BeginChange(context, feedback);
                     pNew = SR_UTILS_NS::Factory::Instance().CreateBase(m_typeNames[selectedIndex.value()]);
                     OnObjectReplaced(pClassValue, pNew);
-                    feedback.isChanged = true;
                 }
 
                 if (feedback.isChanged) {

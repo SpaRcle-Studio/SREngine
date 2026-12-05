@@ -37,18 +37,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 buttonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetProperty().GetDisplayName().c_str(), buttonSize)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-            }
-            DrawTitleContextMenu(context, feedback);
-
+            DrawResetTitle(context, feedback, value);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -123,11 +112,8 @@ namespace SR_CORE_GUI_NS {
                 const bool selected = number == currentValue;
                 if (SR_IMMEDIATE_GUI_NS::Selectable(name.c_str(), selected)) {
                     if (!selected) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
+                        BeginChange(context, feedback);
                         memcpy(value.Data(), &number, scalarSize);
-                        feedback.isChanged = true;
                     }
                     SR_IMMEDIATE_GUI_NS::CloseCurrentPopup();
                 }
@@ -154,9 +140,7 @@ namespace SR_CORE_GUI_NS {
             }
             bool isSelected = (enumValue & value) != 0;
             if (SR_IMMEDIATE_GUI_NS::Checkbox(names[i].c_str(), &isSelected)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
+                BeginChange(context, feedback);
                 if (isSelected) {
                     enumValue |= value;
                 }
@@ -164,7 +148,6 @@ namespace SR_CORE_GUI_NS {
                     enumValue &= ~value;
                 }
                 pReflector->WriteEnumValueToPointerInternal(pMappedRaw, enumValue);
-                feedback.isChanged = true;
             }
         }
     }
@@ -242,11 +225,8 @@ namespace SR_CORE_GUI_NS {
         if (selectedIndex >= 0) {
             int64_t newEnumValue = pReflector->AtInternal(selectedIndex).value();
             if (newEnumValue != enumValue) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
+                BeginChange(context, feedback);
                 pReflector->WriteEnumValueToPointerInternal(pMappedRaw, newEnumValue);
-                feedback.isChanged = true;
             }
         }
     }

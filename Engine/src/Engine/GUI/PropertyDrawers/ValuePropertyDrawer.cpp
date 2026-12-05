@@ -31,12 +31,6 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-
-        const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-
         if (!m_openedByDefault) {
             m_isOpened |= context.openedByDefault;
             m_openedByDefault = true;
@@ -45,30 +39,10 @@ namespace SR_CORE_GUI_NS {
         m_isOpened |= context.noHeader;
 
         if (context.pValue && !context.noHeader) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
-
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button("", mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else if (!context.noHeader) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(1, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight };
-
-            SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button(displayName.c_str(), mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            DrawTitleContextMenu(context, feedback);
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldTitle(context, feedback, m_isOpened, SR_MATH_NS::FVector2(SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));
         }
 
         SR_UTILS_NS::Reflection::Value* pValue = value.Cast<SR_UTILS_NS::Reflection::Value>();
@@ -79,11 +53,8 @@ namespace SR_CORE_GUI_NS {
         if (m_isOpened) {
             uint32_t index = 0;
             if (auto&& pTypeInfo = DrawTypeInfo(index, pValue->GetTypeInfo(), context)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
+                BeginChange(context, feedback);
                 *pValue = SR_UTILS_NS::Reflection::Value::CreateDefault(pTypeInfo);
-                feedback.isChanged = true;
             }
         }
 

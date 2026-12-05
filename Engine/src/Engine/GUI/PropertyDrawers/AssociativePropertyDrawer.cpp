@@ -35,38 +35,13 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyDisplayName().ToCStr());
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
-
         const SR_MATH_NS::FVector2 counterButtonWidth = { 40, context.fieldHeight };
 
-        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-        const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-
         if (context.pValue) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button("", mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(1, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight };
-
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button(displayName.c_str(), mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            DrawTitleContextMenu(context, feedback);
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldTitle(context, feedback, m_isOpened, SR_MATH_NS::FVector2(SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
@@ -90,10 +65,7 @@ namespace SR_CORE_GUI_NS {
         const SR_MATH_NS::FVector2 buttonSize = { 50, context.fieldHeight };
 
         if (SR_IMMEDIATE_GUI_NS::Button("Add", buttonSize)) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(false);
-            }
-            feedback.isChanged = true;
+            BeginChange(context, feedback);
             map.FindOrAdd(m_keyValue->AsRef());
         }
 
@@ -177,10 +149,7 @@ namespace SR_CORE_GUI_NS {
 
                 if (SR_IMMEDIATE_GUI_NS::BeginPopupContextItem("ElementContextMenu")) {
                     if (SR_IMMEDIATE_GUI_NS::MenuItem("Remove")) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
-                        feedback.isChanged = true;
+                        BeginChange(context, feedback);
                         removedKey = key.Copy();
                         SR_IMMEDIATE_GUI_NS::EndPopup();
                         SR_IMMEDIATE_GUI_NS::PopID();

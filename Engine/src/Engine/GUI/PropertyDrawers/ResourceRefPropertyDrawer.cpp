@@ -24,41 +24,14 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-
-        const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
         const float arrowWidth = context.GetArrowWidth() * 1.15f;
         const SR_MATH_NS::FVector2 arrowButtonSize = { arrowWidth, context.fieldHeight };
 
-        {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button("", arrowButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
-            SR_IMMEDIATE_GUI_NS::SameLine();
-        }
+        DrawFoldButton(m_isOpened, "", arrowButtonSize, SR_MATH_NS::FVector2(5, 5));
+        SR_IMMEDIATE_GUI_NS::SameLine();
 
         if (!context.pValue || !context.GetPropertyDisplayName().empty()) {
-            const SR_MATH_NS::FVector2 buttonSize = SR_MATH_NS::FVector2(context.fieldTitleWidth * 0.75f - arrowButtonSize.x, context.fieldHeight);
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-                if (context.pProperty) {
-                    if (context.onBeforeChangeCallback) {
-                        context.onBeforeChangeCallback(false);
-                    }
-                    feedback.isChanged = true;
-                    value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                    value = value.Copy();
-                }
-            }
-            DrawTitleContextMenu(context, feedback);
-
+            DrawResetTitle(context, feedback, value, SR_MATH_NS::FVector2(context.fieldTitleWidth * 0.75f - arrowButtonSize.x, context.fieldHeight));
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -93,10 +66,7 @@ namespace SR_CORE_GUI_NS {
                         }
 
                         if (!path.empty()) {
-                            if (context.onBeforeChangeCallback) {
-                                context.onBeforeChangeCallback(false);
-                            }
-                            feedback.isChanged = true;
+                            BeginChange(context, feedback);
                             pRef->SetResource(SR_UTILS_NS::StringAtom(path.View()));
                         }
                     }

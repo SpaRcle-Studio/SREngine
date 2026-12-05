@@ -27,20 +27,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue || !context.GetPropertyDisplayName().empty()) {
-            const SR_MATH_NS::FVector2 buttonSize = SR_MATH_NS::FVector2(context.fieldTitleWidth, context.fieldHeight);
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
-                if (context.pProperty) {
-                    if (context.onBeforeChangeCallback) {
-                        context.onBeforeChangeCallback(false);
-                    }
-                    feedback.isChanged = true;
-                    value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                    value = value.Copy();
-                }
-            }
-            DrawTitleContextMenu(context, feedback);
-
+            DrawResetTitle(context, feedback, value);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -57,10 +44,7 @@ namespace SR_CORE_GUI_NS {
             }
             auto&& selected = SearchComboBox(context, m_typeNames, m_comboOpened, currentType, SR_UTILS_NS::StringView());
             if (selected && m_typeNames[*selected] != currentType) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback);
                 pEntityRefDynamic->SetTypeName(m_typeNames[*selected]);
             }
         }
@@ -126,19 +110,13 @@ namespace SR_CORE_GUI_NS {
 
                         if (!sceneObjects.empty() && sceneObjects.front()) {
                             if (sceneObjects.front()->GetMeta()->IsSameOrInherited(entityType)) {
-                                if (context.onBeforeChangeCallback) {
-                                    context.onBeforeChangeCallback(false);
-                                }
-                                feedback.isChanged = true;
+                                BeginChange(context, feedback);
                                 pEntityRef->SetEntityId(sceneObjects.front()->GetEntityId());
                             }
                             else {
                                 sceneObjects.front()->ForEachComponent([&](SR_UTILS_NS::Component& component) {
                                     if (component.GetMeta()->IsSameOrInherited(entityType)) {
-                                        if (context.onBeforeChangeCallback) {
-                                            context.onBeforeChangeCallback(false);
-                                        }
-                                        feedback.isChanged = true;
+                                        BeginChange(context, feedback);
                                         pEntityRef->SetEntityId(component.GetEntityId());
                                         return false;
                                     }
@@ -163,19 +141,13 @@ namespace SR_CORE_GUI_NS {
                             static const auto&& behaviourMeta = SR_SCRIPTING_NS::Behaviour::GetMetaStatic();
 
                             if (components.front()->GetMeta()->IsSameOrInherited(entityType)) {
-                                if (context.onBeforeChangeCallback) {
-                                    context.onBeforeChangeCallback(false);
-                                }
-                                feedback.isChanged = true;
+                                BeginChange(context, feedback);
                                 pEntityRef->SetEntityId(components.front()->GetEntityId());
                             }
                             else if (components.front()->GetMeta()->IsSameOrInherited(behaviourMeta->GetFactoryName())) {
                                 if (auto&& pBehaviour = components.front().StaticCast<SR_SCRIPTING_NS::Behaviour>()) {
                                     if (auto&& pInnerBehaviour = pBehaviour->GetBehaviour(); pInnerBehaviour && pInnerBehaviour->GetMeta()->IsSameOrInherited(entityType)) {
-                                        if (context.onBeforeChangeCallback) {
-                                            context.onBeforeChangeCallback(false);
-                                        }
-                                        feedback.isChanged = true;
+                                        BeginChange(context, feedback);
                                         pEntityRef->SetEntityId(components.front()->GetEntityId());
                                     }
                                 }

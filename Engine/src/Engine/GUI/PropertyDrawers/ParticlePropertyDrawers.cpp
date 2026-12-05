@@ -14,15 +14,6 @@ namespace SR_CORE_GUI_NS {
     static constexpr float_t ParticleCurveGraphHeight = 90.f;
     static constexpr float_t ParticleFieldSpacing = 4.f;
 
-    /// Кнопка с именем свойства сбрасывает значение, как у остальных полей инспектора. true - значение сброшено
-    static bool DrawParticleTitle(const PropertyDrawerContext& context) {
-        if (context.pValue) {
-            return false;
-        }
-
-        return SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), SR_MATH_NS::FVector2(context.fieldTitleWidth, context.fieldHeight));
-    }
-
     static float_t GetParticleModeWidth(const PropertyDrawerContext& context) {
         return SR_MIN(context.fieldWidth * 0.35f, 120.f);
     }
@@ -66,22 +57,17 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyName().ToCStr());
 
         const ParticleCurveEditor::BeforeChangeFn beforeChange = [&context, &feedback](bool drag) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(drag);
-            }
-            feedback.isChanged = true;
+            BeginChange(context, feedback, drag);
             feedback.isDrag |= drag;
         };
 
-        if (DrawParticleTitle(context)) {
-            auto&& reset = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-            SetReflectedValue(context, feedback, reset.Copy());
-            SR_IMMEDIATE_GUI_NS::PopID();
-            SR_IMMEDIATE_GUI_NS::PopID();
-            return feedback;
-        }
         if (!context.pValue) {
-            DrawTitleContextMenu(context, feedback);
+            if (DrawResetTitle(context, feedback, value)) {
+                SetValue(context, feedback, value);
+                SR_IMMEDIATE_GUI_NS::PopID();
+                SR_IMMEDIATE_GUI_NS::PopID();
+                return feedback;
+            }
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -176,22 +162,17 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyName().ToCStr());
 
         const ParticleGradientEditor::BeforeChangeFn beforeChange = [&context, &feedback](bool drag) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(drag);
-            }
-            feedback.isChanged = true;
+            BeginChange(context, feedback, drag);
             feedback.isDrag |= drag;
         };
 
-        if (DrawParticleTitle(context)) {
-            auto&& reset = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-            SetReflectedValue(context, feedback, reset.Copy());
-            SR_IMMEDIATE_GUI_NS::PopID();
-            SR_IMMEDIATE_GUI_NS::PopID();
-            return feedback;
-        }
         if (!context.pValue) {
-            DrawTitleContextMenu(context, feedback);
+            if (DrawResetTitle(context, feedback, value)) {
+                SetValue(context, feedback, value);
+                SR_IMMEDIATE_GUI_NS::PopID();
+                SR_IMMEDIATE_GUI_NS::PopID();
+                return feedback;
+            }
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 

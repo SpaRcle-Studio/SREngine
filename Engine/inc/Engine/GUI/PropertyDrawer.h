@@ -10,6 +10,7 @@
 #include <Utils/TypeTraits/SRClass.h>
 #include <Utils/Reflection/Property.h>
 #include <Utils/Types/Optional.h>
+#include <Utils/Math/Vector2.h>
 
 namespace SR_UTILS_NS {
     class Component;
@@ -109,9 +110,22 @@ namespace SR_CORE_GUI_NS {
 
         static void SetReflectedValue(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, const SR_UTILS_NS::Reflection::Value& value, bool drag = false);
 
+        static void BeginChange(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, bool drag = false);
+
+        SR_NODISCARD static const SR_UTILS_NS::Reflection::Value& GetPropertyResetValue(const PropertyDrawerContext& context);
+
         /// контекстное меню (Copy/Paste) по ПКМ на заголовке свойства, вызывать сразу после кнопки с именем
         void DrawTitleContextMenu(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback);
         virtual void CustomTitleContextMenu(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback) { }
+
+        /// кнопка с именем свойства: нажатие записывает в value копию значения сброса, true - значение сброшено
+        bool DrawResetTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, SR_UTILS_NS::Reflection::Value& value);
+        bool DrawResetTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, SR_UTILS_NS::Reflection::Value& value, const SR_MATH_NS::FVector2& size);
+
+        /// кнопки раскрытия остаются доступными и у свойства только для чтения
+        static void DrawFoldArrow(bool isOpened, const SR_MATH_NS::FVector2& offset);
+        static bool DrawFoldButton(bool& isOpened, const char* label, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& arrowOffset);
+        bool DrawFoldTitle(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback, bool& isOpened, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& arrowOffset);
 
         SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext>& GetRenderContext() const;
 

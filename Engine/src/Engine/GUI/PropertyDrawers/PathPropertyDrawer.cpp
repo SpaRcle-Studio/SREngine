@@ -21,7 +21,7 @@ namespace SR_CORE_GUI_NS {
         /// Геттер может вернуть ссылку на чужие данные (например, на путь разделяемого RawMesh),
         /// поэтому само значение только читаем. Новый путь накапливаем отдельно и применяем в конце,
         /// так что копия Path создаётся только на кадре с реальным изменением.
-        std::optional<SR_UTILS_NS::Path> newPath;
+        SR_UTILS_NS::Optional<SR_UTILS_NS::Path> newPath;
 
         SR_IMMEDIATE_GUI_NS::PushID(context.pUID);
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyName().c_str());
@@ -40,11 +40,8 @@ namespace SR_CORE_GUI_NS {
 
                 if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), buttonSize)) {
                     if (context.pProperty) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
-                        feedback.isChanged = true;
-                        const SR_UTILS_NS::Reflection::Value& resetValue = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
+                        BeginChange(context, feedback);
+                        const SR_UTILS_NS::Reflection::Value& resetValue = GetPropertyResetValue(context);
                         auto&& pResetPath = resetValue.IsValid() ? resetValue.Cast<SR_UTILS_NS::Path>() : nullptr;
                         newPath = pResetPath ? *pResetPath : SR_UTILS_NS::Path();
                     }
@@ -66,10 +63,7 @@ namespace SR_CORE_GUI_NS {
                         auto&& path = SR_UTILS_NS::FileDialog::Instance().OpenDialog(resourcesPath, { { filterName, filterValue } });
 
                         if (!path.empty()) {
-                            if (context.onBeforeChangeCallback) {
-                                context.onBeforeChangeCallback(false);
-                            }
-                            feedback.isChanged = true;
+                            BeginChange(context, feedback);
 
                             if (relativeRes) {
                                 path = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPathRef());
@@ -90,13 +84,10 @@ namespace SR_CORE_GUI_NS {
             static SR_UTILS_NS::String gPathTmp;
             gPathTmp = newPath.has_value() ? newPath->ToStringRef() : pPath->ToStringRef();
             if (SR_IMMEDIATE_GUI_NS::InputText("##Input", &gPathTmp, SR_IMMEDIATE_GUI_NS::InputTextFlags::EnterReturnsTrue)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback);
                 /// If you copy path in Windows in Explorer, then it will be in quotes, so we need to remove them
                 gPathTmp = SR_UTILS_NS::StringUtils::RemoveCharsFromString(gPathTmp, "\"");
-                newPath = gPathTmp;
+                newPath = SR_UTILS_NS::Path(gPathTmp);
             }
         }
         else {

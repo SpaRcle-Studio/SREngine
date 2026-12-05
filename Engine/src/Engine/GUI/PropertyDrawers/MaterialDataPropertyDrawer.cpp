@@ -87,33 +87,9 @@ namespace SR_CORE_GUI_NS {
 
         bool& opened = m_shaderDataOpened[name];
 
-        {
-            auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-            auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-            auto&& cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-
-            if (m_isNeedArrow) {
-                const auto dir = opened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-                const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(1, 5);
-                SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-            }
-
-            //SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 0));
-            //SR_IMMEDIATE_GUI_NS::SameLine();
-
-            //const float_t totalWidth = (context.fieldWidth + context.fieldTitleWidth) - context.GetArrowWidth();
+        if (m_isNeedArrow) {
             const float_t totalWidth = (context.fieldWidth + context.fieldTitleWidth);
-            //const float_t removeWidth = SR_MAX(context.lineHeight * 2.5f, 0);
-
-            const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(totalWidth, 0), context.fieldHeight };
-
-            if (m_isNeedArrow) {
-                auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-                if (SR_IMMEDIATE_GUI_NS::Button(name.c_str(), mainButtonSize)) {
-                    opened = !opened;
-                }
-                SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
-            }
+            DrawFoldButton(opened, name.c_str(), SR_MATH_NS::FVector2(SR_MAX(totalWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));
         }
 
         if (opened) {

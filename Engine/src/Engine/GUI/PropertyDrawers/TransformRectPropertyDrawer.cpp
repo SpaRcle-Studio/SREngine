@@ -469,10 +469,7 @@ namespace SR_CORE_GUI_NS {
             float_t posXLeftValue = anchorsTogetherX ? anchoredPos.x : offsetMin.x;
             bool draggingPosX = false;
             if (TransformRectEditDragFloat(anchorsTogetherX ? "Pos X" : "Left", buttonSize, anchorsTogetherX ? redColor : whiteColor, posXLeftValue, dragSpeed, threeSegmentWidth, draggingPosX)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(draggingPosX);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, draggingPosX);
                 if (anchorsTogetherX) {
                     anchoredPos.x = posXLeftValue;
                     pTransformRect->SetTranslation(anchoredPos);
@@ -488,10 +485,7 @@ namespace SR_CORE_GUI_NS {
             float_t posYTopValue = anchorsTogetherY ? anchoredPos.y : -offsetMax.y;
             bool draggingPosY = false;
             if (TransformRectEditDragFloat(anchorsTogetherY ? "Pos Y" : "Top", buttonSize, anchorsTogetherY ? greenColor : whiteColor, posYTopValue, dragSpeed, threeSegmentWidth, draggingPosY)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(draggingPosY);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, draggingPosY);
                 if (anchorsTogetherY) {
                     anchoredPos.y = posYTopValue;
                     pTransformRect->SetTranslation(anchoredPos);
@@ -507,10 +501,7 @@ namespace SR_CORE_GUI_NS {
             int32_t order = pTransformRect->GetLocalPriority();
             bool draggingOrder = false;
             if (TransformRectEditDragInt("Order", buttonSize, blueColor, order, threeSegmentWidth, draggingOrder)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(draggingOrder);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, draggingOrder);
                 pTransformRect->SetLocalPriority(order);
             }
 
@@ -519,10 +510,7 @@ namespace SR_CORE_GUI_NS {
             float_t widthRightValue = anchorsTogetherX ? size.x : -offsetMax.x;
             bool draggingWidth = false;
             if (TransformRectEditDragFloat(anchorsTogetherX ? "Width" : "Right", buttonSize, anchorsTogetherX ? redColor : whiteColor, widthRightValue, dragSpeed, threeSegmentWidth, draggingWidth)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(draggingWidth);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, draggingWidth);
                 if (anchorsTogetherX) {
                     size.x = widthRightValue;
                     pTransformRect->SetSize(size);
@@ -538,10 +526,7 @@ namespace SR_CORE_GUI_NS {
             float_t heightBottomValue = anchorsTogetherY ? size.y : offsetMin.y;
             bool draggingHeight = false;
             if (TransformRectEditDragFloat(anchorsTogetherY ? "Height" : "Bottom", buttonSize, anchorsTogetherY ? greenColor : whiteColor, heightBottomValue, dragSpeed, threeSegmentWidth, draggingHeight)) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(draggingHeight);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, draggingHeight);
                 if (anchorsTogetherY) {
                     size.y = heightBottomValue;
                     pTransformRect->SetSize(size);
@@ -557,10 +542,7 @@ namespace SR_CORE_GUI_NS {
             bool isRelative = pTransformRect->IsRelativePriority();
 
             if (SR_IMMEDIATE_GUI_NS::ButtonColored(isRelative ? "Relative" : "Absolute", whiteColor, SR_MATH_NS::FVector2(buttonSize.x + threeSegmentWidth, buttonSize.y))) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback);
                 isRelative = !isRelative;
                 pTransformRect->SetRelativePriority(isRelative);
             }
@@ -580,10 +562,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::SameLine();
             TransformRectEditDragFloat("Z", smallButtonSize, blueColor, rotation.z, dragSpeed, threeSegmentMainWidth, dragging);
             if (rotation != oldRotation) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(dragging);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, dragging);
                 pTransformRect->SetRotation(rotation);
             }
             SR_IMMEDIATE_GUI_NS::PopID();
@@ -602,10 +581,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::SameLine();
             TransformRectEditDragFloat("Z", smallButtonSize, blueColor, scale.z, dragSpeed, threeSegmentMainWidth, dragging);
             if (scale != oldScale) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(dragging);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, dragging);
                 pTransformRect->SetScale(scale);
             }
             SR_IMMEDIATE_GUI_NS::PopID();
@@ -622,10 +598,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::SameLine();
             TransformRectEditDragFloat("Y", smallButtonSize, greenColor, pivot.y, dragSpeed, threeSegmentMainWidth, dragging);
             if (pivot != oldPivot) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(dragging);
-                }
-                feedback.isChanged = true;
+                BeginChange(context, feedback, dragging);
                 pTransformRect->SetPivot(pivot);
             }
             SR_IMMEDIATE_GUI_NS::PopID();
@@ -646,10 +619,7 @@ namespace SR_CORE_GUI_NS {
         propertyContext.openedByDefault = true;
 
         if (auto&& anchorFeedback = m_anchorsDrawer->Draw(propertyContext); anchorFeedback.isChanged || anchorFeedback.isDrag) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(anchorFeedback.isDrag);
-            }
-            feedback.isChanged = true;
+            BeginChange(context, feedback, anchorFeedback.isDrag);
             pTransformRect->SetAnchors(*anchorsValue.Cast<SR_UTILS_NS::RectAnchors>());
         }
 

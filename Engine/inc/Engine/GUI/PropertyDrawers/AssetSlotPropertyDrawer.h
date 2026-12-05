@@ -25,7 +25,6 @@ namespace SR_CORE_GUI_NS {
         void DrawData(const PropertyDrawerContext& context, SR_UTILS_NS::AssetSlot& slot, PropertyDrawerFeedback& feedback);
 
         SR_NODISCARD static SR_UTILS_NS::Path PickFile(const SR_UTILS_NS::AssetSlot& slot, bool save);
-        static void BeginChange(const PropertyDrawerContext& context, PropertyDrawerFeedback& feedback);
 
     private:
         bool m_isOpened = true;

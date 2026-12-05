@@ -23,50 +23,22 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
-
         const SR_MATH_NS::FVector2 counterButtonWidth = { 40, context.fieldHeight };
         SR_MATH_NS::FVector2 buttonSize;
 
-        auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
-        auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto cursorPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow);
-
-        const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
-
         if (context.pValue) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
             const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
             buttonSize = { (context.fieldWidth - (counterButtonWidth.x + mainButtonSize.x)) / 3, context.fieldHeight };
 
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button("", mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldButton(m_isOpened, "", mainButtonSize, SR_MATH_NS::FVector2(5, 5));
         }
         else {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(1, 5);
-            SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
-
-            //const float_t arrowWidth = context.lineHeight * 0.75f;
-            //SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(arrowWidth, 0));
-            //SR_IMMEDIATE_GUI_NS::SameLine();
-
-            //const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth - arrowWidth, 0), context.fieldHeight };
             const SR_MATH_NS::FVector2 mainButtonSize = { SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight };
             const float_t titleTotalWidth = context.fieldTitleWidth + counterButtonWidth.x;
             const float_t partItemWidth = ((context.fieldWidth + context.fieldTitleWidth) - titleTotalWidth) / 3;
             buttonSize = { partItemWidth, context.fieldHeight };
 
-            auto&& stackSize = SR_IMMEDIATE_GUI_NS::BeginForceEnabled();
-            if (SR_IMMEDIATE_GUI_NS::Button(displayName.c_str(), mainButtonSize)) {
-                m_isOpened = !m_isOpened;
-            }
-            DrawTitleContextMenu(context, feedback);
-            SR_IMMEDIATE_GUI_NS::EndForceEnabled(stackSize);
+            DrawFoldTitle(context, feedback, m_isOpened, mainButtonSize, SR_MATH_NS::FVector2(1, 5));
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
@@ -80,9 +52,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::SameLine();
 
         if (SR_IMMEDIATE_GUI_NS::Button("Add", buttonSize)) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(false);
-            }
+            BeginChange(context, feedback);
             array.Resize(array.Size() + 1);
             if (context.GetEditorParams().IsNotNull()) {
                 if (const auto newElementValue = array.Back(); newElementValue.GetTypeInfo().kind == SR_UTILS_NS::Reflection::TypeKind::SharedPtr) {
@@ -115,29 +85,22 @@ namespace SR_CORE_GUI_NS {
                     }
                 }
             }
-            feedback.isChanged = true;
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
 
         if (SR_IMMEDIATE_GUI_NS::Button("Remove", buttonSize)) {
             if (!array.Empty()) {
-                if (context.onBeforeChangeCallback) {
-                    context.onBeforeChangeCallback(false);
-                }
+                BeginChange(context, feedback);
                 array.Resize(array.Size() - 1);
-                feedback.isChanged = true;
             }
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
 
         if (SR_IMMEDIATE_GUI_NS::Button("Clear", buttonSize)) {
-            if (context.onBeforeChangeCallback) {
-                context.onBeforeChangeCallback(false);
-            }
+            BeginChange(context, feedback);
             array.Clear();
-            feedback.isChanged = true;
         }
 
         if (array.Size() < m_drawers.size()) {
@@ -166,11 +129,8 @@ namespace SR_CORE_GUI_NS {
                     }
 
                     if (removed || cut) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
+                        BeginChange(context, feedback);
                         array.Erase(index);
-                        feedback.isChanged = true;
                         removed = true;
                     }
 
@@ -190,13 +150,9 @@ namespace SR_CORE_GUI_NS {
                     }
 
                     if (moveTo != index) {
-                        if (context.onBeforeChangeCallback) {
-                            context.onBeforeChangeCallback(false);
-                        }
-
+                        BeginChange(context, feedback);
                         array.Move(index, moveTo);
 
-                        feedback.isChanged = true;
                         SR_IMMEDIATE_GUI_NS::EndPopup();
                         SR_IMMEDIATE_GUI_NS::PopID();
                         break;

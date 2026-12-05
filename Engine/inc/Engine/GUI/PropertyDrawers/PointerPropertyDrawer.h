@@ -23,13 +23,12 @@ namespace SR_CORE_GUI_NS {
 
     private:
         SR_UTILS_NS::StringAtom m_lastTypeName;
-        std::string m_default;
-        std::string m_searchBuffer;
+        SR_UTILS_NS::String m_default;
         bool m_comboOpened = false;
         bool m_isOpened = false;
         bool m_openedByDefault = false;
         SR_HTYPES_NS::Ref<ObjectPropertyDrawer> m_objectDrawer;
-        std::vector<SR_UTILS_NS::StringAtom> m_typeNames;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_typeNames;
 
     };
 }

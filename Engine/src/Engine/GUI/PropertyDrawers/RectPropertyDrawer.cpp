@@ -24,14 +24,9 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
         if (!context.pValue) {
-            const SR_MATH_NS::FVector2 mainButtonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), mainButtonSize)) {
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-                SetReflectedValue(context, feedback, value);
+            if (DrawResetTitle(context, feedback, value)) {
+                SetValue(context, feedback, value);
             }
-            DrawTitleContextMenu(context, feedback);
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 
@@ -56,14 +51,10 @@ namespace SR_CORE_GUI_NS {
         for (uint8_t i = 0; i < 4; ++i) {
             SR_IMMEDIATE_GUI_NS::PushID(i);
 
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Button, colors[i]);
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonHovered, colors[i] + SR_MATH_NS::FColor(0.1f, 0.1f, 0.1f, 0.0f));
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonActive, colors[i] + SR_MATH_NS::FColor(0.2f, 0.2f, 0.2f, 0.0f));
-
             const uint64_t partSize = value.SizeOf() / 4;
             const uint64_t offset = partSize * i;
 
-            if (SR_IMMEDIATE_GUI_NS::Button(labels[i], buttonSize)) {
+            if (SR_IMMEDIATE_GUI_NS::ButtonColored(labels[i], colors[i], buttonSize)) {
                 SR_UTILS_NS::Reflection::Value copy = value.Copy();
                 if (context.pProperty && context.GetProperty().GetResetValue().SizeOf() == value.SizeOf()) {
                     if (auto&& pResetData = (char*)context.GetProperty().GetResetValue().Data()) {
@@ -76,8 +67,6 @@ namespace SR_CORE_GUI_NS {
                 }
                 SetReflectedValue(context, feedback, copy);
             }
-
-            SR_IMMEDIATE_GUI_NS::PopStyleColor(3);
 
             SR_IMMEDIATE_GUI_NS::SameLine();
 
@@ -120,15 +109,8 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        if (!context.pValue) {
-            const SR_MATH_NS::FVector2 mainButtonSize = { context.fieldTitleWidth, context.fieldHeight };
-
-            if (SR_IMMEDIATE_GUI_NS::Button(context.GetPropertyDisplayName().c_str(), mainButtonSize)) {
-                value = context.GetProperty().GetResetValue() ? context.GetProperty().GetResetValue() : context.GetProperty().GetDefaultValue();
-                value = value.Copy();
-                SetReflectedValue(context, feedback, value);
-            }
-            DrawTitleContextMenu(context, feedback);
+        if (!context.pValue && DrawResetTitle(context, feedback, value)) {
+            SetValue(context, feedback, value);
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
@@ -157,15 +139,10 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::SameLine();
             }
 
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Button, colors[i]);
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonHovered, colors[i] + SR_MATH_NS::FColor(0.1f, 0.1f, 0.1f, 0.0f));
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonActive, colors[i] + SR_MATH_NS::FColor(0.2f, 0.2f, 0.2f, 0.0f));
-
             const uint64_t partSize = value.SizeOf() / 4;
             const uint64_t offset = partSize * i;
 
-
-            if (SR_IMMEDIATE_GUI_NS::Button(labels[i], buttonSize)) {
+            if (SR_IMMEDIATE_GUI_NS::ButtonColored(labels[i], colors[i], buttonSize)) {
                 if (context.pProperty && context.GetProperty().GetResetValue().SizeOf() == value.SizeOf()) {
                     if (auto&& pResetData = (char*)context.GetProperty().GetResetValue().Data()) {
                         std::memcpy((char*)copy.Data() + offset, pResetData + offset, partSize);
@@ -207,7 +184,6 @@ namespace SR_CORE_GUI_NS {
                 }
             }
 
-            SR_IMMEDIATE_GUI_NS::PopStyleColor(3);
             SR_IMMEDIATE_GUI_NS::PopID();
         }
 
