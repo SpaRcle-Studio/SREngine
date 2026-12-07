@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "srengine-automation": {
+      "command": "python",
+      "args": [".claude/mcp/srengine_automation_mcp.py"]
+    }
+  }
+}

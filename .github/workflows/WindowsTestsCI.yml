@@ -195,6 +195,30 @@ jobs:
             exit 1
           }
 
+      # Сценарии Automation без отрисовки (CI/Automation/scenarios, тег headless) на распакованном Debug exe
+      - name: Run Debug automation scenarios
+        shell: powershell
+        continue-on-error: true
+        run: |
+          $exe = "${{ steps.find_debug.outputs.debug_exe }}"
+          $binDir = Join-Path (Split-Path $exe -Parent) "SREngine/Engine/Bin"
+          $unpackedExe = Get-ChildItem -Path $binDir -Filter "SREngine_*.exe" -File | Select-Object -First 1
+          if (-not $unpackedExe) {
+              Write-Host "Unpacked exe not found in $binDir"
+              exit 1
+          }
+
+          python CI/Automation/run_scenarios.py CI/Automation/scenarios --tag headless --layout headless --exe $unpackedExe.FullName --output scenario-results
+          exit $LASTEXITCODE
+
+      - name: Upload Debug automation scenario results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: "Windows Debug Automation Scenarios"
+          path: scenario-results
+          if-no-files-found: ignore
+
       - name: Run Release tests
         shell: powershell
         continue-on-error: false

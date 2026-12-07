@@ -185,7 +185,12 @@ namespace SR_CORE_NS {
 
         pScene->SetEditorMode(pEngine->GetEditor() && pEngine->GetEditor()->Enabled());
 
+        if (!pEngine->IsPauseRequested() && pEngine->GetPausedFixedSteps() > 0) {
+            pEngine->ClearPausedFixedSteps();
+        }
+
         const bool isPaused = pEngine->IsPaused() || !pEngine->IsActive() || pEngine->HasSceneInQueue();
+        const bool isPausedStepFrame = !isPaused && pEngine->GetPausedFixedSteps() > 0;
 
         /// Только пауза пользователя, без !IsActive: компоненты, работающие в редакторе, вне запуска не замирают
         pScene->SetPausedMode(pEngine->IsPaused());
@@ -204,11 +209,14 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Time::Instance().SetFixedAlpha(0.f);
             return;
         }
-        pSceneUpdater->Update(dt * m_speed, isPaused);
-
-        SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_ENGINE_UPDATE_ID);
 
         UpdateFrequency();
+
+        const float_t updateDt = isPausedStepFrame ? m_updateFrequency : dt * m_speed;
+
+        pSceneUpdater->Update(updateDt, isPaused);
+
+        SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_ENGINE_UPDATE_ID);
 
         /// Шаги считаются от реального времени кадра, а не от ограниченного dt: при низком FPS симуляция
         /// догоняет реальное время, а не замедляется
@@ -241,7 +249,14 @@ namespace SR_CORE_NS {
         }
 
         const auto pendingSteps = static_cast<uint32_t>(m_accumulator / m_updateFrequency);
-        if (pendingSteps > 0) {
+        if (isPausedStepFrame) {
+            m_inputAccumulator.Apply(1);
+            FixedStep(false);
+            pEngine->ConsumePausedFixedStep();
+            m_accumulator = 0.f;
+            m_inputAccumulator.Reset();
+        }
+        else if (pendingSteps > 0) {
             m_inputAccumulator.Apply(pendingSteps);
 
             /// Долг выполняется в пределах бюджета реального времени, остаток - в следующих кадрах:
@@ -267,7 +282,8 @@ namespace SR_CORE_NS {
 
         /// Физика шагает с фиксированной частотой, а кадры идут чаще или реже. Доля до следующего шага
         /// нужна для интерполяции визуального положения физических объектов между шагами
-        const float_t fixedAlpha = m_updateFrequency > 0.f ? SR_CLAMP01(m_accumulator / m_updateFrequency) : 1.f;
+        /// Аккумулятор после шага на паузе пуст, интерполяция по нему показала бы позу до шага
+        const float_t fixedAlpha = (isPausedStepFrame || m_updateFrequency <= 0.f) ? 1.f : SR_CLAMP01(m_accumulator / m_updateFrequency);
         SR_HTYPES_NS::Time::Instance().SetFixedAlpha(fixedAlpha);
 
         /// До LateUpdate, чтобы зависящие от позиции компоненты (кости, камера) видели уже плавную позицию
@@ -280,7 +296,7 @@ namespace SR_CORE_NS {
         /// После физики и LateUpdate, до подготовки рендера: кадр рисуется уже в сдвинутых координатах
         UpdateFloatingOrigin(isPaused);
         /// После сдвига начала: наблюдатель и опорное тело уже в новых координатах
-        UpdateCelestialSystem(dt * m_speed, isPaused);
+        UpdateCelestialSystem(updateDt, isPaused);
 
         pEngine->SetOneFramePauseSkip(false);
     }

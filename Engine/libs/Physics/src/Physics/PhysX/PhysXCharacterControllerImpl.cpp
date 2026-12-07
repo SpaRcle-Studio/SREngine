@@ -187,10 +187,16 @@ namespace SR_PHYSICS_NS {
 
         // --------------------------------------------------
         // Синхронизируем позицию напрямую, логика в FixedUpdate должна видеть настоящую физическую позицию
-        const SR_MATH_NS::FVector3 position = physxPosition - m_controller->GetConfig().offset;
+        SR_MATH_NS::FVector3 position = physxPosition - m_controller->GetConfig().offset;
 
-        /// Если трансформ поменяли извне (телепорт, редактор), интерполировать от старой позиции нельзя
-        const bool isMovedOutside = m_hasPhysicsPosition && pTransform->GetGlobalTranslation() != m_writtenPosition;
+        /// Трансформ поменяли извне (телепорт, редактор): контроллер переносится к нему, иначе позиция вернулась бы
+        /// к физической; интерполировать от старой позиции нельзя
+        const SR_MATH_NS::FVector3 transformPosition = pTransform->GetGlobalTranslation();
+        const bool isMovedOutside = m_hasPhysicsPosition && transformPosition != m_writtenPosition;
+        if (isMovedOutside) {
+            position = transformPosition;
+            m_pxController->setPosition(SR_PHYSICS_UTILS_NS::FV3ToPxV3Extended(position + m_controller->GetConfig().offset));
+        }
 
         m_prevPhysicsPosition = (m_hasPhysicsPosition && !isMovedOutside) ? m_physicsPosition : position;
         m_physicsPosition = position;

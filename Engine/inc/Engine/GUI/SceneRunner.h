@@ -26,6 +26,8 @@ namespace SR_CORE_GUI_NS {
 
     public:
         bool PlayScene();
+        /// Как кнопка Stop: снимает паузу и запуск, возвращает редактируемую сцену
+        void StopScene();
         void ReturnScene();
 
     private:

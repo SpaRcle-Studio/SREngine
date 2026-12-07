@@ -90,6 +90,7 @@
 - анимации: Animator, граф, стейт-машина, клипы, позы, ретаргет — [.claude/docs/Animation.md](.claude/docs/Animation.md);
 - визуальные скрипты Flux: граф, компилятор, рантайм, редактор — [.claude/docs/Flux.md](.claude/docs/Flux.md);
 - игровые проекты (`.srproject`, граница движок/игра, сеть) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md), скрипты AngelScript — [.claude/docs/Scripting.md](.claude/docs/Scripting.md);
-- ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md).
+- ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md);
+- управление движком извне (Automation: сервер команд, клиент Python, MCP, тесты сценариев — `/scenario`) — [.claude/docs/Automation.md](.claude/docs/Automation.md).
 
 Заметки пишутся по тем же правилам, что комментарии. Пункт описывает текущее поведение: факт, ограничение и что сломается при нарушении, в терминах системы, в 1–3 предложениях. Не писать историю правок и отладки («раньше», «так X проваливался»), замеры конкретного захвата, рассуждения о выборе реализации. Примеры — файлы `Resources/Engine`, не игровых проектов (исключение — список проектов-образцов в `GameProjects.md`). Новая тема, которой нет в существующих файлах, — отдельный файл и строка в этом списке.

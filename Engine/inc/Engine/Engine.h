@@ -81,6 +81,12 @@ namespace SR_CORE_NS {
         void SetSpeed(float_t speed);
         void SetGameMode(bool enabled);
         void SetOneFramePauseSkip(bool enabled) { m_oneFramePauseSkip = enabled; }
+        /// Шаги выполняются по одному фиксированному шагу за кадр; пауза остается
+        void AddPausedFixedSteps(uint32_t count) { m_pausedFixedSteps += count; }
+        void ClearPausedFixedSteps() { m_pausedFixedSteps = 0; }
+        void ConsumePausedFixedStep();
+        SR_NODISCARD uint32_t GetPausedFixedSteps() const { return m_pausedFixedSteps; }
+        SR_NODISCARD float_t GetSpeed() const { return m_speed; }
 
         bool IsNeedReloadResources();
 
@@ -102,7 +108,10 @@ namespace SR_CORE_NS {
         SR_NODISCARD SR_WORLD_NS::SceneUpdater* GetSceneBuilder() const;
         SR_NODISCARD bool IsActive() const { return m_isActive; }
         SR_NODISCARD bool IsRun() const { return m_isRun; }
-        SR_NODISCARD bool IsPaused() const { return m_isPaused && !m_oneFramePauseSkip; }
+        /// Сцена обновляется: false и в кадрах покадрового шага (SetOneFramePauseSkip, AddPausedFixedSteps)
+        SR_NODISCARD bool IsPaused() const { return m_isPaused && !m_oneFramePauseSkip && m_pausedFixedSteps == 0; }
+        /// Пауза, включенная пользователем, без учета покадрового шага
+        SR_NODISCARD bool IsPauseRequested() const { return m_isPaused; }
         SR_NODISCARD bool IsGameMode() const { return m_isGameMode; }
         SR_NODISCARD SR_CORE_GUI_NS::EditorGUI* GetEditor() const { return m_editor; }
         SR_NODISCARD SR_UTILS_NS::CmdManager* GetCmdManager() const { return m_cmdManager; }
@@ -151,6 +160,7 @@ namespace SR_CORE_NS {
         std::atomic<bool> m_isActive = false;
         std::atomic<bool> m_isPaused = false;
         std::atomic<bool> m_oneFramePauseSkip = false;
+        std::atomic<uint32_t> m_pausedFixedSteps = 0;
         std::atomic<bool> m_autoReloadResources = false;
 
         float_t m_speed = 1.f;

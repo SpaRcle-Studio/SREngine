@@ -44,7 +44,7 @@ namespace SR_CORE_NS::GUI {
 
         if (pScene) {
             m_isActive = pEngine->IsActive();
-            m_isPaused = pEngine->IsPaused();
+            m_isPaused = pEngine->IsPauseRequested();
             m_lastPath = pScene->GetPath();
             locked = true;
         }
@@ -67,7 +67,7 @@ namespace SR_CORE_NS::GUI {
                 }
                 else {
                     paused = false;
-                    ReturnScene();
+                    StopScene();
                 }
             }
         }
@@ -132,8 +132,12 @@ namespace SR_CORE_NS::GUI {
 
         SR_IMMEDIATE_GUI_NS::Separator();
 
-        if (locked) {
+        /// Состояние может меняться вне GUI: применяются только изменения от кнопок
+        if (locked && active != m_isActive) {
             pEngine->SetActive((m_isActive = active));
+        }
+
+        if (locked && paused != m_isPaused) {
             pEngine->SetPaused((m_isPaused = paused));
         }
 
@@ -174,6 +178,14 @@ namespace SR_CORE_NS::GUI {
 
         m_scenePath = m_lastPath;
         return true;
+    }
+
+    void SceneRunner::StopScene() {
+        SR_TRACY_ZONE;
+        auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
+        pEngine->SetPaused(false);
+        pEngine->SetActive(false);
+        ReturnScene();
     }
 
     void SceneRunner::ReturnScene() {

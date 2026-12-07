@@ -4,6 +4,7 @@
 
 #include <Engine/Engine.h>
 #include <Engine/Application.h>
+#include <Engine/Automation/Automation.h>
 #include <Engine/EngineResources.h>
 #include <Engine/GUI/EditorGUI.h>
 #include <Engine/GUI/SceneRunner.h>
@@ -48,6 +49,14 @@ namespace SR_CORE_NS {
     Engine::~Engine() = default;
 
     bool Engine::Create() {
+        if (SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::AutomationPort)) {
+            Automation::Instance().CaptureLog();
+        }
+
+        if (SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::NoSystemInput)) {
+            SR_UTILS_NS::Input::Instance().SetSystemInputEnabled(false);
+        }
+
         SR_INFO("Engine::Create() : creating main window...");
 
         if (SR_UTILS_NS::Features::Instance().Enabled("MainWindow", true)) {
@@ -223,6 +232,22 @@ namespace SR_CORE_NS {
 
         m_isRun = true;
 
+        auto&& cli = SR_UTILS_NS::CLIManager::Instance();
+        if (auto&& automationPort = cli.GetOptionValue(SR_UTILS_NS::CLIOptions::AutomationPort)) {
+            uint16_t port = 0;
+            auto&& text = automationPort.value();
+            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), port);
+            const SR_UTILS_NS::Path discoveryFile(cli.GetOptionValue(SR_UTILS_NS::CLIOptions::AutomationFile).value_or(SR_UTILS_NS::String()));
+
+            if (parsed.ec != std::errc() || parsed.ptr != text.data() + text.size()) {
+                SR_ERROR("Engine::Run() : invalid --automation-port '{}'", text);
+                Automation::Instance().Stop();
+            }
+            else if (!Automation::Instance().Start(*this, port, discoveryFile)) {
+                SR_ERROR("Engine::Run() : failed to start automation on port {}", port);
+            }
+        }
+
         if (m_threadsWorker) {
             m_threadsWorker->Start();
         }
@@ -263,6 +288,9 @@ namespace SR_CORE_NS {
             m_threadsWorker->Stop();
             m_threadsWorker.Reset();
         }
+
+        /// Команды выполняются в потоке движка: останавливать только после него
+        Automation::Instance().Stop();
 
         SRAssert2(!m_editor, "Engine::Close() : editor is not destroyed! Call DestroyEditor() before closing the engine!");
 
@@ -335,6 +363,13 @@ namespace SR_CORE_NS {
 
     void Engine::SetSpeed(float_t speed) {
         m_speed = speed;
+    }
+
+    void Engine::ConsumePausedFixedStep() {
+        uint32_t steps = m_pausedFixedSteps.load();
+        while (steps > 0 && !m_pausedFixedSteps.compare_exchange_weak(steps, steps - 1)) {
+            SR_NOOP;
+        }
     }
 
     void Engine::SetPaused(bool isPaused) {
