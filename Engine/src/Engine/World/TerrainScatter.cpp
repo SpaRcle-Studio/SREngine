@@ -22,6 +22,40 @@ namespace SR_CORE_NS {
         return hash ^ (value + 0x9E3779B97F4A7C15ULL + (hash << 6U) + (hash >> 2U));
     }
 
+    /// FNV-1a по байтам имени: значение должно совпадать на всех платформах
+    static uint64_t TerrainScatterLayerKey(SR_UTILS_NS::StringAtom name, uint32_t layerIndex) noexcept {
+        const SR_UTILS_NS::StringView view = name.ToStringView();
+        if (view.empty()) {
+            return TerrainScatterHashCombine(0x1A7E4ULL, layerIndex);
+        }
+        return SR_UTILS_NS::FNV1AAppendBytes(SR_UTILS_NS::SR_FNV_OFFSET_BASIS, reinterpret_cast<const unsigned char*>(view.data()), view.size());
+    }
+
+    static TerrainScatterInstanceGPU TerrainScatterToGPU(const TerrainScatterInstance& instance) noexcept {
+        TerrainScatterInstanceGPU gpu;
+        gpu.row0 = SR_MATH_NS::FVector4(instance.axisX.x, instance.axisY.x, instance.axisZ.x, instance.position.x);
+        gpu.row1 = SR_MATH_NS::FVector4(instance.axisX.y, instance.axisY.y, instance.axisZ.y, instance.position.y);
+        gpu.row2 = SR_MATH_NS::FVector4(instance.axisX.z, instance.axisY.z, instance.axisZ.z, instance.position.z);
+        return gpu;
+    }
+
+    static TerrainScatterInstance TerrainScatterFromGPU(const TerrainScatterInstanceGPU& gpu, uint64_t id, uint16_t layer, uint16_t prototype) noexcept {
+        TerrainScatterInstance instance;
+        instance.id = id;
+        instance.layer = layer;
+        instance.prototype = prototype;
+        instance.position = gpu.GetPosition();
+        instance.axisX = SR_MATH_NS::FVector3(gpu.row0.x, gpu.row1.x, gpu.row2.x);
+        instance.axisY = SR_MATH_NS::FVector3(gpu.row0.y, gpu.row1.y, gpu.row2.y);
+        instance.axisZ = SR_MATH_NS::FVector3(gpu.row0.z, gpu.row1.z, gpu.row2.z);
+        return instance;
+    }
+
+    static bool TerrainScatterIsInside(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) noexcept {
+        return position.x >= min.x && position.y >= min.y && position.z >= min.z &&
+               position.x < max.x && position.y < max.y && position.z < max.z;
+    }
+
     /// Занятые точки чанка для проверки свободного радиуса (clearance) между объектами
     struct TerrainScatterClearanceGrid {
         struct Point {
@@ -241,6 +275,202 @@ namespace SR_CORE_NS {
         m_isRegenerateRequested = true;
     }
 
+    void TerrainScatter::FindInstances(SR_UTILS_NS::Vector<TerrainScatterInstance>& instances, const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) const {
+        SR_TRACY_ZONE;
+
+        instances.clear();
+
+        SR_UTILS_NS::Vector<uint32_t> overlapping;
+
+        for (auto&& [pChunk, entry] : m_entries) {
+            if (!entry.isVisible ||
+                entry.bounds.max.x < min.x || entry.bounds.max.y < min.y || entry.bounds.max.z < min.z ||
+                entry.bounds.min.x >= max.x || entry.bounds.min.y >= max.y || entry.bounds.min.z >= max.z
+            ) {
+                continue;
+            }
+
+            CollectOverlappingOverrides(entry.bounds, overlapping);
+
+            for (auto&& group : entry.groups) {
+                if (group.ids.size() != group.instances.size()) {
+                    continue;
+                }
+
+                for (SR_UTILS_NS::SizeType i = 0; i < group.instances.size(); ++i) {
+                    const SR_MATH_NS::FVector3 position = group.instances[i].GetPosition();
+                    if (!TerrainScatterIsInside(position, min, max) || IsOverridden(position, group.ids[i], overlapping)) {
+                        continue;
+                    }
+
+                    instances.emplace_back(TerrainScatterFromGPU(group.instances[i], group.ids[i], group.layer, group.prototype));
+                }
+            }
+        }
+
+        for (auto&& override : m_overrides) {
+            for (auto&& instance : override.instances) {
+                if (TerrainScatterIsInside(instance.position, min, max)) {
+                    instances.emplace_back(instance);
+                }
+            }
+        }
+    }
+
+    void TerrainScatter::SetOverride(const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max, const SR_UTILS_NS::Vector<TerrainScatterInstance>& instances) {
+        SR_TRACY_ZONE;
+
+        Override* pOverride = nullptr;
+        for (auto&& override : m_overrides) {
+            if (SR_EQUALS(override.min, min) && SR_EQUALS(override.max, max)) {
+                pOverride = &override;
+                break;
+            }
+        }
+
+        if (!pOverride) {
+            pOverride = &m_overrides.emplace_back();
+            pOverride->min = min;
+            pOverride->max = max;
+        }
+
+        pOverride->instances = instances;
+
+        RebuildOverrideIds();
+        m_isVisibleDirty = true;
+    }
+
+    void TerrainScatter::RemoveOverride(const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) {
+        for (SR_UTILS_NS::SizeType i = 0; i < m_overrides.size(); ++i) {
+            if (SR_EQUALS(m_overrides[i].min, min) && SR_EQUALS(m_overrides[i].max, max)) {
+                m_overrides.erase(m_overrides.begin() + static_cast<int64_t>(i));
+                RebuildOverrideIds();
+                m_isVisibleDirty = true;
+                return;
+            }
+        }
+    }
+
+    void TerrainScatter::ClearOverrides() {
+        if (m_overrides.empty()) {
+            return;
+        }
+
+        m_overrides.clear();
+        m_overrideIds.clear();
+        m_isVisibleDirty = true;
+    }
+
+    int32_t TerrainScatter::FindLayer(SR_UTILS_NS::StringAtom name) const {
+        for (uint32_t i = 0; i < m_layers.size(); ++i) {
+            if (m_layers[i] && m_layers[i]->GetName() == name) {
+                return static_cast<int32_t>(i);
+            }
+        }
+        return -1;
+    }
+
+    int32_t TerrainScatter::FindPrototype(int32_t layer, SR_UTILS_NS::StringAtom name) const {
+        const uint32_t layerIndex = static_cast<uint32_t>(layer);
+        if (layer < 0 || layerIndex >= m_layers.size() || !m_layers[layerIndex]) {
+            return -1;
+        }
+
+        auto&& prototypes = m_layers[layerIndex]->GetPrototypes();
+        for (uint32_t i = 0; i < prototypes.size(); ++i) {
+            if (prototypes[i] && prototypes[i]->GetName() == name) {
+                return static_cast<int32_t>(i);
+            }
+        }
+        return -1;
+    }
+
+    SR_UTILS_NS::StringAtom TerrainScatter::GetLayerName(int32_t layer) const {
+        const uint32_t layerIndex = static_cast<uint32_t>(layer);
+        if (layer < 0 || layerIndex >= m_layers.size() || !m_layers[layerIndex]) {
+            return SR_UTILS_NS::StringAtom();
+        }
+        return m_layers[layerIndex]->GetName();
+    }
+
+    SR_UTILS_NS::StringAtom TerrainScatter::GetPrototypeName(int32_t layer, int32_t prototype) const {
+        auto&& pPrototype = FindPrototypePtr(layer, prototype);
+        return pPrototype ? pPrototype->GetName() : SR_UTILS_NS::StringAtom();
+    }
+
+    TerrainScatterInstance TerrainScatter::ChangePrototype(const TerrainScatterInstance& instance, int32_t prototype) const {
+        auto&& pOld = FindPrototypePtr(instance.layer, instance.prototype);
+        auto&& pNew = FindPrototypePtr(instance.layer, prototype);
+        const float_t scale = instance.axisY.Length();
+        if (!pOld || !pNew || pOld->GetScale() <= 0.f || scale <= 0.f) {
+            return instance;
+        }
+
+        const SR_MATH_NS::FVector3 up = instance.axisY / scale;
+        const float_t newScale = scale / pOld->GetScale() * pNew->GetScale();
+        const float_t ratio = newScale / scale;
+        const SR_MATH_NS::FVector3 base = instance.position - up * (pOld->GetVerticalOffset() * scale);
+
+        TerrainScatterInstance result = instance;
+        result.prototype = prototype;
+        result.axisX = instance.axisX * ratio;
+        result.axisY = instance.axisY * ratio;
+        result.axisZ = instance.axisZ * ratio;
+        result.position = base + up * (pNew->GetVerticalOffset() * newScale);
+        return result;
+    }
+
+    const TerrainScatterPrototype* TerrainScatter::FindPrototypePtr(int32_t layer, int32_t prototype) const {
+        const uint32_t layerIndex = static_cast<uint32_t>(layer);
+        if (layer < 0 || layerIndex >= m_layers.size() || !m_layers[layerIndex]) {
+            return nullptr;
+        }
+
+        auto&& prototypes = m_layers[layerIndex]->GetPrototypes();
+        const uint32_t prototypeIndex = static_cast<uint32_t>(prototype);
+        if (prototype < 0 || prototypeIndex >= prototypes.size() || !prototypes[prototypeIndex]) {
+            return nullptr;
+        }
+        return prototypes[prototypeIndex].Get();
+    }
+
+    void TerrainScatter::CollectOverlappingOverrides(const SR_MATH_NS::AABB& bounds, SR_UTILS_NS::Vector<uint32_t>& overlapping) const {
+        overlapping.clear();
+
+        for (uint32_t i = 0; i < m_overrides.size(); ++i) {
+            auto&& override = m_overrides[i];
+            if (bounds.max.x < override.min.x || bounds.max.y < override.min.y || bounds.max.z < override.min.z ||
+                bounds.min.x >= override.max.x || bounds.min.y >= override.max.y || bounds.min.z >= override.max.z
+            ) {
+                continue;
+            }
+            overlapping.emplace_back(i);
+        }
+    }
+
+    bool TerrainScatter::IsOverridden(const SR_MATH_NS::FVector3& position, uint64_t id, const SR_UTILS_NS::Vector<uint32_t>& overlapping) const {
+        if (m_overrideIds.count(id) > 0) {
+            return true;
+        }
+
+        for (const uint32_t index : overlapping) {
+            if (TerrainScatterIsInside(position, m_overrides[index].min, m_overrides[index].max)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void TerrainScatter::RebuildOverrideIds() {
+        m_overrideIds.clear();
+        for (auto&& override : m_overrides) {
+            for (auto&& instance : override.instances) {
+                m_overrideIds.insert(instance.id);
+            }
+        }
+    }
+
     bool TerrainScatter::IsLodUsed(uint8_t lod) const {
         if (!m_enabled) {
             return false;
@@ -262,13 +492,16 @@ namespace SR_CORE_NS {
         pSettings->sphereCenter = terrain.GetSphereCenter();
         pSettings->maxInstancesPerChunk = m_maxInstancesPerChunk;
 
-        for (auto&& pLayer : m_layers) {
+        for (uint32_t layerIndex = 0; layerIndex < m_layers.size(); ++layerIndex) {
+            auto&& pLayer = m_layers[layerIndex];
             LayerSnapshot& layer = pSettings->layers.emplace_back();
             if (!pLayer) {
                 continue; /// индексы слоёв должны совпадать с m_layers
             }
 
             layer.enabled = pLayer->IsEnabled();
+            layer.interactive = pLayer->IsInteractive();
+            layer.key = TerrainScatterLayerKey(pLayer->GetName(), layerIndex);
             layer.spacing = std::max(0.25f, pLayer->GetSpacing());
             layer.density = std::clamp(pLayer->GetDensity(), 0.f, 1.f);
             layer.seed = static_cast<uint32_t>(pLayer->GetSeed());
@@ -773,6 +1006,9 @@ namespace SR_CORE_NS {
                     group.prototype = static_cast<uint16_t>(prototypeIndex);
                 }
                 result.groups[groupIndex].instances.emplace_back(instance);
+                if (layer.interactive) {
+                    result.groups[groupIndex].ids.emplace_back(TerrainScatterHashCombine(layer.key, candidate.cellKey));
+                }
                 ++totalInstances;
 
                 if (layer.clearance > 0.f) {
@@ -801,6 +1037,8 @@ namespace SR_CORE_NS {
             }
 
             hash = TerrainScatterHashCombine(hash, pLayer->GetPrototypes().size());
+            /// У групп слоя, доступного игре, есть id - смена флага требует перегенерации
+            hash = TerrainScatterHashCombine(hash, pLayer->IsInteractive() ? 7 : 11);
 
             for (auto&& pPrototype : pLayer->GetPrototypes()) {
                 if (!pPrototype) {
@@ -975,6 +1213,25 @@ namespace SR_CORE_NS {
         uint32_t total = 0;
         uint32_t drawn = 0;
 
+        const auto addVisible = [&observer](PrototypeSlot& slot, const TerrainScatterInstanceGPU& instance) -> bool {
+            const SR_MATH_NS::FVector3 delta = instance.GetPosition() - observer.position;
+            const float_t distanceSq = delta.Dot(delta);
+            if (distanceSq >= slot.maxDistance * slot.maxDistance) {
+                return false;
+            }
+
+            uint32_t lod = 0;
+            while (lod + 1 < slot.lodDistances.size() && distanceSq >= slot.lodDistances[lod] * slot.lodDistances[lod]) {
+                ++lod;
+            }
+
+            slot.lists[lod].emplace_back(instance);
+            return true;
+        };
+
+        const bool hasOverrides = !m_overrides.empty();
+        static SR_THREAD_LOCAL SR_UTILS_NS::Vector<uint32_t> overlapping;
+
         for (auto&& [pChunk, entry] : m_entries) {
             for (auto&& group : entry.groups) {
                 total += static_cast<uint32_t>(group.instances.size());
@@ -996,6 +1253,10 @@ namespace SR_CORE_NS {
                 continue;
             }
 
+            if (hasOverrides) {
+                CollectOverlappingOverrides(entry.bounds, overlapping);
+            }
+
             for (auto&& group : entry.groups) {
                 if (group.layer >= m_layerSlotOffsets.size()) SR_UNLIKELY_ATTRIBUTE {
                     continue;
@@ -1011,21 +1272,40 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                const float_t maxDistanceSq = slot.maxDistance * slot.maxDistance;
+                const bool isOverridable = hasOverrides && group.ids.size() == group.instances.size();
 
-                for (auto&& instance : group.instances) {
-                    const SR_MATH_NS::FVector3 delta = instance.GetPosition() - observer.position;
-                    const float_t distanceSq = delta.Dot(delta);
-                    if (distanceSq >= maxDistanceSq) {
+                for (SR_UTILS_NS::SizeType i = 0; i < group.instances.size(); ++i) {
+                    if (isOverridable && IsOverridden(group.instances[i].GetPosition(), group.ids[i], overlapping)) {
                         continue;
                     }
 
-                    uint32_t lod = 0;
-                    while (lod + 1 < slot.lodDistances.size() && distanceSq >= slot.lodDistances[lod] * slot.lodDistances[lod]) {
-                        ++lod;
+                    if (addVisible(slot, group.instances[i])) {
+                        ++drawn;
                     }
+                }
+            }
+        }
 
-                    slot.lists[lod].emplace_back(instance);
+        for (auto&& override : m_overrides) {
+            total += static_cast<uint32_t>(override.instances.size());
+
+            for (auto&& instance : override.instances) {
+                if (instance.layer < 0 || static_cast<uint32_t>(instance.layer) >= m_layerSlotOffsets.size() || instance.prototype < 0) {
+                    continue;
+                }
+
+                const uint32_t layerIndex = static_cast<uint32_t>(instance.layer);
+                const uint32_t layerEnd = layerIndex + 1 < m_layerSlotOffsets.size() ? m_layerSlotOffsets[layerIndex + 1] : static_cast<uint32_t>(m_slots.size());
+                const uint32_t slotIndex = m_layerSlotOffsets[layerIndex] + static_cast<uint32_t>(instance.prototype);
+                if (slotIndex >= layerEnd || m_slots[slotIndex].lodDistances.empty()) {
+                    continue;
+                }
+
+                if (canCull && !cone.IsVisible(SR_MATH_NS::AABB(instance.position, instance.position))) {
+                    continue;
+                }
+
+                if (addVisible(m_slots[slotIndex], TerrainScatterToGPU(instance))) {
                     ++drawn;
                 }
             }

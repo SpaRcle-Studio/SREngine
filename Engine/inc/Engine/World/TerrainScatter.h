@@ -39,6 +39,26 @@ namespace SR_CORE_NS {
         bool castShadows = true;
     };
 
+    /// Объект слоя, доступного игре (TerrainScatterLayer::interactive), в координатах террейна
+    struct TerrainScatterInstance : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+    public:
+        /// @property @tooltip(Слой и ячейка сетки кандидатов, где стоит объект. Уникален в слое, не зависит от LOD чанка)
+        uint64_t id = 0;
+        /// @property
+        int32_t layer = 0;
+        /// @property
+        int32_t prototype = 0;
+        /// @property
+        SR_MATH_NS::FVector3 position;
+        /// @property @tooltip(Оси модели с масштабом; Y - "вверх" модели)
+        SR_MATH_NS::FVector3 axisX;
+        /// @property
+        SR_MATH_NS::FVector3 axisY;
+        /// @property
+        SR_MATH_NS::FVector3 axisZ;
+    };
+
     /// Вариант объекта слоя: модель, её части и LOD
     /// @noCopyable
     class TerrainScatterPrototype : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<TerrainScatterPrototype> {
@@ -50,6 +70,7 @@ namespace SR_CORE_NS {
         TerrainScatterPrototype();
 
     public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetName() const noexcept { return m_name; }
         SR_NODISCARD const SR_UTILS_NS::Path& GetMesh() const noexcept { return m_mesh; }
         SR_NODISCARD const SR_UTILS_NS::Vector<TerrainScatterMeshPart>& GetParts() const noexcept { return m_parts; }
         SR_NODISCARD const SR_UTILS_NS::Vector<TerrainScatterLod>& GetLods() const noexcept { return m_lods; }
@@ -93,7 +114,9 @@ namespace SR_CORE_NS {
         TerrainScatterLayer();
 
     public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetName() const noexcept { return m_name; }
         SR_NODISCARD bool IsEnabled() const noexcept { return m_enabled; }
+        SR_NODISCARD bool IsInteractive() const noexcept { return m_interactive; }
         SR_NODISCARD const SR_UTILS_NS::Vector<TerrainScatterPrototype::Ptr>& GetPrototypes() const noexcept { return m_prototypes; }
         SR_NODISCARD const SR_UTILS_NS::Vector<TerrainScatterRule::Ptr>& GetRules() const noexcept { return m_rules; }
         SR_NODISCARD float_t GetSpacing() const noexcept { return m_spacing; }
@@ -112,6 +135,8 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::StringAtom m_name;
         /// @property
         bool m_enabled = true;
+        /// @property @tooltip(Объекты слоя доступны игре: у каждого есть id, их находит FindInstances и подменяет SetOverride)
+        bool m_interactive = false;
         /// @property @group(Placement) @tooltip(Шаг сетки кандидатов в метрах: не больше одного объекта на ячейку)
         float_t m_spacing = 8.f;
         /// @property @group(Placement) @tooltip(Вероятность объекта в ячейке до правил [0, 1])
@@ -178,7 +203,40 @@ namespace SR_CORE_NS {
         /// @method @editorButton
         void Regenerate();
 
+        /// Показанные объекты слоёв, доступных игре, с позицией в [min, max): сгенерированные и заданные SetOverride.
+        /// Генерация зависит от поверхности, которую строит GPU, поэтому набор у разных процессов может отличаться
+        /// объектами на границах правил - общий набор задаётся через SetOverride
+        /// @method @evaluate
+        void FindInstances(SR_UTILS_NS::Vector<TerrainScatterInstance>& instances, const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) const;
+
+        /// В области [min, max) объекты слоёв, доступных игре, берутся из instances, а не из генерации.
+        /// Сгенерированный объект с id из любой подмены тоже скрывается - даже если у этого процесса он попал в соседнюю область.
+        /// Область с теми же границами заменяется
+        /// @method
+        void SetOverride(const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max, const SR_UTILS_NS::Vector<TerrainScatterInstance>& instances);
+        /// @method
+        void RemoveOverride(const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max);
+        /// @method
+        void ClearOverrides();
+
+        /// -1 - нет слоя с таким именем
+        /// @method @evaluate
+        SR_NODISCARD int32_t FindLayer(SR_UTILS_NS::StringAtom name) const;
+        /// -1 - нет прототипа с таким именем
+        /// @method @evaluate
+        SR_NODISCARD int32_t FindPrototype(int32_t layer, SR_UTILS_NS::StringAtom name) const;
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetLayerName(int32_t layer) const;
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetPrototypeName(int32_t layer, int32_t prototype) const;
+
+        /// Объект на том же месте с другим прототипом слоя: случайный масштаб и точка посадки сохраняются,
+        /// масштаб и сдвиг прототипа берутся у нового. Неверный прототип - объект без изменений
+        /// @method @evaluate
+        SR_NODISCARD TerrainScatterInstance ChangePrototype(const TerrainScatterInstance& instance, int32_t prototype) const;
+
     private:
+        SR_NODISCARD const TerrainScatterPrototype* FindPrototypePtr(int32_t layer, int32_t prototype) const;
         struct PrototypeSnapshot {
             float_t weight = 0.f;
             float_t scale = 1.f;
@@ -187,6 +245,9 @@ namespace SR_CORE_NS {
 
         struct LayerSnapshot {
             bool enabled = false;
+            bool interactive = false;
+            /// Часть id объектов слоя: от имени, чтобы id не менялись при перестановке слоёв
+            uint64_t key = 0;
             float_t spacing = 8.f;
             float_t density = 0.f;
             uint32_t seed = 0;
@@ -222,6 +283,14 @@ namespace SR_CORE_NS {
             uint16_t layer = 0;
             uint16_t prototype = 0;
             SR_UTILS_NS::Vector<TerrainScatterInstanceGPU> instances;
+            /// id инстансов слоя, доступного игре (параллельно instances), у остальных слоёв пусто
+            SR_UTILS_NS::Vector<uint64_t> ids;
+        };
+
+        struct Override {
+            SR_MATH_NS::FVector3 min;
+            SR_MATH_NS::FVector3 max;
+            SR_UTILS_NS::Vector<TerrainScatterInstance> instances;
         };
 
         struct Task {
@@ -276,6 +345,11 @@ namespace SR_CORE_NS {
         void UpdateVisibility();
         void RebuildVisible(const Terrain& terrain);
 
+        /// Подмены, область которых пересекает bounds
+        void CollectOverlappingOverrides(const SR_MATH_NS::AABB& bounds, SR_UTILS_NS::Vector<uint32_t>& overlapping) const;
+        SR_NODISCARD bool IsOverridden(const SR_MATH_NS::FVector3& position, uint64_t id, const SR_UTILS_NS::Vector<uint32_t>& overlapping) const;
+        void RebuildOverrideIds();
+
     private:
         /// @property
         bool m_enabled = true;
@@ -309,6 +383,9 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<Result> m_results;
         SR_HTYPES_NS::Thread::Ptr m_worker = nullptr;
         std::atomic<bool> m_stopWorker = false;
+
+        SR_UTILS_NS::Vector<Override> m_overrides;
+        SR_HTYPES_NS::FlatHashSet<uint64_t> m_overrideIds;
 
         SR_UTILS_NS::GameObject::Ptr m_root;
         SR_UTILS_NS::Vector<PrototypeSlot> m_slots;

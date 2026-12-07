@@ -187,7 +187,7 @@ namespace SR_CORE_NS {
         /// @property
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
-        SR_UTILS_NS::Path m_cardsMaterial = "Engine/Materials/terrain-grass-cards.mat";
+        SR_UTILS_NS::Path m_cardsMaterial;
 
         /// @property @group(Placement) @tooltip(Режим Blades: травинок на квадратный метр горизонтальной поверхности)
         float_t m_density = 60.f;

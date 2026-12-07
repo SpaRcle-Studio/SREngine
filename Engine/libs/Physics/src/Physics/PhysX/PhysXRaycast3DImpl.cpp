@@ -31,8 +31,9 @@ namespace SR_PHYSICS_NS {
                 return physx::PxQueryHitType::eNONE;
             }
 
+            /// Уничтоженное тело остаётся в мире PhysX до PhysicsScene::Flush, но уже без родителя
             auto&& pRigidbody = reinterpret_cast<SR_PTYPES_NS::Rigidbody3D*>(pUserData->pUserData);
-            if (!pRigidbody) {
+            if (!pRigidbody || !pRigidbody->TryGetParent()) {
                 return physx::PxQueryHitType::eNONE;
             }
 
