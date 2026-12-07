@@ -183,6 +183,10 @@ namespace SR_CORE_NS {
         if (auto&& pScatter = m_terrain ? m_terrain->GetScatter() : nullptr) {
             pScatter->SetChunkSuppressed(chunk, scatterSuppressed);
         }
+
+        if (grassSuppressed || scatterSuppressed) {
+            m_surfaceSuppressedNodes.emplace(chunk.GetNode());
+        }
     }
 
     bool TerrainChunkCubeGenerator::HasGrassAt(const TerrainChunkCube& chunk) const {
@@ -207,22 +211,81 @@ namespace SR_CORE_NS {
     }
 
     const SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId>& TerrainChunkCubeGenerator::GetReplacedAreaNodes() {
-        auto&& replacedSet = GetReplacedSet();
+        /// Пересобирает множество заменяемых и обновляет m_replacedSetVersion
+        SR_MAYBE_UNUSED_VAR GetReplacedSet();
 
         if (m_isReplacedAreaDirty || m_replacedAreaVersion != m_replacedSetVersion) {
+            SR_TRACY_ZONE_N("Rebuild replaced area");
+
             const uint8_t maxLevel = GetMaxLevel();
+
+            if (m_isChunkNodesSetDirty) {
+                m_chunkNodesSet.Clear();
+                for (auto&& [node, pChunk] : m_chunks) {
+                    m_chunkNodesSet.Add(node, maxLevel);
+                }
+                m_isChunkNodesSetDirty = false;
+            }
+
             m_replacedAreaNodes.clear();
-            for (auto&& [node, pChunk] : m_chunks) {
-                if (replacedSet.Intersects(node, maxLevel)) {
-                    m_replacedAreaNodes.emplace_back(node);
+            m_replacedAreaNodesSet.clear();
+
+            /// Те же заменяемые, что в GetReplacedSet
+            for (auto&& pReplaced : m_replacedChunks) {
+                if (pReplaced->GetObject()) {
+                    CollectReplacedAreaNodes(pReplaced->GetNode(), maxLevel);
                 }
             }
+
             m_replacedAreaVersion = m_replacedSetVersion;
             m_isReplacedAreaDirty = false;
             ++m_replacedAreaRevision;
         }
 
         return m_replacedAreaNodes;
+    }
+
+    void TerrainChunkCubeGenerator::CollectReplacedAreaNodes(const SR_MATH_NS::OctreeNodeId& replacedNode, uint8_t maxLevel) {
+        /// Листья не вложены друг в друга: если чанк - сам узел или его предок, внутри узла чанков нет
+        for (uint8_t level = replacedNode.level; level <= maxLevel; ++level) {
+            const SR_MATH_NS::OctreeNodeId ancestor = replacedNode.GetAncestor(level);
+            if (m_chunks.contains(ancestor)) {
+                AddReplacedAreaNode(ancestor);
+                return;
+            }
+        }
+
+        m_replacedAreaStack.clear();
+        m_replacedAreaStack.emplace_back(replacedNode);
+
+        while (!m_replacedAreaStack.empty()) {
+            const SR_MATH_NS::OctreeNodeId node = m_replacedAreaStack.back();
+            m_replacedAreaStack.pop_back();
+
+            if (node.level == 0) {
+                continue;
+            }
+
+            const int32_t childSize = node.GetSize() / 2;
+            for (int32_t i = 0; i < 8; ++i) {
+                SR_MATH_NS::OctreeNodeId child;
+                child.level = node.level - 1;
+                child.position = node.position + SR_MATH_NS::IVector3((i & 1) ? childSize : 0, (i & 2) ? childSize : 0, (i & 4) ? childSize : 0);
+
+                if (m_chunks.contains(child)) {
+                    AddReplacedAreaNode(child);
+                }
+                else if (m_chunkNodesSet.ContainsSelfOrDescendant(child)) {
+                    m_replacedAreaStack.emplace_back(child);
+                }
+            }
+        }
+    }
+
+    void TerrainChunkCubeGenerator::AddReplacedAreaNode(const SR_MATH_NS::OctreeNodeId& node) {
+        if (m_replacedAreaNodesSet.emplace(node).second) {
+            m_replacedAreaNodes.emplace_back(node);
+        }
     }
 
     void TerrainChunkCubeGenerator::UpdateSurfaceSuppression() {
@@ -260,12 +323,23 @@ namespace SR_CORE_NS {
 
         const uint8_t maxLevel = GetMaxLevel();
 
-        /// Чанки вне области заменяемых показывают всё. Их состав меняется только вместе с областью
+        /// Чанки вне области заменяемых показывают всё. Их состав меняется только вместе с областью.
+        /// Запрет ставит только SetSurfaceSuppressed, а уход в пул его сбрасывает - снимать его нужно лишь с отмеченных узлов
         if (isAreaChanged) {
-            for (auto&& [node, pChunk] : m_chunks) {
-                if (!replacedSet.Intersects(node, maxLevel)) {
-                    SetSurfaceSuppressed(*pChunk, false, false);
+            m_surfaceSuppressedNodesScratch.clear();
+            for (auto&& node : m_surfaceSuppressedNodes) {
+                if (replacedSet.Intersects(node, maxLevel)) {
+                    m_surfaceSuppressedNodesScratch.emplace_back(node);
+                    continue;
                 }
+                if (auto&& pIt = m_chunks.find(node); pIt != m_chunks.end()) {
+                    SetSurfaceSuppressed(*pIt->second, false, false);
+                }
+            }
+
+            m_surfaceSuppressedNodes.clear();
+            for (auto&& node : m_surfaceSuppressedNodesScratch) {
+                m_surfaceSuppressedNodes.emplace(node);
             }
         }
 
@@ -469,6 +543,7 @@ namespace SR_CORE_NS {
         m_chunks = std::move(chunks);
         m_activeChunksCount = static_cast<uint32_t>(m_chunks.size());
         m_isReplacedAreaDirty = true;
+        m_isChunkNodesSetDirty = true;
 
         {
             SR_TRACY_ZONE_N("Update LOD borders");
@@ -806,26 +881,24 @@ namespace SR_CORE_NS {
             }
         }
 
+        uint32_t withObject = 0;
+
         /// Чанки, получившие деформацию, пока их место было закрыто: теперь они видны и перегенерируются по последним правкам
         for (auto&& [node, pChunk] : m_chunks) {
-            if (!pChunk->IsDirty() || pChunk->GetStatus() != ITerrainChunk::Status::Loaded || IsCoveredByReplaced(node)) {
-                continue;
+            if (pChunk->IsDirty() && pChunk->GetStatus() == ITerrainChunk::Status::Loaded && !IsCoveredByReplaced(node)) {
+                if (pChunk->GetObject()) {
+                    RegenerateChunk(pChunk);
+                }
+                else {
+                    pChunk->SetDirty(false);
+                    pChunk->SetStatus(ITerrainChunk::Status::Created);
+                    QueueChunkLoad(pChunk);
+                }
             }
 
-            if (!pChunk->GetObject()) {
-                pChunk->SetDirty(false);
-                pChunk->SetStatus(ITerrainChunk::Status::Created);
-                QueueChunkLoad(pChunk);
-                continue;
-            }
-
-            RegenerateChunk(pChunk);
-        }
-
-        uint32_t withObject = 0;
-        for (auto&& [node, pChunk] : m_chunks) {
             withObject += pChunk->GetObject() ? 1 : 0;
         }
+
         for (auto&& pChunk : m_replacedChunks) {
             withObject += pChunk->GetObject() ? 1 : 0;
         }

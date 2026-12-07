@@ -258,6 +258,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD float_t GetDensityOffset(const SR_MATH_NS::IVector3& point) const;
         /// Есть ли правки плотности в области точек сетки [min, max]
         SR_NODISCARD bool HasDensityOffsets(const SR_MATH_NS::IVector3& min, const SR_MATH_NS::IVector3& max) const;
+        /// Заполняет pOffsets (axis^3, x меняется быстрее всего) добавками в точках origin + v * step. false - все добавки нулевые
+        SR_NODISCARD bool CollectDensityOffsets(const SR_MATH_NS::IVector3& origin, int32_t step, int32_t axis, float_t* pOffsets) const;
 
         SR_NODISCARD TerrainShape GetShape() const noexcept { return m_shape; }
         SR_NODISCARD const SR_MATH_NS::FVector3& GetSphereCenter() const noexcept { return m_sphereCenter; }

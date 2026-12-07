@@ -94,10 +94,16 @@ namespace SR_CORE_NS {
             return mask;
         };
 
-        /// Ребро считается открытым, если встречается ровно в одном треугольнике
+        static SR_HTYPES_NS::FastMemoryArray<uint8_t> borderMask;
+        borderMask.resize(vertexCount);
+        for (uint64_t i = 0; i < vertexCount; ++i) {
+            borderMask[i] = static_cast<uint8_t>(getBorderMask(pVertices[i].position) & facesMask);
+        }
+
+        /// Ребро считается открытым, если встречается ровно в одном треугольнике.
+        /// Юбки строятся только по рёбрам, оба конца которых лежат на одной грани, поэтому считаются только они
         static SR_HTYPES_NS::FlatHashMap<uint64_t, uint32_t> edgeCount;
         edgeCount.clear();
-        edgeCount.reserve(indices.size());
 
         auto&& makeKey = [](uint32_t a, uint32_t b) {
             return a < b ? (static_cast<uint64_t>(a) << 32) | b : (static_cast<uint64_t>(b) << 32) | a;
@@ -105,7 +111,11 @@ namespace SR_CORE_NS {
 
         for (uint64_t t = 0; t + 2 < indices.size(); t += 3) {
             for (uint32_t e = 0; e < 3; ++e) {
-                ++edgeCount[makeKey(indices[t + e], indices[t + (e + 1) % 3])];
+                const uint32_t a = indices[t + e];
+                const uint32_t b = indices[t + (e + 1) % 3];
+                if ((borderMask[a] & borderMask[b]) != 0) {
+                    ++edgeCount[makeKey(a, b)];
+                }
             }
         }
 
@@ -141,7 +151,7 @@ namespace SR_CORE_NS {
 
                 /// Оба конца ребра должны лежать на одной и той же грани чанка
                 /// Только грани с соседом другого LOD: между чанками одного LOD щелей нет
-                const uint32_t commonMask = getBorderMask(pVertices[a].position) & getBorderMask(pVertices[b].position) & facesMask;
+                const uint32_t commonMask = borderMask[a] & borderMask[b];
                 if (commonMask == 0) {
                     continue;
                 }
@@ -450,17 +460,7 @@ namespace SR_CORE_NS {
             if (terrain.HasDensityOffsets(origin, last)) {
                 const uint64_t count = static_cast<uint64_t>(axis) * axis * axis;
                 m_densityOffsets.resize(count);
-
-                for (int32_t z = 0; z < axis; ++z) {
-                    for (int32_t y = 0; y < axis; ++y) {
-                        for (int32_t x = 0; x < axis; ++x) {
-                            const SR_MATH_NS::IVector3 point = origin + SR_MATH_NS::IVector3(x, y, z) * lodScale;
-                            const float_t offset = terrain.GetDensityOffset(point);
-                            m_densityOffsets[(static_cast<uint64_t>(z) * axis + y) * axis + x] = offset;
-                            hasDensityOffsets |= !SR_EQUALS(offset, 0.f);
-                        }
-                    }
-                }
+                hasDensityOffsets = terrain.CollectDensityOffsets(origin, lodScale, axis, m_densityOffsets.data());
 
                 if (hasDensityOffsets) {
                     slot.pDensityOffsetsSSBO->UpdateSSBO(m_densityOffsets.data(), count * sizeof(float_t));

@@ -108,6 +108,9 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool CanShowScatter(const TerrainChunkCube& chunk) const;
         /// Узлы чанков, пересекающих заменяемые. Пересобираются при смене множества заменяемых или дерева
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId>& GetReplacedAreaNodes();
+        /// Добавляет в m_replacedAreaNodes узлы чанков, пересекающих узел заменяемого
+        void CollectReplacedAreaNodes(const SR_MATH_NS::OctreeNodeId& replacedNode, uint8_t maxLevel);
+        void AddReplacedAreaNode(const SR_MATH_NS::OctreeNodeId& node);
         void SetSurfaceSuppressed(TerrainChunkCube& chunk, bool grassSuppressed, bool scatterSuppressed);
         /// Трава бывает у чанков до TerrainGrass::maxTerrainLod. Замена чанка без травы её не ждёт и не прячет
         SR_NODISCARD bool HasGrassAt(const TerrainChunkCube& chunk) const;
@@ -180,6 +183,14 @@ namespace SR_CORE_NS {
         /// Чанки без готовой травы в области заменяемых с травой (HasGrassAt)
         SR_MATH_NS::OctreeNodeSet m_grassNotReadySet;
         SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_replacedAreaNodes;
+        SR_HTYPES_NS::FlatHashSet<SR_MATH_NS::OctreeNodeId> m_replacedAreaNodesSet;
+        SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_replacedAreaStack;
+        /// Узлы m_chunks: поиск чанков внутри узла заменяемого без перебора всех чанков. Меняется только в RebuildTree
+        SR_MATH_NS::OctreeNodeSet m_chunkNodesSet;
+        bool m_isChunkNodesSetDirty = true;
+        /// Узлы, чанкам которых запрещали траву или объекты. Вне области заменяемых запрет снимается только с них
+        SR_HTYPES_NS::FlatHashSet<SR_MATH_NS::OctreeNodeId> m_surfaceSuppressedNodes;
+        SR_UTILS_NS::Vector<SR_MATH_NS::OctreeNodeId> m_surfaceSuppressedNodesScratch;
         uint64_t m_replacedAreaVersion = 0;
         /// Растёт при каждой пересборке m_replacedAreaNodes
         uint64_t m_replacedAreaRevision = 0;

@@ -515,4 +515,89 @@ namespace SR_CORE_NS {
 
         return false;
     }
+
+    bool Terrain::CollectDensityOffsets(const SR_MATH_NS::IVector3& origin, int32_t step, int32_t axis, float_t* pOffsets) const {
+        if (axis <= 0 || step <= 0) {
+            return false;
+        }
+
+        constexpr int32_t blockSize = SR_TERRAIN_EDIT_BLOCK_SIZE;
+
+        std::memset(pOffsets, 0, static_cast<uint64_t>(axis) * axis * axis * sizeof(float_t));
+
+        if (m_editBlocks.empty()) {
+            return false;
+        }
+
+        const auto floorDiv = [](int32_t value, int32_t divisor) {
+            return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+        };
+
+        const auto ceilDiv = [&floorDiv](int32_t value, int32_t divisor) {
+            return -floorDiv(-value, divisor);
+        };
+
+        const SR_MATH_NS::IVector3 last = origin + SR_MATH_NS::IVector3((axis - 1) * step);
+        const SR_MATH_NS::IVector3 minBlock(floorDiv(origin.x, blockSize), floorDiv(origin.y, blockSize), floorDiv(origin.z, blockSize));
+        const SR_MATH_NS::IVector3 maxBlock(floorDiv(last.x, blockSize), floorDiv(last.y, blockSize), floorDiv(last.z, blockSize));
+
+        bool hasOffsets = false;
+
+        const auto applyBlock = [&](const SR_MATH_NS::IVector3& blockCoord, const DensityEditBlock& block) {
+            std::array<int32_t, 3> from = { };
+            std::array<int32_t, 3> to = { };
+            for (int32_t i = 0; i < 3; ++i) {
+                const int32_t blockStart = blockCoord[i] * blockSize - origin[i];
+                from[i] = std::max(ceilDiv(blockStart, step), 0);
+                to[i] = std::min(floorDiv(blockStart + blockSize - 1, step), axis - 1);
+                if (from[i] > to[i]) {
+                    return;
+                }
+            }
+
+            for (int32_t z = from[2]; z <= to[2]; ++z) {
+                const int32_t lz = origin.z + z * step - blockCoord.z * blockSize;
+                for (int32_t y = from[1]; y <= to[1]; ++y) {
+                    const int32_t ly = origin.y + y * step - blockCoord.y * blockSize;
+                    const uint64_t rowOffset = (static_cast<uint64_t>(z) * axis + y) * axis;
+                    for (int32_t x = from[0]; x <= to[0]; ++x) {
+                        const int32_t lx = origin.x + x * step - blockCoord.x * blockSize;
+                        const float_t offset = block.values[(lz * blockSize + ly) * blockSize + lx];
+                        pOffsets[rowOffset + x] = offset;
+                        hasOffsets |= !SR_EQUALS(offset, 0.f);
+                    }
+                }
+            }
+        };
+
+        const uint64_t rangeBlocks =
+            static_cast<uint64_t>(maxBlock.x - minBlock.x + 1) *
+            static_cast<uint64_t>(maxBlock.y - minBlock.y + 1) *
+            static_cast<uint64_t>(maxBlock.z - minBlock.z + 1);
+
+        if (rangeBlocks > static_cast<uint64_t>(m_editBlocks.size())) {
+            for (auto&& [blockCoord, pBlock] : m_editBlocks) {
+                if (blockCoord.x >= minBlock.x && blockCoord.x <= maxBlock.x &&
+                    blockCoord.y >= minBlock.y && blockCoord.y <= maxBlock.y &&
+                    blockCoord.z >= minBlock.z && blockCoord.z <= maxBlock.z)
+                {
+                    applyBlock(blockCoord, *pBlock.Get());
+                }
+            }
+            return hasOffsets;
+        }
+
+        for (int32_t z = minBlock.z; z <= maxBlock.z; ++z) {
+            for (int32_t y = minBlock.y; y <= maxBlock.y; ++y) {
+                for (int32_t x = minBlock.x; x <= maxBlock.x; ++x) {
+                    const SR_MATH_NS::IVector3 blockCoord(x, y, z);
+                    if (auto&& pIt = m_editBlocks.find(blockCoord); pIt != m_editBlocks.end()) {
+                        applyBlock(blockCoord, *pIt->second.Get());
+                    }
+                }
+            }
+        }
+
+        return hasOffsets;
+    }
 }
