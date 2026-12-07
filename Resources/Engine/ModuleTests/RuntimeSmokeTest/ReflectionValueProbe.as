@@ -89,6 +89,28 @@ class ReflectionValueProbe : ScriptBehaviour
         if (!CheckRestoredGraph()) {
             Debug::Instance().Error("Awake() : failed CheckRestoredGraph!");
         }
+        if (!CheckOutHandleCast()) {
+            Debug::Instance().Error("Awake() : failed CheckOutHandleCast!");
+        }
+    }
+
+    bool CheckOutHandleCast()
+    {
+        GameObject@ object;
+        SceneObject@ sceneObject;
+        if (!CastOutHandle(gameObject, object, sceneObject) || sceneObject is null || !(sceneObject.GetName() == gameObject.GetName())) {
+            return false;
+        }
+
+        return !CastOutHandle(null, object, sceneObject) && sceneObject is null;
+    }
+
+    /// Приведение читает хендл из &out-параметра: в его слоте стека ссылка на хендл, а не сам хендл
+    bool CastOutHandle(GameObject@ source, GameObject@&out object, SceneObject@&out sceneObject)
+    {
+        @object = source;
+        @sceneObject = object;
+        return sceneObject !is null;
     }
 
     bool RunProbe()
