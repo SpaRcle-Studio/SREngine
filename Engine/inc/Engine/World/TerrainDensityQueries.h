@@ -23,13 +23,15 @@ namespace SR_CORE_NS {
         uint64_t densityRevision = 0;
         /// плотность с правками; больше isoLevel генератора - грунт
         const float_t* pDensity = nullptr;
-        /// значения дополнительного шейдера, nullptr - его нет
+        /// правки, вошедшие в pDensity (плотность без правок - разность); nullptr - правок нет
+        const float_t* pDensityOffsets = nullptr;
+        /// значения дополнительного шейдера, valuesPerPoint подряд на точку; nullptr - его нет
         const float_t* pValues = nullptr;
     };
 
     /// Асинхронные запросы плотности террейна по блокам на CPU. Считает тот же шейдер плотности, что строит чанки
     /// (TerrainChunkDataMarchingCubesGenerator), на сетке LOD0 с правками. Дополнительный компьют получает те же константы,
-    /// что шейдер плотности, и пишет по float на точку в SSBO values.
+    /// что шейдер плотности, и пишет valuesPerPoint float подряд на точку в SSBO values.
     /// Шейдеры и буферы задачи не трогаются, пока она на GPU, поэтому у каждой задачи свои.
     /// @noCopyable
     class TerrainDensityQueries : public SR_UTILS_NS::NonCopyable {
@@ -38,6 +40,7 @@ namespace SR_CORE_NS {
 
     public:
         void SetValuesShader(const SR_UTILS_NS::Path& path);
+        void SetValuesPerPoint(uint32_t count);
         void SetMaxInFlight(uint32_t count);
 
         SR_NODISCARD bool CanBegin() const;
@@ -61,6 +64,8 @@ namespace SR_CORE_NS {
             uint64_t densityRevision = 0;
             /// Pipeline::BeginAsyncCompute, SR_ID_INVALID - вычисления прошли синхронно
             int32_t computeTask = SR_ID_INVALID;
+            SR_HTYPES_NS::FastMemoryArray<float_t> offsets;
+            bool hasDensityOffsets = false;
             bool isBusy = false;
             bool isFailed = false;
         };
@@ -74,15 +79,16 @@ namespace SR_CORE_NS {
 
     private:
         SR_UTILS_NS::Path m_valuesShader;
+        uint32_t m_valuesPerPoint = 1;
         uint32_t m_maxInFlight = 4;
 
-        /// Шейдеры и число задач, с которыми созданы слоты
+        /// Шейдеры, число значений на точку и задач, с которыми созданы слоты
         SR_UTILS_NS::Path m_slotsDensityShader;
         SR_UTILS_NS::Path m_slotsValuesShader;
+        uint32_t m_slotsValuesPerPoint = 0;
         uint32_t m_slotsCount = 0;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::RawPointerHolder<QuerySlot>> m_slots;
-        SR_HTYPES_NS::FastMemoryArray<float_t> m_offsets;
         SR_HTYPES_NS::FastMemoryArray<float_t> m_density;
         SR_HTYPES_NS::FastMemoryArray<float_t> m_values;
 

@@ -21,6 +21,8 @@ namespace SR_GTYPES_NS {
 namespace SR_CORE_NS {
     /// Глубина под поверхностью водоёма в точке без водоёма или вне загруженных блоков
     static constexpr float_t SR_WATER_NO_DEPTH = -1e6f;
+    /// Сколько блоков с правками шейдер поверхности различает поточечно (размер массивов ShaderGlobals)
+    static constexpr uint32_t SR_WATER_MAX_SURFACE_BLOCKS = 64;
 
     /// Вода в блоке правок плотности террейна: SR_TERRAIN_EDIT_BLOCK_SIZE^3 точек сетки LOD0, индекс (z * size + y) * size + x
     struct WaterBlock {
@@ -30,6 +32,10 @@ namespace SR_CORE_NS {
         SR_MATH_NS::IVector3 coord;
         /// заполненность точки водой, 255 - полная
         std::array<uint8_t, VOLUME> fill = { };
+        /// заполненность, если бы вода стояла во всей пустоте ниже уровня водоёма
+        std::array<uint8_t, VOLUME> potential = { };
+        /// 1 - вода в точке есть и без правок плотности: отсюда она заливает выкопанное
+        std::array<uint8_t, VOLUME> source = { };
         /// глубина точки под поверхностью своего водоёма (м), выше поверхности - отрицательная, SR_WATER_NO_DEPTH - водоёма нет
         std::array<float_t, VOLUME> depth = { };
         /// растёт при каждом изменении блока
@@ -38,15 +44,28 @@ namespace SR_CORE_NS {
         uint64_t densityRevision = 0;
         /// номер игрока, симулирующего блок; 0 - блок не симулируется
         uint32_t owner = 0;
+        /// В запросе блока были правки плотности: вода в нём - только связанная с водоёмом (заливка)
+        bool isTouched = false;
+        /// Заливка блока с правками посчитана при загруженных соседях; до неё fill - прежний результат или пусто
+        bool isFlooded = false;
         bool hasWater = false;
+        /// Вода у поверхности водоёма по столбцам для шейдера поверхности (WaterSystem::BuildSurfaceColumns)
+        std::array<float_t, 16> surfaceWords = { };
+        int32_t surfaceAxis = 0;
+        bool hasSurface = false;
     };
 
-    /// Вода на террейне (компонент на объекте с Terrain). Водоёмы задаёт игра двумя функциями уровня воды:
-    /// компьютом waterShader (те же константы, что у шейдера плотности; пишет в SSBO values глубину точки под
-    /// поверхностью водоёма в метрах или SR_WATER_NO_DEPTH) и хуками шейдера поверхности (Water/water-surface.srsl).
-    /// Вокруг наблюдателя блоки воды считаются запросами плотности (TerrainDensityQueries) и пересчитываются после
-    /// правок плотности. Вода стоит в пустой точке ниже уровня водоёма.
-    /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial.
+    /// Вода на террейне (компонент на объекте с Terrain). Водоёмы задаёт игра двумя функциями:
+    /// - компьют waterShader (те же константы, что у шейдера плотности) пишет на точку в SSBO values два float: глубину под
+    ///   поверхностью водоёма в метрах (SR_WATER_NO_DEPTH - у точки нет уровня водоёма) и 1, если точка внутри водоёма
+    ///   без правок плотности (0 - вне его: вода сюда только заливается);
+    /// - хук шейдера поверхности (Water/water-surface.srsl) с тем же уровнем и границей водоёма.
+    /// Вокруг наблюдателя блоки воды считаются запросами плотности (TerrainDensityQueries) и пересчитываются после правок.
+    /// В блоке без правок вода стоит в пустых точках водоёма ниже уровня. В блоке с правками - в пустых точках ниже уровня,
+    /// связанных пустыми точками с водой водоёма (заливка), поэтому канава от берега заполняется, а яма в стороне сухая.
+    /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial;
+    /// где заливка разошлась с водоёмом, шейдер берёт её результат по столбцам блоков с правками (ShaderGlobals).
+    /// Камера под водой - объём вокруг неё с материалом underwaterMaterial (Water/water-underwater.srsl).
     /// @category(World)
     class WaterSystem : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
@@ -59,7 +78,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
 
         /// Глубина мировой точки под поверхностью водоёма в метрах: > 0 - ниже поверхности, SR_WATER_NO_DEPTH - водоёма
-        /// нет или блок не загружен
+        /// нет или блок не загружен. Ниже уровня бывает и сухо (яма в стороне от воды) - см. IsUnderwater
         /// @method @evaluate
         SR_NODISCARD float_t GetDepthAt(const SR_MATH_NS::FVector3& position) const;
         /// Заполненность водой мировой точки, 0..1
@@ -70,22 +89,47 @@ namespace SR_CORE_NS {
         /// Расстояние по лучу (мировые координаты) до поверхности воды, -1 - не попал. Из воды - 0
         /// @method @evaluate
         SR_NODISCARD float_t RayCast(const SR_MATH_NS::FVector3& origin, const SR_MATH_NS::FVector3& direction, float_t maxDistance) const;
+        /// Камера наблюдателя террейна в воде (по прошлому Update)
+        /// @method @evaluate
+        SR_NODISCARD bool IsCameraUnderwater() const;
 
         SR_NODISCARD const WaterBlock* FindBlock(const SR_MATH_NS::IVector3& coord) const;
         SR_NODISCARD uint32_t GetBlocksCount() const noexcept { return static_cast<uint32_t>(m_blocks.size()); }
 
     private:
         SR_NODISCARD Terrain* GetTerrain() const;
+        SR_NODISCARD WaterBlock* FindMutableBlock(const SR_MATH_NS::IVector3& coord);
 
         void UpdateDensityChanges(Terrain& terrain);
+        void CollectEditBlocks(const Terrain& terrain, const SR_MATH_NS::IVector3& center);
+        SR_NODISCARD bool IsNearEditBlock(const SR_MATH_NS::IVector3& coord) const;
         void RequestBlocks(Terrain& terrain, const SR_MATH_NS::IVector3& center);
+        bool RequestBlock(Terrain& terrain, const SR_MATH_NS::IVector3& coord);
         void ReleaseFarBlocks(const SR_MATH_NS::IVector3& center);
         void ApplyQueryResult(Terrain& terrain, const TerrainDensityQueryResult& result);
+
+        void UpdateFlood(const Terrain& terrain);
+        /// Загружены блоки с правками и все их соседи, через которые может прийти вода
+        SR_NODISCARD bool IsFloodReady(const Terrain& terrain) const;
+        SR_NODISCARD bool IsBlockAvailable(const Terrain& terrain, const SR_MATH_NS::IVector3& coord) const;
+        /// Пустые точки блоков с правками, связанные с водой водоёма; блоки без правок не меняются
+        void Flood(const Terrain& terrain);
+        bool FloodTo(WaterBlock& block, int32_t index);
 
         void UpdateSurface(Terrain& terrain);
         void BuildSurfaceMesh(float_t radius);
         void UpdateShaderGlobals(const Terrain& terrain);
+        /// Столбцы блоков с правками для шейдера поверхности: есть ли вода у поверхности водоёма
+        void UpdateSurfaceBlocks(const Terrain& terrain, const SR_MATH_NS::IVector3& center);
+        void BuildSurfaceColumns(const Terrain& terrain, WaterBlock& block) const;
         void DestroySurface();
+
+        void UpdateUnderwater(Terrain& terrain);
+        void BuildVolumeMesh();
+        void DestroyVolume();
+
+        SR_NODISCARD float_t GetLocalDepth(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
+        SR_NODISCARD float_t GetLocalFill(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
 
         /// Точка сетки террейна, ближайшая к точке в координатах террейна
         SR_NODISCARD SR_MATH_NS::IVector3 GetNearestPoint(const Terrain& terrain, const SR_MATH_NS::FVector3& localPosition) const;
@@ -93,7 +137,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD static SR_MATH_NS::IVector3 GetBlockOf(const SR_MATH_NS::IVector3& point);
 
     private:
-        /// @property @tooltip(Компьют уровня воды: константы - как у шейдера плотности террейна, в SSBO values - глубина точки под поверхностью водоёма в метрах или -1e6)
+        /// @property @tooltip(Компьют уровня воды: константы - как у шейдера плотности террейна, в SSBO values на точку - глубина под поверхностью водоёма в метрах или -1e6 и 1 внутри водоёма / 0 вне его)
         /// @customArgs(pick: enabled, filter name: Shader, relative: resources)
         /// @customArg(filter value: srsl)
         SR_UTILS_NS::Path m_waterShader;
@@ -101,10 +145,18 @@ namespace SR_CORE_NS {
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
         SR_UTILS_NS::Path m_surfaceMaterial;
+        /// @property @tooltip(Материал толщи воды вокруг камеры под водой: шейдер на основе Engine/Shaders/Water/water-underwater.srsl)
+        /// @customArgs(pick: enabled, filter name: Material, relative: resources)
+        /// @customArg(filter value: mat)
+        SR_UTILS_NS::Path m_underwaterMaterial;
         /// @property @tooltip(Слой объекта поверхности: полупрозрачный слой рисуется поверх сцены после объёмных эффектов)
         SR_UTILS_NS::StringAtom m_surfaceLayer = "Water";
+        /// @property @tooltip(Слой толщи воды у камеры: полупрозрачный, рисуется после слоя поверхности)
+        SR_UTILS_NS::StringAtom m_underwaterLayer = "Underwater";
         /// @property @range(0, 8) @tooltip(Блоки воды загружаются в кубе с таким радиусом в блоках вокруг наблюдателя)
         uint32_t m_blocksRadius = 2;
+        /// @property @range(0, 64) @tooltip(Блоки с правками плотности и их соседи в таком радиусе в блоках загружаются для заливки и поверхности; дальше выкопанное ниже уровня выглядит залитым)
+        uint32_t m_floodRadius = 24;
         /// @property @range(1, 16) @tooltip(Сколько запросов блоков может быть на GPU одновременно)
         uint32_t m_maxQueriesInFlight = 4;
         /// @property @group(Surface) @range(8, 512) @tooltip(Колец сетки поверхности от наблюдателя до surfaceDistance)
@@ -117,20 +169,40 @@ namespace SR_CORE_NS {
         float_t m_surfaceDistance = 12000.f;
 
     private:
-        SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>> m_blocks;
         struct DirtyBlock {
             SR_MATH_NS::IVector3 coord;
             /// результат запроса с плотностью не старше этой ревизии снимает пометку
             uint64_t densityRevision = 0;
         };
 
+        struct FloodPoint {
+            WaterBlock* pBlock = nullptr;
+            int32_t index = 0;
+        };
+
+        struct SurfaceBlockKey {
+            SR_MATH_NS::IVector3 coord;
+            uint64_t version = 0;
+        };
+
+        SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>> m_blocks;
         /// Блоки, плотность которых изменилась после расчёта; старые данные остаются до нового результата
         SR_UTILS_NS::Vector<DirtyBlock> m_dirtyBlocks;
+        /// Блоки с правками плотности в радиусе заливки, по прошлому Update
+        SR_HTYPES_NS::FlatHashSet<SR_MATH_NS::IVector3> m_editBlocks;
+        /// Блок наблюдателя, для которого выбраны блоки шейдера поверхности (ближайшие)
+        SR_MATH_NS::IVector3 m_surfaceBlocksCenter;
+        SR_UTILS_NS::Vector<FloodPoint> m_floodQueue;
         /// Параметры плотности, отданные шейдеру поверхности через ShaderGlobals
         SR_UTILS_NS::Vector<TerrainDensityParameter> m_appliedParameters;
         TerrainDensityQueries m_queries;
         uint64_t m_densityRevision = 0;
         uint64_t m_nextVersion = 0;
+        bool m_isFloodDirty = false;
+        bool m_isSurfaceBlocksDirty = true;
+        /// Блоки, отданные шейдеру поверхности: одинаковый набор не загружается повторно
+        SR_UTILS_NS::Vector<SurfaceBlockKey> m_surfaceBlocks;
+        SR_UTILS_NS::Vector<const WaterBlock*> m_surfaceCandidates;
 
         SR_UTILS_NS::GameObject::Ptr m_surfaceObject;
         SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> m_surfaceMesh;
@@ -138,6 +210,10 @@ namespace SR_CORE_NS {
         float_t m_surfaceMeshRadius = -1.f;
         uint32_t m_surfaceMeshRings = 0;
         uint32_t m_surfaceMeshSegments = 0;
+
+        SR_UTILS_NS::GameObject::Ptr m_volumeObject;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> m_volumeMesh;
+        bool m_isCameraUnderwater = false;
 
     };
 }

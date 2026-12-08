@@ -547,6 +547,12 @@ namespace SR_CORE_NS {
         return false;
     }
 
+    void Terrain::ForEachDensityEditBlock(const SR_HTYPES_NS::Function<void(const SR_MATH_NS::IVector3&)>& callback) const {
+        for (auto&& [blockCoord, pBlock] : m_editBlocks) {
+            callback(blockCoord);
+        }
+    }
+
     bool Terrain::CollectDensityOffsets(const SR_MATH_NS::IVector3& origin, int32_t step, int32_t axis, float_t* pOffsets) const {
         if (axis <= 0 || step <= 0) {
             return false;

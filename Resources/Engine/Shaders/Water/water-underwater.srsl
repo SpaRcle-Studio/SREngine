@@ -1,0 +1,89 @@
+// Толща воды вокруг камеры под водой (WaterSystem, слой после поверхности воды): окрашивает и гасит сцену и поверхность
+// над камерой по пути луча в воде. Меш - сфера вокруг камеры, закрывающая экран.
+// waterCamera (ShaderGlobals): x - 1 под водой, y - глубина камеры под поверхностью водоёма (м).
+
+ShaderType Spatial;
+
+PolygonMode Fill;
+CullMode None;
+DepthCompare Always;
+PrimitiveTopology TriangleList;
+DepthWrite false;
+BlendEnabled true;
+BlendMode Premultiplied;
+// Сфера у камеры: объекты ближе её радиуса тоже под водой
+DepthTest false;
+
+#ifdef SR_DEFINE_TRANSPARENT_PASS
+    [[uniform]] sampler2D positionMap;
+    [[uniform]] sampler2D coverageMap;
+
+    #include <Engine/Shaders/Common/gbuffer.srsl>
+#endif
+
+#include <Engine/Shaders/Common/world-shape.srsl>
+
+[[uniform(SHARED)]] vec4 waterCamera;
+
+// Цвет рассеянного толщей света
+[[uniform], [public]] vec4 scatterColor = vec4(0.05, 0.22, 0.24, 1.0);
+// Ослабление света по каналам, 1/м: красный гаснет быстрее
+[[uniform], [public]] vec4 extinction = vec4(0.30, 0.12, 0.10, 0.0);
+// Множитель ослабления освещения с глубиной камеры
+[[uniform], [public]] float lightFalloff = 0.6;
+
+[[shared]] vec3 volumeWorldPosition;
+
+void vertex() {
+    vec3 worldPosition = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    volumeWorldPosition = worldPosition;
+    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(worldPosition, 1.0);
+}
+
+void fragment() {
+    if (waterCamera.x < 0.5) {
+        discard;
+    }
+
+    vec3 viewDir = normalize(volumeWorldPosition - VIEW_POSITION);
+    float cameraDepth = max(waterCamera.y, 0.0);
+
+    float sceneDistance = 1000000.0;
+#ifdef SR_DEFINE_TRANSPARENT_PASS
+    vec2 screenUV = FRAG_COORD.xy / vec2(textureSize(positionMap, 0));
+    float sceneCoverage = textureLod(coverageMap, screenUV, 0.0).r;
+    vec4 scenePosition = textureLod(positionMap, screenUV, 0.0);
+    sceneDistance = gbufferDistance(scenePosition, sceneCoverage);
+#endif
+
+    // Путь луча в воде - до сцены или до поверхности водоёма над камерой
+    vec3 up = worldCameraUp();
+    float surfaceDistance = 1000000.0;
+    if (worldIsSphere()) {
+        vec3 fromCenter = -WORLD_SHAPE.xyz;
+        float levelRadius = length(fromCenter) + cameraDepth;
+        float b = dot(fromCenter, viewDir);
+        float c = dot(fromCenter, fromCenter) - levelRadius * levelRadius;
+        surfaceDistance = -b + sqrt(max(b * b - c, 0.0));
+    }
+    else if (viewDir.y > 0.0001) {
+        surfaceDistance = cameraDepth / viewDir.y;
+    }
+    float pathLength = min(sceneDistance, surfaceDistance);
+
+    vec3 transmittance = exp(-extinction.rgb * pathLength);
+
+    vec3 toSun = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
+    vec3 light = SKY_COLOR * AMBIENT_INTENSITY + SUN_COLOR * SUN_INTENSITY * clamp(dot(up, toSun), 0.0, 1.0) * 0.5;
+    light = light * exp(-extinction.rgb * cameraDepth * lightFalloff);
+
+    // Буфер смешивается одной альфой: ослабление фона - по среднему каналу, разница каналов - в цвете толщи
+    float alpha = 1.0 - transmittance.g;
+    vec3 color = scatterColor.rgb * light * (vec3(1.0) - transmittance);
+
+    COLOR = vec4(color, alpha);
+
+    COLOR_INDEX_1 = vec4(0.0);
+    COLOR_INDEX_2 = vec4(0.0);
+    COLOR_INDEX_3 = vec4(0.0);
+}

@@ -511,7 +511,8 @@ namespace SR_CORE_NS {
     }
 
     bool Engine::IsNeedReloadResources() {
-        return m_autoReloadResources && !IsGameMode();
+        /// Игра из редактора (Play) - тоже разработка; без редактора игровой режим ресурсы не перезагружает
+        return m_autoReloadResources && (!IsGameMode() || m_editor);
     }
 
     const Engine::ScenePtr& Engine::GetScene() const {

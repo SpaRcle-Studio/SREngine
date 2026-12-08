@@ -260,6 +260,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool HasDensityOffsets(const SR_MATH_NS::IVector3& min, const SR_MATH_NS::IVector3& max) const;
         /// Заполняет pOffsets (axis^3, x меняется быстрее всего) добавками в точках origin + v * step. false - все добавки нулевые
         SR_NODISCARD bool CollectDensityOffsets(const SR_MATH_NS::IVector3& origin, int32_t step, int32_t axis, float_t* pOffsets) const;
+        /// Координаты блоков (точка / SR_TERRAIN_EDIT_BLOCK_SIZE), в которых есть правки плотности
+        void ForEachDensityEditBlock(const SR_HTYPES_NS::Function<void(const SR_MATH_NS::IVector3&)>& callback) const;
 
         /// Растёт при каждом изменении правок плотности
         SR_NODISCARD uint64_t GetDensityRevision() const noexcept { return m_densityRevision; }

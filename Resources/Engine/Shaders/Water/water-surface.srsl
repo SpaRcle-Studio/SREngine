@@ -1,9 +1,11 @@
 // Поверхность воды (WaterSystem): сетка колец вокруг наблюдателя, вершины ставятся на уровень водоёма.
-// Водоёмы задаёт игра - до #include этого файла объявляет функции от точки position
+// Водоёмы задаёт игра - до #include этого файла объявляет функцию от точки position
 // (worldProceduralPosition: на сфере - относительно центра планеты, в плоском мире - абсолютная):
-//     float waterSurfaceLevel(vec3 position) - радиус поверхности воды (сфера) или её высота Y (плоский мир).
-//         Значение нужно и там, где воды нет: поверхность там не видна, но остаётся гладкой;
-//     float waterSurfaceMask(vec3 position)  - > 0, где водоём есть. Вызывается на каждый пиксель - без шума.
+//     vec2 waterSurface(vec3 position) - x: радиус поверхности воды (сфера) или её высота Y (плоский мир), y: > 0, где
+//         водоём есть. Уровень нужен и там, где воды нет: поверхность там не видна, но остаётся гладкой.
+//         Вызывается на каждую вершину и пиксель - дорогое считать только внутри водоёмов.
+// Где заливка WaterSystem разошлась с водоёмом (выкопанное), вода у поверхности берётся по столбцам блоков с правками
+// (waterSurfaceBlocks/Columns, только сфера).
 // В полупрозрачном проходе (SR_DEFINE_TRANSPARENT_PASS) перекрытие сценой и толщину воды до дна шейдер берёт из G-buffer.
 
 ShaderType Spatial;
@@ -49,6 +51,21 @@ DepthTest true;
 [[uniform], [public]] float shoreFade = 0.06;
 [[uniform], [public]] float foamDistance = 0.2;
 [[uniform], [public]] float foamStrength = 0.2;
+// Яркость каустик на дне и их размер (м)
+[[uniform], [public]] float causticStrength = 0.5;
+[[uniform], [public]] float causticScale = 1.5;
+
+// Заливка WaterSystem: x - число блоков, y - размер вокселя, z - точек в блоке по оси
+[[uniform(SHARED)]] vec4 waterSurfaceInfo;
+// xyz - центр сферы в координатах террейна
+[[uniform(SHARED)]] vec4 waterSurfaceOrigin;
+// xyz - координата блока, w - ось столбцов (0..2)
+[[uniform(SHARED)]] vec4[64] waterSurfaceBlocks;
+// Вода у поверхности в 256 столбцах блока: по 16 бит во float, столбцы 64 * k .. 64 * k + 63
+[[uniform(SHARED)]] vec4[64] waterSurfaceColumns0;
+[[uniform(SHARED)]] vec4[64] waterSurfaceColumns1;
+[[uniform(SHARED)]] vec4[64] waterSurfaceColumns2;
+[[uniform(SHARED)]] vec4[64] waterSurfaceColumns3;
 
 [[shared]] vec3 waterWorldPosition;
 [[shared]] vec3 waterPosition;
@@ -56,7 +73,8 @@ DepthTest true;
 void vertex() {
     vec3 worldPosition = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     vec3 position = worldProceduralPosition(worldPosition);
-    float level = waterSurfaceLevel(position);
+    vec2 surface = waterSurface(position);
+    float level = surface.x;
 
     if (worldIsSphere()) {
         position = normalize(position) * level;
@@ -79,34 +97,112 @@ vec3 waterUp(vec3 position) {
     return vec3(0.0, 1.0, 0.0);
 }
 
+float waterColumnsWord(int block, int part, int component) {
+    vec4 words = waterSurfaceColumns0[block];
+    if (part == 1) {
+        words = waterSurfaceColumns1[block];
+    }
+    if (part == 2) {
+        words = waterSurfaceColumns2[block];
+    }
+    if (part == 3) {
+        words = waterSurfaceColumns3[block];
+    }
+
+    if (component == 1) {
+        return words.y;
+    }
+    if (component == 2) {
+        return words.z;
+    }
+    if (component == 3) {
+        return words.w;
+    }
+    return words.x;
+}
+
+// Вода у поверхности по заливке WaterSystem: 1 - есть, 0 - нет, -1 - точка не в блоке с правками
+float waterSurfaceOverride(vec3 position, vec3 up) {
+    int count = int(waterSurfaceInfo.x + 0.5);
+    if (count <= 0 || !worldIsSphere()) {
+        return -1.0;
+    }
+
+    float voxel = max(waterSurfaceInfo.y, 0.001);
+    float blockSize = max(waterSurfaceInfo.z, 1.0);
+
+    // Точка сетки у самой поверхности - на полвокселя ниже неё; точка d лежит на (d - 0.5) * voxel
+    vec3 local = position + waterSurfaceOrigin.xyz - up * (0.5 * voxel);
+    vec3 point = floor(local / voxel + vec3(1.0));
+    vec3 blockCoord = floor(point / blockSize);
+    vec3 inBlock = point - blockCoord * blockSize;
+
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) {
+            break;
+        }
+
+        vec4 header = waterSurfaceBlocks[i];
+        if (abs(header.x - blockCoord.x) + abs(header.y - blockCoord.y) + abs(header.z - blockCoord.z) < 0.5) {
+            vec2 uv = inBlock.xy;
+            if (header.w < 0.5) {
+                uv = inBlock.yz;
+            }
+            else if (header.w < 1.5) {
+                uv = inBlock.xz;
+            }
+
+            int column = int(uv.y + 0.5) * 16 + int(uv.x + 0.5);
+            float word = waterColumnsWord(i, column / 64, (column % 64) / 16);
+            float bit = exp2(float(column % 16));
+            return mod(floor(word / bit), 2.0);
+        }
+    }
+
+    return -1.0;
+}
+
 // Градиент высоты волн: сумма бегущих синусоид с постоянными направлениями в пространстве position.
 // На сфере волна идёт вдоль проекции своего направления на касательную плоскость
 vec3 waterWaveGradient(vec3 position, float detail) {
     float time = TIME * 0.001 * waveSpeed;
     vec3 gradient = vec3(0.0);
 
-    vec3 directions[5] = {
+    vec3 directions[8] = {
         normalize(vec3(0.83, 0.21, 0.52)),
         normalize(vec3(-0.35, 0.74, 0.58)),
         normalize(vec3(0.17, -0.62, 0.77)),
         normalize(vec3(-0.71, -0.33, -0.62)),
-        normalize(vec3(0.44, 0.88, -0.19))
+        normalize(vec3(0.44, 0.88, -0.19)),
+        normalize(vec3(-0.58, 0.12, 0.81)),
+        normalize(vec3(0.69, -0.55, -0.47)),
+        normalize(vec3(-0.12, -0.91, 0.39))
     };
+
+    // Медленно меняющийся сдвиг фаз: сумма синусоид с постоянными направлениями периодична, и блики солнца
+    // складываются в решётку
+    float warpScale = max(waveLength, 0.05) * 0.6;
+    vec3 warp = vec3(
+        sin(dot(position, vec3(0.83, -0.41, 0.37)) / warpScale + time * 0.11),
+        sin(dot(position, vec3(-0.29, 0.71, 0.64)) / (warpScale * 1.37) - time * 0.07),
+        sin(dot(position, vec3(0.47, 0.52, -0.71)) / (warpScale * 0.79) + time * 0.09)
+    ) * (max(waveLength, 0.05) * 0.3);
+    vec3 warped = position + warp;
 
     float wavelength = max(waveLength, 0.05);
     float amplitude = 1.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 8; i++) {
         float k = 6.2831853 / wavelength;
         // Волны короче нескольких пикселей вдали не видны и только мерцают
-        float weight = amplitude * clamp(detail * 4.0 - float(i), 0.0, 1.0);
+        float weight = amplitude * clamp(detail * 8.0 - float(i), 0.0, 1.0);
         float speed = sqrt(9.8 / k);
-        float phase = dot(position, directions[i]) * k + time * speed * k;
+        float phase = dot(warped, directions[i]) * k + time * speed * k;
         gradient = gradient + directions[i] * (cos(phase) * k * weight);
-        wavelength = wavelength * 0.57;
-        amplitude = amplitude * 0.75;
+        wavelength = wavelength * 0.71;
+        amplitude = amplitude * 0.62;
     }
 
-    return gradient * (waveSteepness / 6.2831853) * waveLength * 0.35;
+    return gradient * (waveSteepness / 6.2831853) * waveLength * 0.25;
 }
 
 vec3 waterNormal(vec3 position, vec3 up, float detail) {
@@ -115,16 +211,46 @@ vec3 waterNormal(vec3 position, vec3 up, float detail) {
     return normalize(up - tangential);
 }
 
+// Сетка ярких линий: изоповерхность гладкого поля, рассечённая дном
+float waterCausticLayer(vec3 p, float time) {
+    vec3 warped = p + 0.6 * sin(p.yzx * 1.3 + vec3(time, time * 0.8, time * 1.2));
+    float field = (sin(warped.x) + sin(warped.y) + sin(warped.z)) / 3.0;
+    return pow(1.0 - abs(field), 10.0);
+}
+
+float waterCaustics(vec3 position) {
+    float time = TIME * 0.001;
+    vec3 p = position / max(causticScale, 0.05) * 6.2831853;
+    return waterCausticLayer(p, time) * 0.6 + waterCausticLayer(p * 1.7 + vec3(5.0, 3.0, 7.0), time * 1.3) * 0.4;
+}
+
 void fragment() {
     vec3 position = waterPosition;
-    if (waterSurfaceMask(position) <= 0.0) {
+    vec3 up = waterUp(position);
+    vec2 surface = waterSurface(position);
+
+    float mask = surface.y;
+    float flooded = waterSurfaceOverride(position, up);
+    if (flooded > -0.5) {
+        mask = flooded;
+    }
+    if (mask <= 0.0) {
         discard;
     }
 
     vec3 toCamera = VIEW_POSITION - waterWorldPosition;
     float waterDistance = max(length(toCamera), 0.001);
     vec3 viewDir = -toCamera / waterDistance;
-    vec3 up = waterUp(position);
+
+    // Треугольник между вершинами с разными уровнями (у границы водоёмов) проходит не по уровню пикселя. Хорда треугольника
+    // сетки провисает под сферой уровня тем сильнее, чем дальше он от камеры
+    float levelError = abs(position.y - surface.x);
+    if (worldIsSphere()) {
+        levelError = abs(length(position) - surface.x);
+    }
+    if (levelError > 0.5 + waterDistance * waterDistance * 1.5e-7) {
+        discard;
+    }
 
     float thickness = 1000.0;
 
@@ -179,21 +305,29 @@ void fragment() {
     // Глубина под поверхностью до дна: толщина вдоль луча зависит от угла взгляда, а кромка - нет
     float depth = thickness * abs(dot(viewDir, up));
 
+    // Каустики: свет, собранный волнами, ложится на дно поверх видимого сквозь толщу фона
+    vec3 caustics = vec3(0.0);
+    if (side > 0.0 && causticStrength > 0.0) {
+        vec3 floorPosition = position + viewDir * thickness;
+        float causticLight = waterCaustics(floorPosition) * causticStrength * exp(-depth * absorption) * smoothstep(0.0, 0.3, depth);
+        caustics = sunLight * causticLight * clamp(dot(up, toSun), 0.0, 1.0) * transmittance * (1.0 - fresnel);
+    }
+
     // Пена у кромки берега
     float foamLine = 1.0 - smoothstep(0.0, max(foamDistance, 0.01), depth);
     float foamNoise = 0.5 + 0.5 * sin(dot(position, vec3(3.1, 2.7, 3.7)) + TIME * 0.0012) * sin(dot(position, vec3(-2.3, 3.3, 1.9)) - TIME * 0.0009);
     float foam = clamp(foamLine * foamLine * smoothstep(0.35, 0.85, foamNoise) * foamStrength * 2.0, 0.0, 1.0);
     vec3 foamColor = (ambient + sunLight * clamp(dot(up, toSun), 0.0, 1.0)) * 0.8;
 
-    vec3 surface = body * (1.0 - transmittance) * (1.0 - fresnel) + reflection * fresnel + sunLight * specular * fresnel * sunAbove * 4.0;
+    vec3 color = body * (1.0 - transmittance) * (1.0 - fresnel) + reflection * fresnel + sunLight * specular * fresnel * sunAbove * 4.0 + caustics;
     float alpha = 1.0 - (1.0 - fresnel) * transmittance;
 
-    surface = mix(surface, foamColor, foam);
+    color = mix(color, foamColor, foam);
     alpha = mix(alpha, 1.0, foam);
 
     // Мягкий край у самой кромки: на нулевой толщине вода сливается с берегом
     float edge = clamp(depth / max(shoreFade, 0.001), 0.0, 1.0);
-    surface = surface * edge;
+    color = color * edge;
     alpha = alpha * edge;
 
 #ifdef SR_DEFINE_TRANSPARENT_PASS
@@ -203,11 +337,11 @@ void fragment() {
     // Порядок как в объемном проходе: туман у камеры поверх воздуха
     vec3 fogLight = fog.rgb + fog.a * air.rgb;
     float fogTransmittance = fog.a * air.a;
-    surface = surface * fogTransmittance + fogLight * alpha;
+    color = color * fogTransmittance + fogLight * alpha;
 #endif
 #endif
 
-    COLOR = vec4(surface, alpha);
+    COLOR = vec4(color, alpha);
 
     // Вода не пишет G-buffer: при смешивании нулевой выход его не меняет
     COLOR_INDEX_1 = vec4(0.0);

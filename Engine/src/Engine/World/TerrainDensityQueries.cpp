@@ -16,6 +16,10 @@ namespace SR_CORE_NS {
         m_valuesShader = path;
     }
 
+    void TerrainDensityQueries::SetValuesPerPoint(uint32_t count) {
+        m_valuesPerPoint = std::max<uint32_t>(count, 1);
+    }
+
     void TerrainDensityQueries::SetMaxInFlight(uint32_t count) {
         m_maxInFlight = std::clamp<uint32_t>(count, 1, 16);
     }
@@ -55,7 +59,8 @@ namespace SR_CORE_NS {
     }
 
     bool TerrainDensityQueries::EnsureSlots(const SR_UTILS_NS::Path& densityShader) {
-        const bool isOutdated = m_slotsDensityShader != densityShader || m_slotsValuesShader != m_valuesShader || m_slotsCount != m_maxInFlight;
+        const bool isOutdated = m_slotsDensityShader != densityShader || m_slotsValuesShader != m_valuesShader ||
+            m_slotsValuesPerPoint != m_valuesPerPoint || m_slotsCount != m_maxInFlight;
         if (!isOutdated && !m_slots.empty()) {
             return true;
         }
@@ -68,6 +73,7 @@ namespace SR_CORE_NS {
         m_slots.clear();
         m_slotsDensityShader = densityShader;
         m_slotsValuesShader = m_valuesShader;
+        m_slotsValuesPerPoint = m_valuesPerPoint;
         m_slotsCount = m_maxInFlight;
 
         for (uint32_t i = 0; i < m_slotsCount; ++i) {
@@ -102,7 +108,7 @@ namespace SR_CORE_NS {
         slot.pVoxelsSSBO = SR_GRAPH_NS::SSBOInstance::Create<TerrainMarchingCubesVoxel>(count, SR_GRAPH_NS::SSBOUsage::GPUToCPU, "voxels");
         slot.pOffsetsSSBO = SR_GRAPH_NS::SSBOInstance::Create<float_t>(count, SR_GRAPH_NS::SSBOUsage::CPUToGPU, "densityOffsets");
         if (slot.pValuesShader) {
-            slot.pValuesSSBO = SR_GRAPH_NS::SSBOInstance::Create<float_t>(count, SR_GRAPH_NS::SSBOUsage::GPUToCPU, "values");
+            slot.pValuesSSBO = SR_GRAPH_NS::SSBOInstance::Create<float_t>(count * m_slotsValuesPerPoint, SR_GRAPH_NS::SSBOUsage::GPUToCPU, "values");
         }
 
         return slot.pVoxelsSSBO && slot.pOffsetsSSBO && (!slot.pValuesShader || slot.pValuesSSBO);
@@ -130,12 +136,13 @@ namespace SR_CORE_NS {
 
         bool hasDensityOffsets = false;
         if (terrain.HasDensityOffsets(origin, origin + SR_MATH_NS::IVector3(axis - 1))) {
-            m_offsets.resize(SR_TERRAIN_DENSITY_QUERY_POINTS);
-            hasDensityOffsets = terrain.CollectDensityOffsets(origin, 1, axis, m_offsets.data());
+            pSlot->offsets.resize(SR_TERRAIN_DENSITY_QUERY_POINTS);
+            hasDensityOffsets = terrain.CollectDensityOffsets(origin, 1, axis, pSlot->offsets.data());
             if (hasDensityOffsets) {
-                pSlot->pOffsetsSSBO->UpdateSSBO(m_offsets.data(), SR_TERRAIN_DENSITY_QUERY_POINTS * sizeof(float_t));
+                pSlot->pOffsetsSSBO->UpdateSSBO(pSlot->offsets.data(), SR_TERRAIN_DENSITY_QUERY_POINTS * sizeof(float_t));
             }
         }
+        pSlot->hasDensityOffsets = hasDensityOffsets;
 
         pSlot->block = block;
         pSlot->densityRevision = terrain.GetDensityRevision();
@@ -217,6 +224,7 @@ namespace SR_CORE_NS {
         result.block = slot.block;
         result.densityRevision = slot.densityRevision;
         result.pDensity = m_density.data();
+        result.pDensityOffsets = slot.hasDensityOffsets ? slot.offsets.data() : nullptr;
 
         if (slot.pValuesSSBO) {
             auto&& pValues = static_cast<const float_t*>(slot.pValuesSSBO->MapData());
@@ -224,8 +232,9 @@ namespace SR_CORE_NS {
                 return;
             }
 
-            m_values.resize(SR_TERRAIN_DENSITY_QUERY_POINTS);
-            std::memcpy(m_values.data(), pValues, SR_TERRAIN_DENSITY_QUERY_POINTS * sizeof(float_t));
+            const uint64_t valuesCount = static_cast<uint64_t>(SR_TERRAIN_DENSITY_QUERY_POINTS) * m_slotsValuesPerPoint;
+            m_values.resize(valuesCount);
+            std::memcpy(m_values.data(), pValues, valuesCount * sizeof(float_t));
             slot.pValuesSSBO->UnMap();
             result.pValues = m_values.data();
         }
