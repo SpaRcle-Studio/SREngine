@@ -507,23 +507,7 @@ namespace SR_CORE_NS {
             if (pDensityShader->BeginCompute()) {
                 slot.pDensitySSBO->Bind();
                 slot.pDensityOffsetsSSBO->Bind();
-                pDensityShader->GetShader()->SetConstInt("hasDensityOffsets"_atom, hasDensityOffsets ? 1 : 0);
-                pDensityShader->GetShader()->SetConstInt("densityCountAxis"_atom, static_cast<int>(m_slotsDensityCountAxis));
-                pDensityShader->GetShader()->SetConstInt("seed"_atom, static_cast<int>(m_seed));
-                pDensityShader->GetShader()->SetConstInt("lodScale"_atom, lodScale);
-                pDensityShader->GetShader()->SetConstFloat("isoLevel"_atom, m_isoLevel);
-                pDensityShader->GetShader()->SetConstFloat("noiseScale"_atom, m_noiseScale);
-                pDensityShader->GetShader()->SetConstIVec3("chunkCoord"_atom, position);
-                pDensityShader->GetShader()->SetConstVec3("voxelSize"_atom, pChunkGenerator->GetVoxelSize());
-
-                const bool isSphere = terrain.GetShape() == TerrainShape::Sphere;
-                const SR_MATH_NS::FVector3 sphereCenter = terrain.GetSphereCenter();
-                pDensityShader->GetShader()->SetConstVec4("terrainUp"_atom, SR_MATH_NS::FVector4(sphereCenter.x, sphereCenter.y, sphereCenter.z, isSphere ? 1.f : 0.f));
-
-                for (auto&& parameter : m_densityParameters) {
-                    pDensityShader->GetShader()->SetConstVec4(parameter.name, parameter.value);
-                }
-
+                SetDensityConstants(terrain, *pDensityShader->GetShader(), position, static_cast<int32_t>(m_slotsDensityCountAxis), lodScale, hasDensityOffsets);
                 pDensityShader->Dispatch(groups, groups, groups);
                 pDensityShader->EndCompute();
             }
@@ -554,6 +538,30 @@ namespace SR_CORE_NS {
         }
 
         return true;
+    }
+
+    void TerrainChunkDataMarchingCubesGenerator::SetDensityConstants(const Terrain& terrain, SR_GTYPES_NS::Shader& shader,
+        const SR_MATH_NS::IVector3& chunkCoord, int32_t axis, int32_t lodScale, bool hasDensityOffsets
+    ) const {
+        shader.SetConstInt("hasDensityOffsets"_atom, hasDensityOffsets ? 1 : 0);
+        shader.SetConstInt("densityCountAxis"_atom, axis);
+        shader.SetConstInt("seed"_atom, static_cast<int>(m_seed));
+        shader.SetConstInt("lodScale"_atom, lodScale);
+        shader.SetConstFloat("isoLevel"_atom, m_isoLevel);
+        shader.SetConstFloat("noiseScale"_atom, m_noiseScale);
+        shader.SetConstIVec3("chunkCoord"_atom, chunkCoord);
+
+        if (auto&& pChunkGenerator = terrain.GetChunkGenerator()) {
+            shader.SetConstVec3("voxelSize"_atom, pChunkGenerator->GetVoxelSize());
+        }
+
+        const bool isSphere = terrain.GetShape() == TerrainShape::Sphere;
+        const SR_MATH_NS::FVector3 sphereCenter = terrain.GetSphereCenter();
+        shader.SetConstVec4("terrainUp"_atom, SR_MATH_NS::FVector4(sphereCenter.x, sphereCenter.y, sphereCenter.z, isSphere ? 1.f : 0.f));
+
+        for (auto&& parameter : m_densityParameters) {
+            shader.SetConstVec4(parameter.name, parameter.value);
+        }
     }
 
     void TerrainChunkDataMarchingCubesGenerator::BuildChunk(Terrain& terrain, TerrainChunkCube& cubeChunk, GenerationSlot& slot) {

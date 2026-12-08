@@ -83,7 +83,7 @@
 
 Перед правками в системе прочитай её заметки (неочевидные вещи; найденные новые дописывай туда же):
 - шейдеры `.srsl` — [Documentation/SRSL.md](Documentation/SRSL.md) и [.claude/docs/Shaders.md](.claude/docs/Shaders.md);
-- террейн — [.claude/docs/Terrain.md](.claude/docs/Terrain.md), трава и объекты на поверхности — [.claude/docs/TerrainSurface.md](.claude/docs/TerrainSurface.md);
+- террейн — [.claude/docs/Terrain.md](.claude/docs/Terrain.md), трава и объекты на поверхности — [.claude/docs/TerrainSurface.md](.claude/docs/TerrainSurface.md), вода — [.claude/docs/Water.md](.claude/docs/Water.md);
 - рендер: очередь, буферы, пайплайн, G-buffer, частицы, пост-эффекты — [.claude/docs/Render.md](.claude/docs/Render.md);
 - форма мира, небо, атмосфера, облака, туман, свет, небесные тела — [.claude/docs/Sky.md](.claude/docs/Sky.md);
 - физика — [.claude/docs/Physics.md](.claude/docs/Physics.md);

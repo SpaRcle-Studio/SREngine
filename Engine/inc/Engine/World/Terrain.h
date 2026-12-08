@@ -261,6 +261,12 @@ namespace SR_CORE_NS {
         /// Заполняет pOffsets (axis^3, x меняется быстрее всего) добавками в точках origin + v * step. false - все добавки нулевые
         SR_NODISCARD bool CollectDensityOffsets(const SR_MATH_NS::IVector3& origin, int32_t step, int32_t axis, float_t* pOffsets) const;
 
+        /// Растёт при каждом изменении правок плотности
+        SR_NODISCARD uint64_t GetDensityRevision() const noexcept { return m_densityRevision; }
+        /// Области (координаты террейна) изменений правок плотности после ревизии revision.
+        /// false - история короче, изменения после revision известны не все
+        bool ForEachDensityChangeSince(uint64_t revision, const SR_HTYPES_NS::Function<void(const SR_MATH_NS::AABB&)>& callback) const;
+
         SR_NODISCARD TerrainShape GetShape() const noexcept { return m_shape; }
         SR_NODISCARD const SR_MATH_NS::FVector3& GetSphereCenter() const noexcept { return m_sphereCenter; }
         SR_NODISCARD float_t GetSphereInnerRadius() const noexcept { return m_sphereInnerRadius; }
@@ -299,8 +305,19 @@ namespace SR_CORE_NS {
 
     private:
         void ApplyDeformation(const TerrainDeformation& deformation);
+        void AddDensityChange(const SR_MATH_NS::AABB& bounds);
 
     private:
+        struct DensityChange {
+            uint64_t revision = 0;
+            SR_MATH_NS::AABB bounds;
+        };
+
+        static constexpr uint32_t SR_TERRAIN_DENSITY_CHANGES_HISTORY = 32;
+
+        uint64_t m_densityRevision = 0;
+        SR_UTILS_NS::Vector<DensityChange> m_densityChanges;
+
         /// Блок правок плотности: SR_TERRAIN_EDIT_BLOCK_SIZE^3 точек сетки самого детального уровня
         struct DensityEditBlock {
             std::array<float_t, SR_TERRAIN_EDIT_BLOCK_SIZE * SR_TERRAIN_EDIT_BLOCK_SIZE * SR_TERRAIN_EDIT_BLOCK_SIZE> values = { };

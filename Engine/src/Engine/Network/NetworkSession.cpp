@@ -142,6 +142,7 @@ namespace SR_CORE_NS {
 
         SR_LOG("NetworkSession::Connect() : connecting to {}:{}", address, port);
 
+        m_isLocalClient = false;
         return StartClient(new SR_NETWORK_NS::SocketTransport(GetSocketSettings()), address.ToStringView(), port);
     }
 
@@ -153,6 +154,7 @@ namespace SR_CORE_NS {
 
         SR_LOG("NetworkSession::ConnectLocal() : connecting to the local server on port {}", port);
 
+        m_isLocalClient = true;
         return StartClient(new SR_NETWORK_NS::LoopbackTransport(&GetLocalNetwork()), SR_UTILS_NS::StringView(), port);
     }
 
@@ -675,6 +677,11 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        /// Часы общие с сервером, а сообщение, отправленное до перемотки, пришло бы после нее и вернуло время назад
+        if (m_isLocalClient) {
+            return true;
+        }
+
         auto&& clock = SR_HTYPES_NS::GameClock::Instance();
         clock.SetTimeScale(timeScale);
         clock.SetPaused(isPaused != 0);
@@ -683,7 +690,6 @@ namespace SR_CORE_NS {
         const double_t speed = isPaused != 0 ? 0.0 : static_cast<double_t>(timeScale);
         const double_t target = time + static_cast<double_t>(GetRoundTripTime()) * 0.5 * speed;
 
-        /// У хоста часы общие с сервером - расхождения нет, время не трогается
         if (std::abs(clock.GetTime() - target) > CLOCK_TOLERANCE * SR_MAX(speed, 1.0)) {
             clock.SetTime(target);
         }

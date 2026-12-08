@@ -290,6 +290,8 @@ namespace SR_CORE_NS {
         float_t m_clockSyncTimer = 0.f;
         float_t m_sentTimeScale = -1.f;
         bool m_sentPaused = false;
+        /// Клиент в процессе сервера (ConnectLocal): часы у них одни
+        bool m_isLocalClient = false;
 
         /// Секунды с начала сессии, реальное время
         double_t m_sessionTime = 0.0;

@@ -104,6 +104,13 @@ namespace SR_CORE_NS {
         void CancelChunkData(ITerrainChunk& chunk) override;
         void Shutdown() override;
 
+        /// Константы шейдера плотности для сетки axis^3 точек chunkCoord * (axis - 2) + 1 + (v - 1) * lodScale
+        void SetDensityConstants(const Terrain& terrain, SR_GTYPES_NS::Shader& shader, const SR_MATH_NS::IVector3& chunkCoord,
+            int32_t axis, int32_t lodScale, bool hasDensityOffsets) const;
+        SR_NODISCARD const SR_UTILS_NS::Path& GetDensityShaderPath() const noexcept { return m_densityShader; }
+        SR_NODISCARD float_t GetIsoLevel() const noexcept { return m_isoLevel; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<TerrainDensityParameter>& GetDensityParameters() const noexcept { return m_densityParameters; }
+
     private:
         /// Ресурсы одной генерации. Пока задача на GPU, её буферы и дескрипторы трогать нельзя, поэтому у каждой
         /// задачи свои SSBO и свои экземпляры compute шейдеров (у экземпляра свой набор дескрипторов).
