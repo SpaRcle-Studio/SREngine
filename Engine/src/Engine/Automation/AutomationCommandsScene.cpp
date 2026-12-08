@@ -5,6 +5,8 @@
 #include <Engine/Automation/AutomationCommands.h>
 #include <Engine/Automation/Automation.h>
 #include <Engine/Engine.h>
+#include <Engine/GUI/EditorGUI.h>
+#include <Engine/GUI/Hierarchy.h>
 
 #include <Utils/ECS/Component.h>
 #include <Utils/ECS/EntityController.h>
@@ -15,6 +17,7 @@
 #include <Utils/Reflection/Property.h>
 #include <Utils/Reflection/TypeInfoSerialization.h>
 #include <Utils/Serialization/JsonSerialization.h>
+#include <Utils/TypeTraits/Factory.h>
 #include <Utils/World/Scene.h>
 
 namespace SR_CORE_NS::AutomationCommands {
@@ -452,6 +455,60 @@ namespace SR_CORE_NS::AutomationCommands {
         return nullptr;
     }
 
+    static bool GetVector3Param(AutomationCall& call, SR_UTILS_NS::StringView name, SR_MATH_NS::FVector3& vector) {
+        if (!call.HasParam(name)) {
+            return true;
+        }
+
+        auto&& param = call.GetParam(name);
+        if (!param.IsArray() || param.GetCount() != 3) {
+            call.Fail("{} expects an array [x, y, z]"_format(name));
+            return false;
+        }
+
+        float_t values[3] = { 0.f, 0.f, 0.f };
+        for (uint32_t i = 0; i < 3; ++i) {
+            auto&& item = param.At(i);
+            if (item.GetKind() == SR_UTILS_NS::JsonValueKind::Number) {
+                values[i] = static_cast<float_t>(item.GetNumber());
+            }
+            else if (item.GetKind() == SR_UTILS_NS::JsonValueKind::Integer) {
+                values[i] = static_cast<float_t>(item.GetInt());
+            }
+            else {
+                call.Fail("{} expects numbers"_format(name));
+                return false;
+            }
+        }
+
+        vector = SR_MATH_NS::FVector3(values[0], values[1], values[2]);
+        return true;
+    }
+
+    static SR_UTILS_NS::Component::Ptr FindComponent(const SR_UTILS_NS::SceneObject::Ptr& pObject, SR_UTILS_NS::StringAtom name) {
+        for (auto&& pComponent : pObject->GetComponents()) {
+            if (pComponent && pComponent->GetMeta()->IsSameOrInherited(name)) {
+                return pComponent;
+            }
+        }
+        return SR_UTILS_NS::Component::Ptr();
+    }
+
+    static bool AddComponentByName(AutomationCall& call, const SR_UTILS_NS::SceneObject::Ptr& pObject, SR_UTILS_NS::StringView name) {
+        auto&& pComponent = SR_UTILS_NS::Factory::Instance().Create<SR_UTILS_NS::Component>(SR_UTILS_NS::StringAtom(name));
+        if (!pComponent) {
+            call.Fail("unknown component '{}'"_format(name));
+            return false;
+        }
+
+        if (!pObject->AddComponent(pComponent)) {
+            call.Fail("failed to add component '{}' to '{}'"_format(name, pObject->GetName().ToStringView()));
+            return false;
+        }
+
+        return true;
+    }
+
     static SR_UTILS_NS::JsonValue DescribeObject(const SR_UTILS_NS::SceneObject::Ptr& pObject, int64_t depth, bool withComponents) {
         auto&& node = AutomationJson::MakeObject();
         node.Set("id", AutomationJson::MakeString("{}"_format(pObject->GetEntityId())));
@@ -733,6 +790,7 @@ namespace SR_CORE_NS::AutomationCommands {
                 }
 
                 pProperty->Set(pTarget, value);
+                pProperty->OnChanged(pTarget);
                 call.Succeed();
             }
         });
@@ -843,8 +901,195 @@ namespace SR_CORE_NS::AutomationCommands {
         });
     }
 
+    static void RegisterSceneEditing(Automation& automation) {
+        automation.RegisterCommand(AutomationCommand {
+            "object.create",
+            "Creates a game object or a prefab instance in the current scene; position, rotation (euler degrees) and scale are local to the parent",
+            "name: string - default GameObject; prefab: string - prefab path from Resources; parent: string - path of the parent object; "
+            "position, rotation, scale: [x, y, z]; components: array of component type names",
+            [](AutomationCall& call, Engine& engine) {
+                auto&& pScene = engine.GetScene();
+                if (!pScene) {
+                    call.Fail("no scene");
+                    return;
+                }
+
+                SR_UTILS_NS::SceneObject::Ptr pParent;
+                if (call.HasParam("parent")) {
+                    const auto parentPath = call.GetString("parent");
+                    pParent = FindByPath(*pScene, parentPath);
+                    if (!pParent) {
+                        call.Fail("no scene object at path '{}'"_format(parentPath));
+                        return;
+                    }
+                }
+
+                SR_MATH_NS::FVector3 position;
+                SR_MATH_NS::FVector3 rotation;
+                SR_MATH_NS::FVector3 scale(1.f, 1.f, 1.f);
+                if (!GetVector3Param(call, "position", position) || !GetVector3Param(call, "rotation", rotation) || !GetVector3Param(call, "scale", scale)) {
+                    return;
+                }
+
+                auto&& components = call.GetParam("components");
+                if (components.IsValid() && !components.IsArray()) {
+                    call.Fail("components expects an array of component type names");
+                    return;
+                }
+
+                const bool isPrefab = call.HasParam("prefab");
+
+                SR_UTILS_NS::SceneObject::Ptr pObject;
+                if (isPrefab) {
+                    pObject = pScene->InstanceFromFile(SR_UTILS_NS::Path(call.GetString("prefab")));
+                    if (pObject && call.HasParam("name")) {
+                        pObject->SetName(SR_UTILS_NS::StringAtom(call.GetString("name")));
+                    }
+                }
+                else {
+                    pObject = pScene->InstanceGameObject(SR_UTILS_NS::StringAtom(call.GetString("name", "GameObject"))).DynamicCast<SR_UTILS_NS::SceneObject>();
+                }
+
+                if (!pObject) {
+                    call.Fail(isPrefab ? "failed to instance prefab '{}'"_format(call.GetString("prefab")) : SR_UTILS_NS::String("failed to create a game object"));
+                    return;
+                }
+
+                if (pParent && !pParent->AddChild(pObject)) {
+                    pObject->Destroy();
+                    call.Fail("failed to attach the object to '{}'"_format(pParent->GetName().ToStringView()));
+                    return;
+                }
+
+                auto&& pGameObject = dynamic_cast<SR_UTILS_NS::GameObject*>(pObject.Get());
+                if (auto&& pTransform = pGameObject ? pGameObject->GetTransform() : SR_HTYPES_NS::Ref<SR_UTILS_NS::Transform>()) {
+                    if (!isPrefab || call.HasParam("position")) {
+                        pTransform->SetTranslation(position);
+                    }
+                    if (!isPrefab || call.HasParam("rotation")) {
+                        pTransform->SetRotation(rotation);
+                    }
+                    if (!isPrefab || call.HasParam("scale")) {
+                        pTransform->SetScale(scale);
+                    }
+                }
+
+                const uint32_t componentsCount = components.IsValid() ? components.GetCount() : 0;
+                for (uint32_t i = 0; i < componentsCount; ++i) {
+                    if (components.At(i).GetKind() != SR_UTILS_NS::JsonValueKind::String) {
+                        pObject->Destroy();
+                        call.Fail("components expects an array of component type names");
+                        return;
+                    }
+
+                    if (!AddComponentByName(call, pObject, components.At(i).GetString())) {
+                        pObject->Destroy();
+                        return;
+                    }
+                }
+
+                auto&& result = AutomationJson::MakeObject();
+                result.Set("id", AutomationJson::MakeString("{}"_format(pObject->GetEntityId())));
+                result.Set("path", AutomationJson::MakeString(GetObjectPath(pObject.Get())));
+                call.Succeed(std::move(result));
+            }
+        });
+
+        automation.RegisterCommand(AutomationCommand {
+            "object.destroy",
+            "Destroys a scene object with its children",
+            "id|path",
+            [](AutomationCall& call, Engine& engine) {
+                auto pObject = FindTargetObject(call, engine);
+                if (!pObject) {
+                    return;
+                }
+
+                pObject->Destroy();
+                call.Succeed();
+            }
+        });
+
+        automation.RegisterCommand(AutomationCommand {
+            "editor.select",
+            "Selects a scene object in the editor hierarchy (as a click); without id and path clears the selection",
+            "id|path - optional",
+            [](AutomationCall& call, Engine& engine) {
+                auto&& pEditor = engine.GetEditor();
+                auto&& pHierarchy = pEditor ? pEditor->GetWidget<SR_CORE_GUI_NS::Hierarchy>() : nullptr;
+                if (!pHierarchy) {
+                    call.Fail("no editor in this process");
+                    return;
+                }
+
+                if (!call.HasParam("id") && !call.HasParam("path")) {
+                    pHierarchy->ClearSelected();
+                    call.Succeed();
+                    return;
+                }
+
+                auto pObject = FindTargetObject(call, engine);
+                if (!pObject) {
+                    return;
+                }
+
+                pHierarchy->SelectGameObject(pObject);
+                call.Succeed();
+            }
+        });
+
+        automation.RegisterCommand(AutomationCommand {
+            "component.add",
+            "Adds a component of the given type to a scene object",
+            "id|path; component: string - component type name",
+            [](AutomationCall& call, Engine& engine) {
+                auto pObject = FindTargetObject(call, engine);
+                if (!pObject) {
+                    return;
+                }
+
+                const auto component = call.GetString("component");
+                if (component.empty()) {
+                    call.Fail("pass component");
+                    return;
+                }
+
+                if (AddComponentByName(call, pObject, component)) {
+                    call.Succeed();
+                }
+            }
+        });
+
+        automation.RegisterCommand(AutomationCommand {
+            "component.remove",
+            "Removes the first component of the given type (or its subclass) from a scene object",
+            "id|path; component: string - component type name",
+            [](AutomationCall& call, Engine& engine) {
+                auto pObject = FindTargetObject(call, engine);
+                if (!pObject) {
+                    return;
+                }
+
+                const auto component = call.GetString("component");
+                auto&& pComponent = FindComponent(pObject, SR_UTILS_NS::StringAtom(component));
+                if (!pComponent) {
+                    call.Fail("object '{}' has no component '{}'"_format(pObject->GetName().ToStringView(), component));
+                    return;
+                }
+
+                if (!pObject->RemoveComponent(pComponent)) {
+                    call.Fail("failed to remove component '{}'"_format(component));
+                    return;
+                }
+
+                call.Succeed();
+            }
+        });
+    }
+
     void RegisterScene(Automation& automation) {
         RegisterSceneQueries(automation);
         RegisterReflection(automation);
+        RegisterSceneEditing(automation);
     }
 }

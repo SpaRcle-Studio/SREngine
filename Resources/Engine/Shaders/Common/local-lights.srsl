@@ -1,0 +1,250 @@
+// Прямой свет metallic-roughness и локальные источники (PointLight, SpotLight).
+// Освещенность источника - сила света / d^2 в единицах SUN_INTENSITY, затухание и конус - как в UE.
+// Массивы LOCAL_LIGHT_* задает LightSystem::UseLocalLightUniforms, размер - LightSystem::LOCAL_LIGHTS_MAX:
+//     позиции:     xyz - мировая позиция, w - 1 / R^2
+//     цвета:       rgb - цвет × сила света, w - показатель затухания (0 - обратные квадраты с окном по R)
+//     направления: xyz - ось конуса, w - spotScale
+//     параметры:   x - spotOffset, y - радиус источника, z - множитель блика
+//     тени (SR_LOCAL_SHADOWS): x - первый слой localShadowMap (-1 - без тени), y - размер текселя на единицу расстояния,
+//                  z - shadowSlopeBias, w - shadowBias. Точечный источник (spotScale 0) занимает 6 слоев: +X, -X, +Y, -Y, +Z, -Z
+
+#ifndef SR_LOCAL_LIGHTS_SRSL
+#define SR_LOCAL_LIGHTS_SRSL
+
+[[const]] int LOCAL_LIGHTS_MAX = 32;
+
+#ifdef SR_LOCAL_SHADOWS
+[[uniform]] sampler2DArrayDepth localShadowMap;
+
+float LocalShadowSample(vec3 proj, vec2 shadowOffset, float layer) {
+    vec2 uv = proj.xy + shadowOffset;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        return 1.0;
+    }
+
+    float depth = textureLod(localShadowMap, vec3(uv.x, uv.y, layer), 0.0).r;
+#ifdef SR_REVERSE_DEPTH
+    depth = 1.0 - depth;
+#endif
+    return step(proj.z, depth);
+}
+
+// toLight - от точки к источнику, lightDistance - его длина
+float LocalLightShadow(vec4 shadowParams, vec3 worldPos, vec3 N, vec3 toLight, float lightDistance, bool isPointLight) {
+    int layer = int(shadowParams.x + 0.5);
+
+    if (isPointLight) {
+        vec3 fromLight = -toLight;
+        vec3 axis = abs(fromLight);
+        if (axis.x > axis.y && axis.x > axis.z) {
+            if (fromLight.x < 0.0) {
+                layer = layer + 1;
+            }
+        }
+        else if (axis.y > axis.z) {
+            layer = layer + 2;
+            if (fromLight.y < 0.0) {
+                layer = layer + 1;
+            }
+        }
+        else {
+            layer = layer + 4;
+            if (fromLight.z < 0.0) {
+                layer = layer + 1;
+            }
+        }
+    }
+
+    // Смещения в текселях карты на расстоянии точки: по нормали растет к скользящим углам, к источнику - постоянное
+    vec3 L = toLight / lightDistance;
+    float NdotL = clamp(dot(N, L), 0.0, 1.0);
+    float texelWorld = shadowParams.y * lightDistance;
+    float normalOffset = texelWorld * (0.5 + 2.0 * shadowParams.z) * sqrt(1.0 - NdotL * NdotL);
+    float lightOffset = texelWorld * 2.0 * shadowParams.w;
+    vec3 biasedPos = worldPos + N * normalOffset + L * lightOffset;
+
+    vec4 clip = LOCAL_SHADOW_MATRICES[clamp(layer, 0, 15)] * vec4(biasedPos, 1.0);
+    if (clip.w <= 0.0) {
+        return 1.0;
+    }
+
+    vec3 proj = clip.xyz / clip.w;
+    proj.xy = proj.xy * 0.5 + 0.5;
+#ifdef SR_REVERSE_DEPTH
+    proj.z = 1.0 - proj.z;
+#endif
+
+    float layerValue = float(layer);
+
+#ifdef SR_NO_PCF_FILTER
+    return LocalShadowSample(proj, vec2(0.0), layerValue);
+#else
+    float texel = 1.0 / float(textureSize(localShadowMap, 0).x);
+    vec2 radius = vec2(1.5 * texel);
+
+    float s0 = LocalShadowSample(proj, vec2( radius.x,  radius.y) * 0.7071, layerValue);
+    float s1 = LocalShadowSample(proj, vec2(-radius.x,  radius.y) * 0.7071, layerValue);
+    float s2 = LocalShadowSample(proj, vec2( radius.x, -radius.y) * 0.7071, layerValue);
+    float s3 = LocalShadowSample(proj, vec2(-radius.x, -radius.y) * 0.7071, layerValue);
+    float earlySum = s0 + s1 + s2 + s3;
+    if (earlySum < 0.001 || earlySum > 3.999) {
+        return earlySum * 0.25;
+    }
+
+    float rotation = fract(52.9829189 * fract(dot(FRAG_COORD.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    float shadowSum = earlySum;
+    for (int i = 0; i < 8; i++) {
+        float r = sqrt((float(i) + 0.5) / 8.0);
+        float angle = rotation + float(i) * 2.3999632;
+        shadowSum += LocalShadowSample(proj, vec2(cos(angle), sin(angle)) * r * radius, layerValue);
+    }
+
+    return shadowSum / 12.0;
+#endif
+}
+#endif
+
+// isTwoSided - тонкая поверхность (листва): тень и со стороны, обращенной от источника
+float LocalLightAttenuation(int index, vec3 worldPos, vec3 N, vec3 toLight, float distanceSq, bool isTwoSided) {
+    vec4 llPosition = LOCAL_LIGHT_POSITIONS[index];
+    float radiusMask = distanceSq * llPosition.w;
+    if (radiusMask > 1.0) {
+        return 0.0;
+    }
+
+    float llFalloff = LOCAL_LIGHT_COLORS[index].w;
+    vec4 llDirection = LOCAL_LIGHT_DIRECTIONS[index];
+
+    float invDistance = 1.0 / sqrt(max(distanceSq, 1e-8));
+    vec3 L = toLight * invDistance;
+
+    float attenuation = 0.0;
+    if (llFalloff > 0.0) {
+        attenuation = pow(1.0 - radiusMask, llFalloff);
+    }
+    else {
+        float radiusWindow = clamp(1.0 - radiusMask * radiusMask, 0.0, 1.0);
+        attenuation = radiusWindow * radiusWindow / (distanceSq + 1e-4);
+    }
+
+    float spot = clamp(dot(-L, llDirection.xyz) * llDirection.w + LOCAL_LIGHT_PARAMS[index].x, 0.0, 1.0);
+    attenuation = attenuation * spot * spot;
+
+#ifdef SR_LOCAL_SHADOWS
+    vec4 llShadow = LOCAL_LIGHT_SHADOWS[index];
+    if (attenuation > 0.0 && llShadow.x > -0.5) {
+        float NdotL = dot(N, L);
+        if (NdotL > 0.0) {
+            attenuation = attenuation * LocalLightShadow(llShadow, worldPos, N, toLight, distanceSq * invDistance, llDirection.w <= 0.0);
+        }
+        else if (isTwoSided) {
+            attenuation = attenuation * LocalLightShadow(llShadow, worldPos, -N, toLight, distanceSq * invDistance, llDirection.w <= 0.0);
+        }
+    }
+#endif
+
+    return attenuation;
+}
+
+// Ламбертовская часть = diffuseColor * NdotL на единицу освещенности, зеркальная домножена на pi (см. CalculateShadow).
+// Smith-GGX height-correlated уже включает 1 / (4 * NdotL * NdotV).
+vec3 EvaluateDirectBRDF(vec3 N, vec3 V, vec3 L, vec3 brdfDiffuseColor, vec3 F0, float a2, float specularWeight) {
+    vec3 H = normalize(L + V);
+
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 1e-4);
+    float NdotH = max(dot(N, H), 0.0);
+    float VdotH = max(dot(V, H), 0.0);
+
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159265 * denom * denom);
+
+    float visV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float visL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    float Vis = 0.5 / max(visV + visL, 1e-5);
+
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+
+    return (brdfDiffuseColor * (1.0 - F) + D * Vis * F * (3.14159265 * specularWeight)) * NdotL;
+}
+
+// roughnessA - roughness^2
+vec3 EvaluateLocalLights(vec3 worldPos, vec3 N, vec3 V, vec3 brdfDiffuseColor, vec3 F0, float roughnessA) {
+    vec3 llResult = vec3(0.0);
+    if (LOCAL_LIGHT_COUNT == 0) {
+        return llResult;
+    }
+
+    float a2 = roughnessA * roughnessA;
+    vec3 llReflect = reflect(-V, N);
+
+    for (int i = 0; i < LOCAL_LIGHTS_MAX; ++i) {
+        if (i >= LOCAL_LIGHT_COUNT) {
+            break;
+        }
+
+        vec3 toLight = LOCAL_LIGHT_POSITIONS[i].xyz - worldPos;
+        float distanceSq = dot(toLight, toLight);
+        float attenuation = LocalLightAttenuation(i, worldPos, N, toLight, distanceSq, false);
+        if (attenuation <= 0.0) {
+            continue;
+        }
+
+        vec4 llParams = LOCAL_LIGHT_PARAMS[i];
+        float invDistance = 1.0 / sqrt(max(distanceSq, 1e-8));
+        vec3 L = toLight * invDistance;
+
+        vec3 llRadiance = LOCAL_LIGHT_COLORS[i].rgb * attenuation;
+        float llSourceRadius = llParams.y;
+
+        if (llSourceRadius > 0.0) {
+            // Сферический источник (Karis 2013): блик от ближайшей к отраженному лучу точки сферы,
+            // энергия нормируется на расширение лепестка GGX
+            vec3 centerToRay = dot(toLight, llReflect) * llReflect - toLight;
+            vec3 closestPoint = toLight + centerToRay * clamp(llSourceRadius / max(length(centerToRay), 1e-5), 0.0, 1.0);
+            vec3 specularL = normalize(closestPoint);
+
+            float widenedA = clamp(roughnessA + 0.5 * llSourceRadius * invDistance, 0.0, 1.0);
+            float energy = roughnessA / max(widenedA, 1e-4);
+
+            llResult += EvaluateDirectBRDF(N, V, L, brdfDiffuseColor, F0, a2, 0.0) * llRadiance;
+            llResult += EvaluateDirectBRDF(N, V, specularL, vec3(0.0), F0, a2, llParams.z * energy * energy) * llRadiance;
+        }
+        else {
+            llResult += EvaluateDirectBRDF(N, V, L, brdfDiffuseColor, F0, a2, llParams.z) * llRadiance;
+        }
+    }
+
+    return llResult;
+}
+
+// transmittance - цвет света, прошедшего насквозь, при взгляде точно на источник
+vec3 EvaluateLocalLightsFoliage(vec3 worldPos, vec3 N, vec3 V, vec3 albedo, float wrap, vec3 transmittance) {
+    vec3 llResult = vec3(0.0);
+    if (LOCAL_LIGHT_COUNT == 0) {
+        return llResult;
+    }
+
+    for (int i = 0; i < LOCAL_LIGHTS_MAX; ++i) {
+        if (i >= LOCAL_LIGHT_COUNT) {
+            break;
+        }
+
+        vec3 toLight = LOCAL_LIGHT_POSITIONS[i].xyz - worldPos;
+        float distanceSq = dot(toLight, toLight);
+        float attenuation = LocalLightAttenuation(i, worldPos, N, toLight, distanceSq, true);
+        if (attenuation <= 0.0) {
+            continue;
+        }
+
+        vec3 L = toLight / sqrt(max(distanceSq, 1e-8));
+        float wrappedNdotL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
+        float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
+
+        llResult += LOCAL_LIGHT_COLORS[i].rgb * attenuation * (albedo * wrappedNdotL + transmittance * backLit);
+    }
+
+    return llResult;
+}
+
+#endif

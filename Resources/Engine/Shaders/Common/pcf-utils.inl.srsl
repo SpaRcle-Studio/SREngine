@@ -22,6 +22,7 @@ vec4 DebugColorCascade(vec4 color, uint cascadeIndex) {
 
 #include <Engine/Shaders/Common/color-correction.inl.srsl>
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/local-lights.srsl>
 
 #define SR_CASCADE_USE_RADII
 // Закомментируйте, чтобы выбирать каскад по квадрату проекции shadow map.
@@ -176,7 +177,6 @@ vec4 CalculateShadow(
 ) {
     vec3 L = -DIRECTIONAL_LIGHT_DIRECTION;
     vec3 V = pcf_viewDir;
-    vec3 H = normalize(L + V);
 
 #ifdef HAS_NORMAL
     //BITANGENT = normalize(cross(NORMAL, TANGENT.xyz)) * TANGENT.w;
@@ -238,32 +238,17 @@ vec4 CalculateShadow(
     float a = pbrRoughness * pbrRoughness;
     float a2 = a * a;
 
-    float NdotL = max(dot(N, L), 0.0);
     float NdotV = max(dot(N, V), 1e-4);
-    float NdotH = max(dot(N, H), 0.0);
-    float VdotH = max(dot(V, H), 0.0);
 
     // диэлектрик: F0 = 0.08 * specular (0.5 -> 0.04), металл: F0 = baseColor, диффуза нет
     vec3 F0 = mix(vec3(0.08 * specularLevel), baseColor, pbrMetallic);
     vec3 diffuseColor = baseColor * (1.0 - pbrMetallic);
 
     // ---------- прямой свет (солнце) ----------
-    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
-    float D = a2 / (3.14159265 * denom * denom);
-
-    // Smith-GGX height-correlated (уже включает 1 / (4 * NdotL * NdotV))
-    float visV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
-    float visL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    float Vis = 0.5 / max(visV + visL, 1e-5);
-
-    vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
-
     // Интенсивность солнца задана так, что ламбертовский альбедо дает baseColor * NdotL * SUN.
     // Это эквивалентно яркости источника pi * SUN, поэтому зеркальная часть домножается на pi.
     vec3 radiance = SUN_COLOR * SUN_INTENSITY;
-    vec3 directDiffuse = diffuseColor * (1.0 - F);
-    vec3 directSpecular = D * Vis * F * 3.14159265;
-    vec3 direct = (directDiffuse + directSpecular) * radiance * NdotL;
+    vec3 direct = EvaluateDirectBRDF(N, V, L, diffuseColor, F0, a2, 1.0) * radiance;
 
 #ifdef HAS_SSS
     float wrap = 0.5;
@@ -293,6 +278,7 @@ vec4 CalculateShadow(
     vec3 ambientSpecular = skyReflection * envSpecularColor * specularAO;
 
     vec3 lightingHDR = ambientDiffuse + ambientSpecular + shadowFactor * direct + sss + emissionValue;
+    lightingHDR += EvaluateLocalLights(vertexPos, N, V, diffuseColor, F0, a);
 
     vec4 color = vec4(lightingHDR, 1.0);
 

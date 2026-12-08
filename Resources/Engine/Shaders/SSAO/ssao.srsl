@@ -24,6 +24,7 @@ float LinearEyeDepth(float depth, float near, float far) {
 [[ssbo(SSAOKernel)]] vec4[] samples;
 
 #define USE_COLOR_INDEX_0
+#define USE_COLOR_INDEX_1
 
 #include <Engine/Shaders/Common/gbuffer.srsl>
 
@@ -43,6 +44,7 @@ void fragment() {
     float coverage = textureLod(Coverage, uv, 0.0).r;
     if (!gbufferHasGeometry(coverage)) {
         COLOR_INDEX_0 = vec4(1.0);
+        COLOR_INDEX_1 = vec4(1e6, 0.0, 0.0, 1.0);
     }
     else {
         vec3 relativePos = gbufferRelativePosition(textureLod(Position, uv, 0.0), coverage);
@@ -55,7 +57,8 @@ void fragment() {
         float radius = 0.5;
         float bias = 0.025;
 
-        vec2 noiseScale = RESOLUTION / 4.0;
+        // Узор шума 4x4 должен совпадать с пикселями этого буфера: его гасит блюр 4x4 (BlurPass.srsl)
+        vec2 noiseScale = TARGET_RESOLUTION / 4.0;
 
         vec3 noiseV = vec3(textureLod(Noise, uv * noiseScale, 0.0).xy, 0.0);
         vec3 randomVec = normalize(noiseV * 2.0 - 1.0);
@@ -63,9 +66,12 @@ void fragment() {
         vec3 bitangent = cross(normal, tangent);
         mat3 TBN = mat3(tangent, bitangent, normal);
 
+        // ядро упорядочено по радиусу (SSAOPass::CreateKernel)
+        int kernelStride = max(64 / max(sampleCount, 1), 1);
+
         for (int i = 0; i < sampleCount; i++) {
             // get sample position
-            vec3 samplePos = TBN * samples[i].xyz; // from tangent to view-space
+            vec3 samplePos = TBN * samples[min(i * kernelStride, 63)].xyz; // from tangent to view-space
             samplePos = pos + samplePos * radius;
 
             // project sample position (to sample texture) (to get position on screen/texture)
@@ -85,8 +91,9 @@ void fragment() {
             occlusion += occ * rangeCheck;
         }
 
-        occlusion = 1.0 - (occlusion / 64.0);
+        occlusion = 1.0 - (occlusion / float(max(sampleCount, 1)));
         COLOR_INDEX_0 = vec4(vec3(occlusion), 1.0);
+        COLOR_INDEX_1 = vec4(length(relativePos), 0.0, 0.0, 1.0);
     }
 }
 

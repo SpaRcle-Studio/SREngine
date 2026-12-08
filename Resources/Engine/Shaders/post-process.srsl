@@ -25,6 +25,7 @@ DepthTest false;
 
 #ifdef SR_SSAO
     [[uniform]] sampler2D SSAO;
+    [[uniform], [unfilterable]] sampler2D SSAODepth;
 #endif
 
 #if defined(SR_VOLUMETRIC_CLOUDS) || defined(SR_VOLUMETRIC_FOG)
@@ -63,7 +64,7 @@ DepthTest false;
     [[uniform]] sampler2D normalMap;
 #endif
 
-#if defined(SR_VOLUMETRIC_CLOUDS) || defined(SR_VOLUMETRIC_FOG) || defined(SR_SSR)
+#if defined(SR_VOLUMETRIC_CLOUDS) || defined(SR_VOLUMETRIC_FOG) || defined(SR_SSR) || defined(SR_SSAO)
     [[uniform]] sampler2D positionMap;
     [[uniform]] sampler2D coverageMap;
 
@@ -247,20 +248,19 @@ void fragment() {
         color = texture(colorMap, uv).rgb;
     }
 
-#ifdef SR_SSAO
-    float ssaoValue = texture(SSAO, uv).r;
-    //color = mix(color, color * ssaoValue, 0.5);
-    color *= pow(ssaoValue, 1.5);
-#endif
-
     //color = applyGlitch(color, uv);
 
-#if defined(SR_VOLUMETRIC_CLOUDS) || defined(SR_VOLUMETRIC_FOG) || defined(SR_SSR)
+#if defined(SR_VOLUMETRIC_CLOUDS) || defined(SR_VOLUMETRIC_FOG) || defined(SR_SSR) || defined(SR_SSAO)
     // покрытие пикселя геометрией (MSAA и полупрозрачные объекты дают значения между 0 и 1)
     vec4 gCoverage = textureLod(coverageMap, uv, 0.0);
     vec4 gPosition = textureLod(positionMap, uv, 0.0);
     float coverage = clamp(gCoverage.r, 0.0, 1.0);
     float centerDistance = gbufferDistance(gPosition, coverage);
+#endif
+
+#ifdef SR_SSAO
+    float ssaoValue = sampleLowRes(SSAO, SSAODepth, uv, coverage, centerDistance).r;
+    color *= pow(ssaoValue, 1.5);
 #endif
 
 #ifdef SR_SSR

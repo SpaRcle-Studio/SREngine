@@ -211,6 +211,18 @@ void fragment() {
     float direct = 0.8 * light;
     vec3 normalShade = diffuseColor.rgb * (ambient + direct) + emissionValue;
 
+    float simpleMetallic = clamp(metallicValue, 0.0, 1.0);
+    float simpleRoughness = clamp(roughnessValue, 0.045, 1.0);
+    vec3 simpleF0 = mix(vec3(0.08 * maybe_unused_specular), diffuseColor.rgb, simpleMetallic);
+    normalShade += EvaluateLocalLights(
+        VERTEX,
+        mappedNormal,
+        normalize(VIEW_POSITION - VERTEX),
+        diffuseColor.rgb * (1.0 - simpleMetallic),
+        simpleF0,
+        simpleRoughness * simpleRoughness
+    );
+
     COLOR = vec4(normalShade, alpha);
 #endif
 

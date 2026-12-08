@@ -6,6 +6,7 @@
 #define SR_ENGINE_EDITOR_GUI_H
 
 #include <Engine/Settings/EditorSettings.h>
+#include <Engine/GUI/LightGizmos.h>
 
 #include <Graphics/GUI/WidgetManager.h>
 #include <Graphics/Types/Texture.h>
@@ -68,6 +69,8 @@ namespace SR_CORE_GUI_NS {
 
         void Draw() override;
         void Update(float_t dt);
+        /// Вызывается независимо от фокуса окна
+        void UpdateGizmos();
         void FixedUpdate();
         void Save();
 
@@ -115,6 +118,7 @@ namespace SR_CORE_GUI_NS {
         EnginePtr m_engine;
 
         Icons m_icons;
+        LightGizmos m_lightGizmos;
 
         Click m_click = Click::None;
 

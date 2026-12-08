@@ -140,6 +140,12 @@ use tabs: true
 							7-i:2
 						6-v:frustumCount
 							7-i:0
+						6-v:localShadowMapResolution
+							7-i:512
+						6-v:localShadowLights
+							7-i:2
+						6-v:localShadowLayers
+							7-i:6
 				4-k:item
 					5-v:first
 						6-s:Medium
@@ -164,6 +170,12 @@ use tabs: true
 							7-i:8192
 						6-v:frustumCount
 							7-i:0
+						6-v:localShadowMapResolution
+							7-i:2048
+						6-v:localShadowLights
+							7-i:8
+						6-v:localShadowLayers
+							7-i:16
 			3-a:colorBufferQualityPresets
 			3-a:SSAOQualityPresets
 				4-k:item

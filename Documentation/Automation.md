@@ -89,8 +89,12 @@ Content-Length: 61\r\n
 | `scene.find {name, component, limit}` | Объекты по точному имени и/или типу компонента (или классу скрипта) |
 | `object.get {id\|path}` | Путь, флаги, глобальные позиция и поворот, компоненты |
 | `property.list {id\|path, component}` | Свойства объекта, его `Transform` или компонента со значениями |
-| `property.get`, `property.set {…, property, value}` | Чтение и запись свойства |
+| `property.get`, `property.set {…, property, value}` | Чтение и запись свойства (запись вызывает `@onChanged`, как инспектор) |
 | `method.list`, `method.invoke {…, method, args}` | Методы (`@method`) и их вызов |
+| `object.create {name, prefab, parent, position, rotation, scale, components}` | Создать объект или экземпляр префаба (`prefab` — путь от `Resources`, его трансформ меняется только переданными параметрами) в сцене (`parent` — путь родителя; позиция, поворот в градусах и масштаб — `[x, y, z]` относительно родителя; `components` — имена типов); возвращает `id` и `path` |
+| `object.destroy {id\|path}` | Удалить объект с детьми |
+| `editor.select {id\|path}` | Выделить объект в иерархии редактора (без `id` и `path` — снять выделение) |
+| `component.add`, `component.remove {id\|path, component}` | Добавить компонент по имени типа; удалить первый компонент этого типа |
 | `input.key {key, action, frames, seconds}` | Виртуальная клавиша (`W`, `Space`, `LShift`…): `press` (по умолчанию), `down`, `up` |
 | `input.mouse {button, action, frames, seconds}` | Кнопка мыши: `left`, `right`, `middle` |
 | `input.drag {dx, dy, frames}`, `input.scroll {dy}` | Сдвиг мыши (обзор камерой), колесо |

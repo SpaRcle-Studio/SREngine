@@ -230,6 +230,30 @@ class Engine:
         params.update({"property": name, "value": value})
         self.Call("property.set", params)
 
+    def CreateObject(self, name="GameObject", parent=None, position=None, rotation=None, scale=None, components=None):
+        """position, rotation (euler degrees), scale - [x, y, z] local to parent (path); returns {id, path}"""
+        params = {"name": name}
+        if parent:
+            params["parent"] = parent
+        if position is not None:
+            params["position"] = list(position)
+        if rotation is not None:
+            params["rotation"] = list(rotation)
+        if scale is not None:
+            params["scale"] = list(scale)
+        if components:
+            params["components"] = list(components)
+        return self.Call("object.create", params)
+
+    def DestroyObject(self, target):
+        self.Call("object.destroy", self._Target(target))
+
+    def AddComponent(self, target, component):
+        self.Call("component.add", self._Target(target, component))
+
+    def RemoveComponent(self, target, component):
+        self.Call("component.remove", self._Target(target, component))
+
     def Invoke(self, target, method, args=None, component=None):
         params = self._Target(target, component)
         params.update({"method": method, "args": list(args or [])})

@@ -22,6 +22,8 @@ BlendEnabled false;
 
 #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
     #include <Engine/Shaders/Common/pcf-utils.inl.srsl>
+#else
+    #include <Engine/Shaders/Common/local-lights.srsl>
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
@@ -387,6 +389,9 @@ void fragment() {
     vec3 lighting =
           albedo * ambient
         + shadowFactor * sun * (albedo * ndotl * ao + transmitted + vec3(spec));
+
+    vec3 grassTransmittance = albedo * translucencyTint * translucency * mix(0.3, 1.0, grassT) * (1.0 - grassDry * 0.8);
+    lighting += EvaluateLocalLightsFoliage(grassWorldPos, N, V, albedo * ao, wrapLighting, grassTransmittance);
 
     COLOR = vec4(lighting, 1.0);
 #endif

@@ -422,6 +422,19 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
+    void EditorGUI::UpdateGizmos() {
+        SR_TRACY_ZONE;
+        SR_LOCK_GUARD;
+
+        auto&& pHierarchy = Enabled() ? GetWidget<Hierarchy>() : nullptr;
+        if (pHierarchy) {
+            m_lightGizmos.Update(pHierarchy->GetSelected());
+        }
+        else {
+            m_lightGizmos.Clear();
+        }
+    }
+
     void EditorGUI::OnMouseMove(const SR_UTILS_NS::MouseInputData* data) {
         if (m_dragWindow) {
             if (auto&& pWin = m_engine->GetMainWindow()->GetImplementation<SR_GRAPH_NS::BasicWindowImpl>()) {

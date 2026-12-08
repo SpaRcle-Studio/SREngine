@@ -276,10 +276,16 @@ void vertex() {
 
 #ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
     // Не apply-cascades-transform: номер инстанса занят частицами, каскад всегда в push-константе (ParticleSystem::DrawIndirect)
-    int cascadeIndex = clamp(PC_SHADOW_CASCADE_INDEX, 0, 3);
-    OUT_POSITION = CASCADE_LIGHT_SPACE_MATRICES[cascadeIndex] * vec4(VERTEX, 1.0);
-    #ifdef CASCADES_INSTANCING
-        gl_Layer = cascadeIndex;
+    #ifdef SR_DEFINE_LOCAL_SHADOW_MAP_PASS
+        int localShadowLayer = clamp(PC_SHADOW_CASCADE_INDEX, 0, 15);
+        OUT_POSITION = LOCAL_SHADOW_MATRICES[localShadowLayer] * vec4(VERTEX, 1.0);
+        gl_Layer = localShadowLayer;
+    #else
+        int cascadeIndex = clamp(PC_SHADOW_CASCADE_INDEX, 0, 3);
+        OUT_POSITION = CASCADE_LIGHT_SPACE_MATRICES[cascadeIndex] * vec4(VERTEX, 1.0);
+        #ifdef CASCADES_INSTANCING
+            gl_Layer = cascadeIndex;
+        #endif
     #endif
 #else
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);

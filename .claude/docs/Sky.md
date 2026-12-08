@@ -27,6 +27,8 @@
 ## Свет
 
 - `RenderScene::Update` → `LightSystem::SetObserverUp(FindUp(главная камера))`; поворот больше ~0.25° пересчитывает направленные источники. `DirectionalLight` считает высоту солнца (цвет, сумерки, небо) и звёзды от `GetObserverUp()`.
+- Локальные источники: `PointLight`, `SpotLight` (наследник `PointLight`), параметры как в UE. `UpdateLightParamsImpl` (по `OnMatrixDirty` и `@onChanged`) кеширует `LocalLightParams`; `LightSystem::UseLocalLightUniforms` раз в кадр на камеру (`BeginFrame` в `RenderScene::Update`) отсекает их фрустумом и `maxDrawDistance` и отдает до `LOCAL_LIGHTS_MAX` самых заметных в `LOCAL_LIGHT_*`. Без источников в шейдер пишется только счетчик.
+- Единицы: сила света в канделах дает освещенность `I / d²` в тех же единицах, что `SUN_INTENSITY`; люмены делятся на телесный угол (`4π`, у прожектора `2π(1 − cos outer)`, как в UE5). `LOCAL_LIGHTS_MAX` совпадает с размером массивов в `ShaderVariables.cpp` и `LOCAL_LIGHTS_MAX` в `Common/local-lights.srsl`.
 - Изменение света (`OnLightChanged`, `SetObserverUp`) не вызывает `RenderScene::SetDirty`: свет идёт uniform'ами в `Update` проходов, а `SetDirty` перезаписывает командные буферы всей сцены во всех кадрах. `SetDirty` — только `Register/Remove`. Новый потребитель параметров света читает их в `Update`, не в `Render`.
 
 ## Небесные тела

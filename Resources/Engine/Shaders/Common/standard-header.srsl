@@ -44,4 +44,6 @@ DepthTest true;
 
 #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
     #include <Engine/Shaders/Common/pcf-utils.inl.srsl>
+#else
+    #include <Engine/Shaders/Common/local-lights.srsl>
 #endif

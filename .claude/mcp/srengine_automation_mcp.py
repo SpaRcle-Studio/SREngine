@@ -60,7 +60,8 @@ TOOLS = [
     {
         "name": "engine_call",
         "description": "Call any automation command with JSON params (full list: rpc.describe). Namespaces: engine, events, "
-                       "log, wait, flags, time, console, capture, scene (tree/find), object.get, property.list/get/set, "
+                       "log, wait, flags, time, console, capture, scene (tree/find), object.get/create/destroy, "
+                       "component.add/remove, property.list/get/set, "
                        "method.list/invoke (target: id as a string or path, component: type/Transform/script class), "
                        "time.step {steps}, rpc.cancel, "
                        "input.key/mouse/drag/scroll/text/release (virtual, no focus needed), editor.state/play/stop/open.",
