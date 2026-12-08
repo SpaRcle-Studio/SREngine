@@ -32,12 +32,19 @@ namespace SR_CORE_NS {
         SR_MATH_NS::IVector3 coord;
         /// заполненность точки водой, 255 - полная
         std::array<uint8_t, VOLUME> fill = { };
-        /// заполненность, если бы вода стояла во всей пустоте ниже уровня водоёма
-        std::array<uint8_t, VOLUME> potential = { };
         /// 1 - вода в точке есть и без правок плотности: отсюда она заливает выкопанное
         std::array<uint8_t, VOLUME> source = { };
         /// глубина точки под поверхностью своего водоёма (м), выше поверхности - отрицательная, SR_WATER_NO_DEPTH - водоёма нет
         std::array<float_t, VOLUME> depth = { };
+        /// верх грунта в клетке точки от её центра, 0..255 на [-воксель/2, воксель/2]: сейчас и без правок плотности
+        std::array<uint8_t, VOLUME> ground = { };
+        std::array<uint8_t, VOLUME> originalGround = { };
+        /// высота точки (м): расстояние до центра сферы или Y плоского мира
+        std::array<float_t, VOLUME> height = { };
+        /// высота поверхности воды в точке с fill > 0, в тех же единицах, что height: в выкопанном - уровень источника заливки
+        std::array<float_t, VOLUME> level = { };
+        /// номер уровня заливки, занявшей точку (WaterSystem::FloodLevel); 0 - не занята
+        std::array<uint16_t, VOLUME> floodGroup = { };
         /// растёт при каждом изменении блока
         uint64_t version = 0;
         /// Terrain::GetDensityRevision плотности, по которой посчитан блок
@@ -49,9 +56,13 @@ namespace SR_CORE_NS {
         /// Заливка блока с правками посчитана при загруженных соседях; до неё fill - прежний результат или пусто
         bool isFlooded = false;
         bool hasWater = false;
+        /// Есть пустые точки внутри водоёма ниже его уровня: без поточечных данных шейдер поверхности поставил бы здесь воду
+        bool hasZoneWater = false;
         /// Вода у поверхности водоёма по столбцам для шейдера поверхности (WaterSystem::BuildSurfaceColumns)
         std::array<float_t, 16> surfaceWords = { };
         int32_t surfaceAxis = 0;
+        /// высота поверхности воды блока для шейдера поверхности; 0 - в блоке нет воды, уровень - водоёма из шейдера
+        float_t surfaceLevel = 0.f;
         bool hasSurface = false;
     };
 
@@ -61,8 +72,9 @@ namespace SR_CORE_NS {
     ///   без правок плотности (0 - вне его: вода сюда только заливается);
     /// - хук шейдера поверхности (Water/water-surface.srsl) с тем же уровнем и границей водоёма.
     /// Вокруг наблюдателя блоки воды считаются запросами плотности (TerrainDensityQueries) и пересчитываются после правок.
-    /// В блоке без правок вода стоит в пустых точках водоёма ниже уровня. В блоке с правками - в пустых точках ниже уровня,
-    /// связанных пустыми точками с водой водоёма (заливка), поэтому канава от берега заполняется, а яма в стороне сухая.
+    /// В блоке без правок вода стоит в пустых точках водоёма ниже уровня. В блоке с правками - в пустых точках, связанных
+    /// пустыми точками с водой водоёма, ниже уровня этого водоёма (заливка), поэтому канава от берега заполняется на любом
+    /// удалении, а яма в стороне сухая.
     /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial;
     /// где заливка разошлась с водоёмом, шейдер берёт её результат по столбцам блоков с правками (ShaderGlobals).
     /// Камера под водой - объём вокруг неё с материалом underwaterMaterial (Water/water-underwater.srsl).
@@ -114,7 +126,14 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool IsBlockAvailable(const Terrain& terrain, const SR_MATH_NS::IVector3& coord) const;
         /// Пустые точки блоков с правками, связанные с водой водоёма; блоки без правок не меняются
         void Flood(const Terrain& terrain);
-        bool FloodTo(WaterBlock& block, int32_t index);
+        void AddFloodSeed(WaterBlock& block, int32_t index, float_t level, bool isSource);
+        /// Заливка от семян одного уровня. Пустота, свободная и без правок, и вода ниже - стоки: вода утекла бы туда,
+        /// поэтому в каждой точке стоит не выше уровня, на котором из неё можно дойти до стока
+        void FloodLevel(float_t sourceLevel, float_t voxelHeight);
+        SR_NODISCARD WaterBlock* FindNeighbourPoint(WaterBlock& block, int32_t index, const SR_MATH_NS::IVector3& direction, int32_t& neighbourIndex);
+        /// Точка выше уровня, куда вода не идёт, - level; ниже - высота, до которой опускается уровень
+        SR_NODISCARD float_t GetFloodOutlet(const WaterBlock& block, int32_t index, float_t level, float_t voxelHeight) const;
+        bool FloodTo(WaterBlock& block, int32_t index, float_t level, float_t voxelHeight);
 
         void UpdateSurface(Terrain& terrain);
         void BuildSurfaceMesh(float_t radius);
@@ -180,6 +199,20 @@ namespace SR_CORE_NS {
             int32_t index = 0;
         };
 
+        struct FloodSeed {
+            WaterBlock* pBlock = nullptr;
+            int32_t index = 0;
+            float_t level = 0.f;
+            /// вода водоёма без правок: стоит на своём уровне, даже если заливка от неё опустилась
+            bool isSource = false;
+        };
+
+        struct SpillPoint {
+            FloodPoint point;
+            /// уровень, выше которого вода из точки утекает в сток
+            float_t level = 0.f;
+        };
+
         struct SurfaceBlockKey {
             SR_MATH_NS::IVector3 coord;
             uint64_t version = 0;
@@ -193,6 +226,11 @@ namespace SR_CORE_NS {
         /// Блок наблюдателя, для которого выбраны блоки шейдера поверхности (ближайшие)
         SR_MATH_NS::IVector3 m_surfaceBlocksCenter;
         SR_UTILS_NS::Vector<FloodPoint> m_floodQueue;
+        SR_UTILS_NS::Vector<FloodSeed> m_floodSeeds;
+        /// Уровни семян заливки с точностью WATER_LEVEL_TOLERANCE
+        SR_UTILS_NS::Vector<float_t> m_floodLevels;
+        SR_UTILS_NS::Vector<SpillPoint> m_spillHeap;
+        uint16_t m_floodGroup = 0;
         /// Параметры плотности, отданные шейдеру поверхности через ShaderGlobals
         SR_UTILS_NS::Vector<TerrainDensityParameter> m_appliedParameters;
         TerrainDensityQueries m_queries;

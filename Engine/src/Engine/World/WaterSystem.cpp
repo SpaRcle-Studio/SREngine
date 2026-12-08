@@ -21,8 +21,12 @@ namespace SR_CORE_NS {
     };
     static const SR_UTILS_NS::String WATER_CAMERA_NAME = "waterCamera";
 
+    static const SR_UTILS_NS::String WATER_SURFACE_LEVELS_NAME = "waterSurfaceLevels";
+
     /// Значений компьюта уровня воды на точку: глубина и признак водоёма
     static constexpr uint32_t WATER_VALUES_PER_POINT = 2;
+    /// Семена, уровни которых ближе, - один водоём (м)
+    static constexpr float_t WATER_LEVEL_TOLERANCE = 0.05f;
 
     static int32_t WaterFloorDiv(int32_t value, int32_t divisor) {
         return value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
@@ -40,15 +44,32 @@ namespace SR_CORE_NS {
         return axis == 0 ? vector.x : (axis == 1 ? vector.y : vector.z);
     }
 
-    /// Доля клетки высотой в воксель (точка - её центр) между грунтом и поверхностью водоёма (высоты над точкой в
-    /// метрах); плотность - глубина под грунтом в вокселях от isoLevel. На мелководье центр клетки бывает в грунте,
-    /// а вода в ней есть
-    static uint8_t WaterCellFill(float_t density, float_t depth, float_t isoLevel, float_t voxelHeight) {
+    /// Верх грунта в клетке точки по плотности - глубине под грунтом в вокселях от isoLevel (WaterBlock::ground)
+    static uint8_t WaterQuantizeGround(float_t density, float_t isoLevel, float_t voxelHeight) {
         const float_t groundTop = (density - isoLevel) * voxelHeight;
+        return static_cast<uint8_t>(std::clamp(groundTop / voxelHeight + 0.5f, 0.f, 1.f) * 255.f + 0.5f);
+    }
+
+    /// Высота верха грунта в клетке над точкой высотой height
+    static float_t WaterGroundTop(uint8_t ground, float_t height, float_t voxelHeight) {
+        return height + (static_cast<float_t>(ground) / 255.f - 0.5f) * voxelHeight;
+    }
+
+    /// Доля клетки высотой в воксель (точка - её центр) между грунтом и поверхностью воды на глубине depth над точкой (м).
+    /// На мелководье центр клетки бывает в грунте, а вода в ней есть
+    static uint8_t WaterCellFill(uint8_t ground, float_t depth, float_t voxelHeight) {
         const float_t waterTop = std::min(depth, voxelHeight * 0.5f);
-        const float_t waterBottom = std::max(groundTop, -voxelHeight * 0.5f);
+        const float_t waterBottom = (static_cast<float_t>(ground) / 255.f - 0.5f) * voxelHeight;
         const float_t fill = std::clamp((waterTop - waterBottom) / voxelHeight, 0.f, 1.f);
         return static_cast<uint8_t>(fill * 255.f + 0.5f);
+    }
+
+    /// Высота точки в координатах террейна: на сфере - расстояние до центра, как радиус уровня в шейдере поверхности
+    static float_t WaterHeight(const Terrain& terrain, const SR_MATH_NS::FVector3& local) {
+        if (terrain.GetShape() == TerrainShape::Sphere) {
+            return (local - terrain.GetSphereCenter()).Length();
+        }
+        return local.y;
     }
 
     static const std::array<SR_MATH_NS::IVector3, 6> WATER_DIRECTIONS = {
@@ -170,26 +191,44 @@ namespace SR_CORE_NS {
             return;
         }
 
+        auto&& markDirty = [this, revision](const SR_MATH_NS::IVector3& coord) {
+            auto&& pIt = std::find_if(m_dirtyBlocks.begin(), m_dirtyBlocks.end(), [&coord](const DirtyBlock& dirty) {
+                return dirty.coord == coord;
+            });
+            if (pIt != m_dirtyBlocks.end()) {
+                pIt->densityRevision = revision;
+            }
+            else {
+                m_dirtyBlocks.emplace_back(DirtyBlock { coord, revision });
+            }
+        };
+
         const bool isComplete = terrain.ForEachDensityChangeSince(m_densityRevision, [&](const SR_MATH_NS::AABB& bounds) {
             const SR_MATH_NS::IVector3 minBlock = GetBlockOf(GetNearestPoint(terrain, bounds.min) - SR_MATH_NS::IVector3(1));
             const SR_MATH_NS::IVector3 maxBlock = GetBlockOf(GetNearestPoint(terrain, bounds.max) + SR_MATH_NS::IVector3(1));
+
+            /// Одна область на все деформации кадра бывает в миллионы блоков: тогда дешевле перебрать загруженные
+            const double_t volume = (static_cast<double_t>(maxBlock.x) - minBlock.x + 1.0) *
+                (static_cast<double_t>(maxBlock.y) - minBlock.y + 1.0) *
+                (static_cast<double_t>(maxBlock.z) - minBlock.z + 1.0);
+
+            if (volume > static_cast<double_t>(m_blocks.size())) {
+                for (auto&& [coord, pBlock] : m_blocks) {
+                    if (coord.x >= minBlock.x && coord.x <= maxBlock.x && coord.y >= minBlock.y && coord.y <= maxBlock.y &&
+                        coord.z >= minBlock.z && coord.z <= maxBlock.z
+                    ) {
+                        markDirty(coord);
+                    }
+                }
+                return;
+            }
 
             for (int32_t z = minBlock.z; z <= maxBlock.z; ++z) {
                 for (int32_t y = minBlock.y; y <= maxBlock.y; ++y) {
                     for (int32_t x = minBlock.x; x <= maxBlock.x; ++x) {
                         const SR_MATH_NS::IVector3 coord(x, y, z);
-                        if (!FindBlock(coord)) {
-                            continue;
-                        }
-
-                        auto&& pIt = std::find_if(m_dirtyBlocks.begin(), m_dirtyBlocks.end(), [&coord](const DirtyBlock& dirty) {
-                            return dirty.coord == coord;
-                        });
-                        if (pIt != m_dirtyBlocks.end()) {
-                            pIt->densityRevision = revision;
-                        }
-                        else {
-                            m_dirtyBlocks.emplace_back(DirtyBlock { coord, revision });
+                        if (FindBlock(coord)) {
+                            markDirty(coord);
                         }
                     }
                 }
@@ -344,9 +383,12 @@ namespace SR_CORE_NS {
             pBlock->isFlooded = false;
             pBlock->hasSurface = false;
             pBlock->hasWater = false;
+            pBlock->surfaceLevel = 0.f;
         }
 
         constexpr int32_t axis = SR_TERRAIN_DENSITY_QUERY_AXIS;
+
+        pBlock->hasZoneWater = false;
 
         for (int32_t z = 0; z < WaterBlock::SIZE; ++z) {
             for (int32_t y = 0; y < WaterBlock::SIZE; ++y) {
@@ -362,19 +404,27 @@ namespace SR_CORE_NS {
                     }
 
                     const float_t density = result.pDensity[queryIndex];
-                    const uint8_t potential = WaterCellFill(density, depth, isoLevel, voxelHeight);
-
-                    /// Источник - вода, которая стоит здесь и без правок: по плотности до правок
-                    bool isSource = isInside && potential > 0;
-                    if (isSource && result.pDensityOffsets) {
-                        isSource = WaterCellFill(density - result.pDensityOffsets[queryIndex], depth, isoLevel, voxelHeight) > 0;
+                    const uint8_t ground = WaterQuantizeGround(density, isoLevel, voxelHeight);
+                    uint8_t originalGround = ground;
+                    if (result.pDensityOffsets) {
+                        originalGround = WaterQuantizeGround(density - result.pDensityOffsets[queryIndex], isoLevel, voxelHeight);
                     }
 
+                    const uint8_t potential = WaterCellFill(ground, depth, voxelHeight);
+                    const float_t height = WaterHeight(terrain, GetPointPosition(terrain, origin + SR_MATH_NS::IVector3(x, y, z)));
+
+                    /// Источник - вода, которая стоит здесь и без правок: по плотности до правок
+                    const bool isSource = isInside && potential > 0 && WaterCellFill(originalGround, depth, voxelHeight) > 0;
+
+                    pBlock->hasZoneWater = pBlock->hasZoneWater || (isInside && potential > 0);
                     pBlock->depth[index] = depth;
-                    pBlock->potential[index] = potential;
+                    pBlock->ground[index] = ground;
+                    pBlock->originalGround[index] = originalGround;
+                    pBlock->height[index] = height;
                     pBlock->source[index] = isSource ? 1 : 0;
                     if (!keepsFlood) {
                         pBlock->fill[index] = (isSource && !pBlock->isTouched) ? potential : 0;
+                        pBlock->level[index] = depth > SR_WATER_NO_DEPTH * 0.5f ? height + depth : 0.f;
                         pBlock->hasWater = pBlock->hasWater || pBlock->fill[index] > 0;
                     }
                 }
@@ -435,24 +485,188 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    bool WaterSystem::FloodTo(WaterBlock& block, int32_t index) {
-        if (block.fill[index] > 0 || block.potential[index] == 0) {
+    bool WaterSystem::FloodTo(WaterBlock& block, int32_t index, float_t level, float_t voxelHeight) {
+        if (block.fill[index] > 0) {
             return false;
         }
 
-        block.fill[index] = block.potential[index];
+        const uint8_t fill = WaterCellFill(block.ground[index], level - block.height[index], voxelHeight);
+        if (fill == 0) {
+            return false;
+        }
+
+        block.fill[index] = fill;
+        block.level[index] = level;
+        block.floodGroup[index] = m_floodGroup;
         m_floodQueue.emplace_back(FloodPoint { &block, index });
         return true;
+    }
+
+    float_t WaterSystem::GetFloodOutlet(const WaterBlock& block, int32_t index, float_t level, float_t voxelHeight) const {
+        const float_t height = block.height[index];
+
+        if (block.fill[index] > 0 || block.source[index] != 0) {
+            const float_t waterLevel = block.fill[index] > 0 ? block.level[index] : height + block.depth[index];
+            return waterLevel < level - WATER_LEVEL_TOLERANCE ? waterLevel : level;
+        }
+
+        if (WaterCellFill(block.ground[index], level - height, voxelHeight) == 0) {
+            return level;
+        }
+
+        /// Пустота здесь была и без правок: вода растекалась бы дальше по рельефу
+        if (WaterCellFill(block.originalGround[index], level - height, voxelHeight) > 0) {
+            return std::min(level, WaterGroundTop(block.originalGround[index], height, voxelHeight));
+        }
+
+        return level;
+    }
+
+    void WaterSystem::AddFloodSeed(WaterBlock& block, int32_t index, float_t level, bool isSource) {
+        m_floodSeeds.emplace_back(FloodSeed { &block, index, level, isSource });
+
+        for (auto&& existing : m_floodLevels) {
+            if (std::abs(existing - level) <= WATER_LEVEL_TOLERANCE) {
+                return;
+            }
+        }
+        m_floodLevels.emplace_back(level);
+    }
+
+    WaterBlock* WaterSystem::FindNeighbourPoint(WaterBlock& block, int32_t index, const SR_MATH_NS::IVector3& direction, int32_t& neighbourIndex) {
+        constexpr int32_t last = WaterBlock::SIZE - 1;
+
+        SR_MATH_NS::IVector3 next(
+            index % WaterBlock::SIZE + direction.x,
+            (index / WaterBlock::SIZE) % WaterBlock::SIZE + direction.y,
+            index / (WaterBlock::SIZE * WaterBlock::SIZE) + direction.z
+        );
+        WaterBlock* pTarget = &block;
+
+        if (next.x < 0 || next.x > last || next.y < 0 || next.y > last || next.z < 0 || next.z > last) {
+            pTarget = FindMutableBlock(block.coord + direction);
+            if (!pTarget) {
+                return nullptr;
+            }
+            next = next - direction * WaterBlock::SIZE;
+        }
+
+        neighbourIndex = WaterBlockIndex(next.x, next.y, next.z);
+        return pTarget;
+    }
+
+    void WaterSystem::FloodLevel(float_t sourceLevel, float_t voxelHeight) {
+        ++m_floodGroup;
+
+        const uint64_t start = m_floodQueue.size();
+        m_spillHeap.clear();
+
+        for (auto&& seed : m_floodSeeds) {
+            if (std::abs(seed.level - sourceLevel) <= WATER_LEVEL_TOLERANCE) {
+                FloodTo(*seed.pBlock, seed.index, seed.isSource ? seed.level : sourceLevel, voxelHeight);
+            }
+        }
+
+        for (uint64_t head = start; head < m_floodQueue.size(); ++head) {
+            const FloodPoint point = m_floodQueue[head];
+
+            for (auto&& direction : WATER_DIRECTIONS) {
+                int32_t index = 0;
+                WaterBlock* pTarget = FindNeighbourPoint(*point.pBlock, point.index, direction, index);
+                if (!pTarget) {
+                    continue;
+                }
+
+                if (pTarget->isTouched && pTarget->source[index] == 0 && pTarget->fill[index] == 0 &&
+                    WaterCellFill(pTarget->originalGround[index], sourceLevel - pTarget->height[index], voxelHeight) == 0
+                ) {
+                    FloodTo(*pTarget, index, sourceLevel, voxelHeight);
+                    continue;
+                }
+
+                const float_t outlet = GetFloodOutlet(*pTarget, index, sourceLevel, voxelHeight);
+                if (outlet < sourceLevel) {
+                    const float_t floor = WaterGroundTop(point.pBlock->ground[point.index], point.pBlock->height[point.index], voxelHeight);
+                    m_spillHeap.emplace_back(SpillPoint { point, std::max(outlet, floor) });
+                }
+            }
+        }
+
+        if (m_spillHeap.empty()) {
+            return;
+        }
+
+        /// Вода в точке стоит не выше уровня, на котором она утекает в сток: наименьший по путям до стока наибольший
+        /// уровень дна на пути
+        for (uint64_t i = start; i < m_floodQueue.size(); ++i) {
+            m_floodQueue[i].pBlock->level[m_floodQueue[i].index] = std::numeric_limits<float_t>::max();
+        }
+
+        auto&& isHigher = [](const SpillPoint& left, const SpillPoint& right) {
+            return left.level > right.level;
+        };
+
+        for (auto&& spill : m_spillHeap) {
+            float_t& level = spill.point.pBlock->level[spill.point.index];
+            level = std::min(level, spill.level);
+        }
+        std::make_heap(m_spillHeap.begin(), m_spillHeap.end(), isHigher);
+
+        while (!m_spillHeap.empty()) {
+            std::pop_heap(m_spillHeap.begin(), m_spillHeap.end(), isHigher);
+            const SpillPoint spill = m_spillHeap.back();
+            m_spillHeap.pop_back();
+
+            if (spill.level > spill.point.pBlock->level[spill.point.index]) {
+                continue;
+            }
+
+            for (auto&& direction : WATER_DIRECTIONS) {
+                int32_t index = 0;
+                WaterBlock* pTarget = FindNeighbourPoint(*spill.point.pBlock, spill.point.index, direction, index);
+                if (!pTarget || pTarget->floodGroup[index] != m_floodGroup || pTarget->fill[index] == 0) {
+                    continue;
+                }
+
+                const float_t level = std::max(spill.level, WaterGroundTop(pTarget->ground[index], pTarget->height[index], voxelHeight));
+                if (level < pTarget->level[index]) {
+                    pTarget->level[index] = level;
+                    m_spillHeap.emplace_back(SpillPoint { FloodPoint { pTarget, index }, level });
+                    std::push_heap(m_spillHeap.begin(), m_spillHeap.end(), isHigher);
+                }
+            }
+        }
+
+        for (uint64_t i = start; i < m_floodQueue.size(); ++i) {
+            WaterBlock& block = *m_floodQueue[i].pBlock;
+            const int32_t index = m_floodQueue[i].index;
+
+            if (block.source[index] != 0) {
+                block.level[index] = block.height[index] + block.depth[index];
+                continue;
+            }
+
+            const float_t level = std::min(sourceLevel, block.level[index]);
+            block.fill[index] = WaterCellFill(block.ground[index], level - block.height[index], voxelHeight);
+            block.level[index] = level;
+        }
     }
 
     void WaterSystem::Flood(const Terrain& terrain) {
         SR_TRACY_ZONE;
 
+        auto&& pChunkGenerator = terrain.GetChunkGenerator();
+        const float_t voxelHeight = pChunkGenerator ? std::max(pChunkGenerator->GetVoxelSize().y, 0.001f) : 1.f;
+
         m_floodQueue.clear();
+        m_floodSeeds.clear();
+        m_floodLevels.clear();
+        m_floodGroup = 0;
 
         for (auto&& [coord, pBlock] : m_blocks) {
             if (pBlock->isTouched) {
                 pBlock->fill.fill(0);
+                pBlock->floodGroup.fill(0);
             }
         }
 
@@ -465,7 +679,7 @@ namespace SR_CORE_NS {
 
             for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
                 if (pBlock->source[index] != 0) {
-                    FloodTo(*pBlock, index);
+                    AddFloodSeed(*pBlock, index, pBlock->height[index] + pBlock->depth[index], true);
                 }
             }
 
@@ -499,35 +713,19 @@ namespace SR_CORE_NS {
                         }
 
                         if (pNeighbour->fill[otherIndex] > 0) {
-                            FloodTo(*pBlock, ownIndex);
+                            AddFloodSeed(*pBlock, ownIndex, pNeighbour->level[otherIndex], false);
                         }
                     }
                 }
             }
         }
 
-        for (uint64_t head = 0; head < m_floodQueue.size(); ++head) {
-            const FloodPoint point = m_floodQueue[head];
-            WaterBlock& block = *point.pBlock;
-
-            const int32_t x = point.index % WaterBlock::SIZE;
-            const int32_t y = (point.index / WaterBlock::SIZE) % WaterBlock::SIZE;
-            const int32_t z = point.index / (WaterBlock::SIZE * WaterBlock::SIZE);
-
-            for (auto&& direction : WATER_DIRECTIONS) {
-                SR_MATH_NS::IVector3 next(x + direction.x, y + direction.y, z + direction.z);
-                WaterBlock* pTarget = &block;
-
-                if (next.x < 0 || next.x > last || next.y < 0 || next.y > last || next.z < 0 || next.z > last) {
-                    pTarget = FindMutableBlock(block.coord + direction);
-                    if (!pTarget || !pTarget->isTouched) {
-                        continue;
-                    }
-                    next = next - direction * WaterBlock::SIZE;
-                }
-
-                FloodTo(*pTarget, WaterBlockIndex(next.x, next.y, next.z));
-            }
+        /// Выше уровень - раньше: точку, до которой доходят два водоёма, занимает более высокий
+        std::sort(m_floodLevels.begin(), m_floodLevels.end(), [](float_t left, float_t right) {
+            return left > right;
+        });
+        for (auto&& level : m_floodLevels) {
+            FloodLevel(level, voxelHeight);
         }
 
         for (auto&& [coord, pBlock] : m_blocks) {
@@ -536,8 +734,12 @@ namespace SR_CORE_NS {
             }
 
             pBlock->hasWater = false;
-            for (int32_t index = 0; index < WaterBlock::VOLUME && !pBlock->hasWater; ++index) {
-                pBlock->hasWater = pBlock->fill[index] > 0;
+            pBlock->surfaceLevel = 0.f;
+            for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+                if (pBlock->fill[index] > 0) {
+                    pBlock->hasWater = true;
+                    pBlock->surfaceLevel = std::max(pBlock->surfaceLevel, pBlock->level[index]);
+                }
             }
             pBlock->version = ++m_nextVersion;
             pBlock->isFlooded = true;
@@ -560,7 +762,15 @@ namespace SR_CORE_NS {
         }
 
         const SR_MATH_NS::IVector3 inBlock = point - blockCoord * WaterBlock::SIZE;
-        const float_t depth = pBlock->depth[WaterBlockIndex(inBlock.x, inBlock.y, inBlock.z)];
+        const int32_t index = WaterBlockIndex(inBlock.x, inBlock.y, inBlock.z);
+
+        /// Вода заливки стоит на уровне своего источника, а не водоёма этого места
+        if (pBlock->isTouched && (pBlock->fill[index] > 0 || pBlock->surfaceLevel > 0.f)) {
+            const float_t level = pBlock->fill[index] > 0 ? pBlock->level[index] : pBlock->surfaceLevel;
+            return level - WaterHeight(terrain, local);
+        }
+
+        const float_t depth = pBlock->depth[index];
         if (depth <= SR_WATER_NO_DEPTH * 0.5f) {
             return SR_WATER_NO_DEPTH;
         }
@@ -865,7 +1075,7 @@ namespace SR_CORE_NS {
                         index = WaterBlockIndex(u, v, k);
                     }
 
-                    const float_t depth = block.depth[index];
+                    const float_t depth = block.surfaceLevel > 0.f ? block.surfaceLevel - block.height[index] : block.depth[index];
                     if (depth <= SR_WATER_NO_DEPTH * 0.5f) {
                         break;
                     }
@@ -875,7 +1085,7 @@ namespace SR_CORE_NS {
                         if (block.fill[index] > 0) {
                             state = 1;
                         }
-                        else if (block.potential[index] > 0) {
+                        else if (WaterCellFill(block.ground[index], depth, voxelHeight) > 0) {
                             state = 0;
                         }
                         break;
@@ -950,7 +1160,9 @@ namespace SR_CORE_NS {
         auto&& blocks = m_surfaceCandidates;
         blocks.clear();
         for (auto&& [coord, pBlock] : m_blocks) {
-            if (pBlock->isTouched && pBlock->isFlooded && pBlock->hasSurface && WaterChebyshev(coord - center) <= static_cast<int32_t>(m_floodRadius)) {
+            /// Сухой блок без пустоты под уровнем водоёма шейдер и без данных не заливает
+            const bool isNeeded = pBlock->hasWater || pBlock->hasZoneWater;
+            if (pBlock->isTouched && pBlock->isFlooded && pBlock->hasSurface && isNeeded && WaterChebyshev(coord - center) <= static_cast<int32_t>(m_floodRadius)) {
                 blocks.emplace_back(pBlock.Get());
             }
         }
@@ -991,6 +1203,14 @@ namespace SR_CORE_NS {
                 }
 
                 m_surfaceBlocks.emplace_back(SurfaceBlockKey { block.coord, block.version });
+            }
+
+            for (uint32_t i = 0; i < count; i += 4) {
+                std::array<float_t, 4> levels = { };
+                for (uint32_t part = 0; part < 4 && i + part < count; ++part) {
+                    levels[part] = blocks[i + part]->surfaceLevel;
+                }
+                globals.SetArrayElement(WATER_SURFACE_LEVELS_NAME, i / 4, levels[0], levels[1], levels[2], levels[3]);
             }
         }
 

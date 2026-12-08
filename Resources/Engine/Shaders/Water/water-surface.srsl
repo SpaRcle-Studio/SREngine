@@ -4,8 +4,8 @@
 //     vec2 waterSurface(vec3 position) - x: радиус поверхности воды (сфера) или её высота Y (плоский мир), y: > 0, где
 //         водоём есть. Уровень нужен и там, где воды нет: поверхность там не видна, но остаётся гладкой.
 //         Вызывается на каждую вершину и пиксель - дорогое считать только внутри водоёмов.
-// Где заливка WaterSystem разошлась с водоёмом (выкопанное), вода у поверхности берётся по столбцам блоков с правками
-// (waterSurfaceBlocks/Columns, только сфера).
+// Где заливка WaterSystem разошлась с водоёмом (выкопанное), уровень берётся по блокам с правками, а вода у поверхности -
+// по их столбцам (waterSurfaceBlocks/Columns/Levels, только сфера).
 // В полупрозрачном проходе (SR_DEFINE_TRANSPARENT_PASS) перекрытие сценой и толщину воды до дна шейдер берёт из G-buffer.
 
 ShaderType Spatial;
@@ -66,35 +66,37 @@ DepthTest true;
 [[uniform(SHARED)]] vec4[64] waterSurfaceColumns1;
 [[uniform(SHARED)]] vec4[64] waterSurfaceColumns2;
 [[uniform(SHARED)]] vec4[64] waterSurfaceColumns3;
+// Радиус поверхности воды блока i - компонента i % 4 элемента i / 4; 0 - уровень водоёма из waterSurface
+[[uniform(SHARED)]] vec4[16] waterSurfaceLevels;
 
 [[shared]] vec3 waterWorldPosition;
 [[shared]] vec3 waterPosition;
 
-void vertex() {
-    vec3 worldPosition = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-    vec3 position = worldProceduralPosition(worldPosition);
-    vec2 surface = waterSurface(position);
-    float level = surface.x;
-
-    if (worldIsSphere()) {
-        position = normalize(position) * level;
-        worldPosition = position + VIEW_POSITION + WORLD_SHAPE.xyz;
+float waterSurfaceBlockLevel(int block) {
+    vec4 levels = waterSurfaceLevels[block / 4];
+    int component = block % 4;
+    if (component == 1) {
+        return levels.y;
     }
-    else {
-        worldPosition.y = worldPosition.y + (level - position.y);
-        position.y = level;
+    if (component == 2) {
+        return levels.z;
     }
-
-    waterWorldPosition = worldPosition;
-    waterPosition = position;
-    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(worldPosition, 1.0);
+    if (component == 3) {
+        return levels.w;
+    }
+    return levels.x;
 }
 
-vec3 waterUp(vec3 position) {
-    if (worldIsSphere()) {
-        return normalize(position);
-    }
-    return vec3(0.0, 1.0, 0.0);
+// Точка сетки террейна у самой поверхности - на полвокселя ниже неё; точка d лежит на (d - 0.5) * voxel
+vec3 waterSurfaceGridPoint(vec3 position, vec3 up) {
+    float voxel = max(waterSurfaceInfo.y, 0.001);
+    vec3 local = position + waterSurfaceOrigin.xyz - up * (0.5 * voxel);
+    return floor(local / voxel + vec3(1.0));
+}
+
+bool waterSurfaceIsBlock(int block, vec3 blockCoord) {
+    vec4 header = waterSurfaceBlocks[block];
+    return abs(header.x - blockCoord.x) + abs(header.y - blockCoord.y) + abs(header.z - blockCoord.z) < 0.5;
 }
 
 float waterColumnsWord(int block, int part, int component) {
@@ -121,45 +123,113 @@ float waterColumnsWord(int block, int part, int component) {
     return words.x;
 }
 
-// Вода у поверхности по заливке WaterSystem: 1 - есть, 0 - нет, -1 - точка не в блоке с правками
-float waterSurfaceOverride(vec3 position, vec3 up) {
-    int count = int(waterSurfaceInfo.x + 0.5);
-    if (count <= 0 || !worldIsSphere()) {
-        return -1.0;
+// 1 - вода у поверхности в столбце блока block, через который проходит точка сетки point
+float waterSurfaceColumn(int block, vec3 point, vec3 blockCoord) {
+    vec3 inBlock = point - blockCoord * max(waterSurfaceInfo.z, 1.0);
+    float axis = waterSurfaceBlocks[block].w;
+
+    vec2 uv = inBlock.xy;
+    if (axis < 0.5) {
+        uv = inBlock.yz;
+    }
+    else if (axis < 1.5) {
+        uv = inBlock.xz;
     }
 
-    float voxel = max(waterSurfaceInfo.y, 0.001);
+    int column = int(uv.y + 0.5) * 16 + int(uv.x + 0.5);
+    float word = waterColumnsWord(block, column / 64, (column % 64) / 16);
+    float bit = exp2(float(column % 16));
+    return mod(floor(word / bit), 2.0);
+}
+
+// Радиус поверхности над точкой (сфера): видна самая высокая вода - водоёма (level, если mask > 0) или заливки блоков
+// с правками, через которые проходит сфера их уровня
+float waterSurfaceLevel(vec3 position, float level, float mask) {
+    int count = int(waterSurfaceInfo.x + 0.5);
+    if (count <= 0 || !worldIsSphere()) {
+        return level;
+    }
+
+    vec3 up = normalize(position);
     float blockSize = max(waterSurfaceInfo.z, 1.0);
 
-    // Точка сетки у самой поверхности - на полвокселя ниже неё; точка d лежит на (d - 0.5) * voxel
-    vec3 local = position + waterSurfaceOrigin.xyz - up * (0.5 * voxel);
-    vec3 point = floor(local / voxel + vec3(1.0));
-    vec3 blockCoord = floor(point / blockSize);
-    vec3 inBlock = point - blockCoord * blockSize;
+    float best = -1.0;
+    if (mask > 0.0) {
+        best = level;
+    }
 
     for (int i = 0; i < 64; i++) {
         if (i >= count) {
             break;
         }
 
-        vec4 header = waterSurfaceBlocks[i];
-        if (abs(header.x - blockCoord.x) + abs(header.y - blockCoord.y) + abs(header.z - blockCoord.z) < 0.5) {
-            vec2 uv = inBlock.xy;
-            if (header.w < 0.5) {
-                uv = inBlock.yz;
-            }
-            else if (header.w < 1.5) {
-                uv = inBlock.xz;
-            }
+        float blockLevel = waterSurfaceBlockLevel(i);
+        if (blockLevel <= best) {
+            continue;
+        }
 
-            int column = int(uv.y + 0.5) * 16 + int(uv.x + 0.5);
-            float word = waterColumnsWord(i, column / 64, (column % 64) / 16);
-            float bit = exp2(float(column % 16));
-            return mod(floor(word / bit), 2.0);
+        vec3 point = waterSurfaceGridPoint(up * blockLevel, up);
+        vec3 blockCoord = floor(point / blockSize);
+        if (waterSurfaceIsBlock(i, blockCoord) && waterSurfaceColumn(i, point, blockCoord) > 0.5) {
+            best = blockLevel;
         }
     }
 
-    return -1.0;
+    if (best < 0.0) {
+        return level;
+    }
+    return best;
+}
+
+void vertex() {
+    vec3 worldPosition = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    vec3 position = worldProceduralPosition(worldPosition);
+    vec2 surface = waterSurface(position);
+    float level = waterSurfaceLevel(position, surface.x, surface.y);
+
+    if (worldIsSphere()) {
+        position = normalize(position) * level;
+        worldPosition = position + VIEW_POSITION + WORLD_SHAPE.xyz;
+    }
+    else {
+        worldPosition.y = worldPosition.y + (level - position.y);
+        position.y = level;
+    }
+
+    waterWorldPosition = worldPosition;
+    waterPosition = position;
+    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(worldPosition, 1.0);
+}
+
+vec3 waterUp(vec3 position) {
+    if (worldIsSphere()) {
+        return normalize(position);
+    }
+    return vec3(0.0, 1.0, 0.0);
+}
+
+// Вода у поверхности по заливке WaterSystem: x - 1 есть, 0 нет, -1 точка не в блоке с правками; y - радиус
+// поверхности блока или 0
+vec2 waterSurfaceOverride(vec3 position, vec3 up) {
+    int count = int(waterSurfaceInfo.x + 0.5);
+    if (count <= 0 || !worldIsSphere()) {
+        return vec2(-1.0, 0.0);
+    }
+
+    vec3 point = waterSurfaceGridPoint(position, up);
+    vec3 blockCoord = floor(point / max(waterSurfaceInfo.z, 1.0));
+
+    for (int i = 0; i < 64; i++) {
+        if (i >= count) {
+            break;
+        }
+
+        if (waterSurfaceIsBlock(i, blockCoord)) {
+            return vec2(waterSurfaceColumn(i, point, blockCoord), waterSurfaceBlockLevel(i));
+        }
+    }
+
+    return vec2(-1.0, 0.0);
 }
 
 // Градиент высоты волн: сумма бегущих синусоид с постоянными направлениями в пространстве position.
@@ -230,9 +300,13 @@ void fragment() {
     vec2 surface = waterSurface(position);
 
     float mask = surface.y;
-    float flooded = waterSurfaceOverride(position, up);
-    if (flooded > -0.5) {
-        mask = flooded;
+    float level = surface.x;
+    vec2 flooded = waterSurfaceOverride(position, up);
+    if (flooded.x > -0.5) {
+        mask = flooded.x;
+        if (flooded.y > 0.0) {
+            level = flooded.y;
+        }
     }
     if (mask <= 0.0) {
         discard;
@@ -244,9 +318,9 @@ void fragment() {
 
     // Треугольник между вершинами с разными уровнями (у границы водоёмов) проходит не по уровню пикселя. Хорда треугольника
     // сетки провисает под сферой уровня тем сильнее, чем дальше он от камеры
-    float levelError = abs(position.y - surface.x);
+    float levelError = abs(position.y - level);
     if (worldIsSphere()) {
-        levelError = abs(length(position) - surface.x);
+        levelError = abs(length(position) - level);
     }
     if (levelError > 0.5 + waterDistance * waterDistance * 1.5e-7) {
         discard;
