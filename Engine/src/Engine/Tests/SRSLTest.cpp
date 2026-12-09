@@ -6,6 +6,7 @@
 
 #include <Graphics/SRSL/PreProcessor.h>
 
+#include <Utils/Debug.h>
 #include <Utils/Lexer/Lexer.h>
 #include <Utils/Common/LexicalCast.h>
 #include <Utils/FileSystem/IVFSBackend.h>
@@ -239,7 +240,14 @@ namespace SR_CORE_NS::Tests {
             file = resPath.Concat(file.RemoveSubPath(resPath));
 
             m_allocator.ResetMemory();
-            if (SR_SRSL_NS::SRSLShader::Load(&m_allocator, file, SR_SRSL_NS::ShaderParams::GetDefault())) {
+
+            bool isLoaded = false;
+            {
+                SR_UTILS_NS::DebugExpectedErrorsScope expectedErrors;
+                isLoaded = static_cast<bool>(SR_SRSL_NS::SRSLShader::Load(&m_allocator, file, SR_SRSL_NS::ShaderParams::GetDefault()));
+            }
+
+            if (isLoaded) {
                 SR_ERROR("SRSLTest::RunInvalid() : invalid shader was accepted: {}", file);
                 ++accepted;
             }

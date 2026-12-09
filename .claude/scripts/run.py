@@ -23,11 +23,13 @@ from build_config import DEFAULT_BUILD_DIRECTORIES, GetBuildDirectory
 DEFAULT_TEST_ARGUMENTS = ["--unit-tests", "--headless"]
 
 SUMMARY_PATTERN = re.compile(r"TestManager::RunAll\(\) : (running \d+ tests|running test|all tests finished|some tests finished|test .* fatal)"
-                             r"|Debugger has been stopped|EngineRuntimeSmokeTest::Run\(\)")
+                             r"|TestManager::CheckLogIsClean\(\)|Debugger has been stopped|EngineRuntimeSmokeTest::Run\(\)")
 RESULT_COUNT_PATTERN = re.compile(r"^\s+(Success|Error|Skipped):\s*\d+\s*$")
 CLI_HELP_PATTERN = re.compile(r"^\s+--[a-z\-]+\s*$")
 PROBLEM_PATTERN = re.compile(r"\b(error|fatal|assert|exception|crash|failed)\b", re.IGNORECASE)
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+MESSAGE_START_PATTERN = re.compile(r"^(<\d+ MB> )?\[\w+\] \[")
+EXPECTED_MESSAGE_PATTERN = re.compile(r"\] \[Expected\] ")
 
 MAX_REPORTED_LINES = 40
 
@@ -68,6 +70,7 @@ def Main():
     problemLines = []
     started = time.time()
     timedOut = False
+    isExpectedMessage = False
 
     with open(logPath, "w", encoding="utf-8") as logFile:
         process = subprocess.Popen(command, cwd=os.path.dirname(executablePath), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -77,9 +80,12 @@ def Main():
                 line = ANSI_PATTERN.sub("", rawLine.decode("utf-8", errors="replace")).rstrip()
                 logFile.write(line + "\n")
 
+                if MESSAGE_START_PATTERN.match(line):
+                    isExpectedMessage = EXPECTED_MESSAGE_PATTERN.search(line) is not None
+
                 if SUMMARY_PATTERN.search(line) or RESULT_COUNT_PATTERN.match(line):
                     summaryLines.append(line)
-                elif not CLI_HELP_PATTERN.match(line) and PROBLEM_PATTERN.search(line) and line not in problemLines:
+                elif not isExpectedMessage and not CLI_HELP_PATTERN.match(line) and PROBLEM_PATTERN.search(line) and line not in problemLines:
                     problemLines.append(line)
 
                 if time.time() - started > arguments.timeout:
