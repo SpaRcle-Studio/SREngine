@@ -8,8 +8,6 @@
 #include <Codegen/AudioMixer.generated.hpp>
 
 namespace SR_AUDIO_NS {
-    SR_MAYBE_UNUSED_VAR AudioMixer::Instance();
-
     void AudioMixer::SetMasterVolume(float_t value) {
         if (!std::isfinite(value)) {
             SR_ERROR("AudioMixer::SetMasterVolume() : non-finite volume");

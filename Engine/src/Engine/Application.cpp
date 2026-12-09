@@ -48,8 +48,6 @@
 #include <Codegen/Application.generated.hpp>
 
 namespace SR_CORE_NS {
-    SR_MAYBE_UNUSED_VAR ApplicationManager::Instance();
-
     Application::Application()
     {
         ApplicationManager::Instance().RegisterApplication(*this);

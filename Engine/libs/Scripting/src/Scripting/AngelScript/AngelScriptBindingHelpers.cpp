@@ -419,7 +419,7 @@ namespace SR_SCRIPTING_NS {
 
         void SingletonInstance(asIScriptGeneric* pCall) {
             auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
-            auto&& pSingleton = SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(pBinding->singletonHash);
+            auto&& pSingleton = pBinding->pOwner->pMeta->GetSingletonInstance();
 
             if (!pSingleton) {
                 Exception("Singleton instance is unavailable");

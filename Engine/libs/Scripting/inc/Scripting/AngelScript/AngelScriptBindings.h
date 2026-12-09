@@ -115,7 +115,6 @@ namespace SR_SCRIPTING_NS {
             const SR_UTILS_NS::Reflection::TypeInfo* pPropertyType = nullptr;
             bool propertyReference = false;
             uint32_t component = 0;
-            uint64_t singletonHash = 0;
             Operation operation = Operation::Unknown;
             SR_UTILS_NS::Vector<Frame*> frames;
             SR_UTILS_NS::Vector<bool> directArguments;

@@ -636,6 +636,8 @@ def generate_class_meta(f, context: codegen_context.CodegenContext, class_struct
     abstract_str = 'true' if class_obj.abstract else f'std::is_abstract_v<{class_name}>'
     f.write('\t' * tabs + f'SR_NODISCARD bool IsAbstract() const noexcept final {{ return {abstract_str}; }}' + '\n\n')
     f.write('\t' * tabs + f'SR_NODISCARD bool IsHidden() const noexcept final {{ return { "true" if class_obj.hidden else "false" }; }}' + '\n\n')
+    f.write('\t' * tabs + f'SR_NODISCARD bool IsSingleton() const noexcept final {{ return SpaRcle::Utils::IsSingletonClassV<{class_name}>; }}' + '\n\n')
+    f.write('\t' * tabs + f'SR_NODISCARD SpaRcle::Utils::SRClass* GetSingletonInstance() const noexcept final {{ return SpaRcle::Utils::GetSingletonClassInstance<{class_name}>(); }}' + '\n\n')
 
     if class_obj.dontScript:
         f.write('\t' * tabs + f'SR_NODISCARD bool IsDontScript() const noexcept final {{ return true; }}' + '\n\n')

@@ -652,20 +652,13 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        auto&& pSingletonManager = SR_UTILS_NS::GetSingletonManager();
         for (auto&& pType : m_types) {
-            if (!pType->pMeta) {
+            if (!pType->pMeta || !pType->pMeta->IsSingleton()) {
                 continue;
             }
 
             auto&& factoryName = pType->pMeta->GetFactoryName();
-            const auto singletonHash = SR_UTILS_NS::SingletonManager::GetOrAddSingletonHashName(factoryName.c_str());
-            if (!pSingletonManager->GetSingletonMeta(singletonHash)) {
-                continue;
-            }
-
             auto&& pBinding = AllocateCall(pType);
-            pBinding->singletonHash = singletonHash;
 
             if (!Check(m_pEngine->SetDefaultNamespace(factoryName.c_str()), factoryName) ||
                 !Check(m_pEngine->RegisterGlobalFunction((pType->name + "@ Instance()").c_str(), asFUNCTION(AngelScriptBindingHelpers::SingletonInstance), asCALL_GENERIC, pBinding), pType->name + "::Instance()") ||

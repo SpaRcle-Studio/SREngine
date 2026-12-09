@@ -14,9 +14,6 @@
 #include <Codegen/Automation.generated.hpp>
 
 namespace SR_CORE_NS {
-    /// Скрипты получают Instance() только у синглтонов, созданных до регистрации биндингов
-    SR_MAYBE_UNUSED auto&& automationInstance = Automation::Instance();
-
     Automation::~Automation() {
         Stop();
     }

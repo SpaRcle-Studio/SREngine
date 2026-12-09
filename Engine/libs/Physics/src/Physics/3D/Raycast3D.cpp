@@ -9,8 +9,6 @@
 #include <Codegen/Raycast3D.generated.hpp>
 
 namespace SR_PHYSICS_NS {
-    SR_MAYBE_UNUSED_VAR RayCast3D::Instance();
-
     void RayCast3D::Cast(SR_UTILS_NS::RayCastHits& hits, const SR_MATH_NS::FVector3 &origin, const SR_MATH_NS::FVector3 &direction, float_t maxDistance, uint32_t maxHits, const SR_UTILS_NS::LayerMask& layerMask) {
         SR_TRACY_ZONE;
         if (!origin.IsFinite() || !direction.IsFinite()) {

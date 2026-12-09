@@ -5,6 +5,7 @@
 #include <Engine/GUI/FluxEditor/FluxNodeLayout.h>
 
 #include <Utils/Common/EnumReflector.h>
+#include <Utils/Flux/Graph/FluxCompileUtils.h>
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Reflection/Method.h>
 #include <Utils/Reflection/Property.h>
@@ -147,7 +148,7 @@ namespace SR_CORE_GUI_NS {
                     FluxNodeLayoutUtils::AddPin(layout.inputs, "Exec", true);
                 }
                 SR_UTILS_NS::FormatTo(layout.title, "{}.{}", callable.object, callable.function);
-                if (!SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(callable.object.GetHash())) {
+                if (!SR_FLUX_NS::IsSingletonCallable(callable)) {
                     FluxNodeLayoutUtils::AddPin(layout.inputs, "Object").pTypeInfo = FluxNodeLayoutUtils::GetClassTypeInfo(callable.object);
                 }
                 FluxNodeLayoutUtils::AddArgumentPins(layout.inputs, pMethod);
