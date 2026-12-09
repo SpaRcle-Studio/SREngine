@@ -6,10 +6,8 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
+layout (location = 0) in vec3 VERTEX;
+layout (location = 1) in vec3 NORMAL;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -39,6 +37,13 @@ vec4 COLOR;
 vec4 COLOR_INDEX_0; /// emulate location 0
 vec4 COLOR_INDEX_1; /// emulate location 1
 vec4 COLOR_INDEX_2; /// emulate location 2
+
+float Fresnel(vec3 viewDirection, vec3 normal);
+
+float Fresnel(vec3 viewDirection, vec3 normal) {
+    return pow((1.0 - clamp(dot(normalize(viewDirection), normalize(normal)), 0.0, 1.0)), 3.0);
+
+}
 
 void main() {
     vec3 viewDirectionWorld = (VIEW_MATRIX * vec4(VIEW_DIRECTION, 0)).xyz;

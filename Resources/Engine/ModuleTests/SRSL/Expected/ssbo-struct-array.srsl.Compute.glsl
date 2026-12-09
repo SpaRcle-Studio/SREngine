@@ -6,10 +6,6 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
 layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
 struct Item {
@@ -18,13 +14,15 @@ struct Item {
     float weight;
 };
 
-layout (set = 0, binding = 0) buffer StorageBuffer_items {
+layout (set = 0, binding = 0) readonly buffer StorageBuffer_items {
 	uint itemsCount;
 	Item items[];
 };
 layout (set = 0, binding = 1) buffer StorageBuffer_outv {
 	vec4 outv[];
 };
+
+vec4 Accumulate(uint idx);
 
 vec4 Accumulate(uint idx) {
     Item it = items[idx];

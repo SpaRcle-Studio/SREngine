@@ -6,10 +6,9 @@
 
 #version 450
 
-layout (location = 0) out vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
+layout (location = 0) in vec3 VERTEX_INPUT;
+
+layout (location = 0) out vec3 VERTEX;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -18,8 +17,10 @@ layout (std140, binding = 0) uniform SHARED {
 	mat4 VIEW_NO_TRANSLATE_MATRIX;
 };
 
+vec4 OUT_POSITION;
+
 void main() {
-    vec4 OUT_POSITION;
+    VERTEX = VERTEX_INPUT;
 
     OUT_POSITION = ((PROJECTION_MATRIX * VIEW_NO_TRANSLATE_MATRIX) * vec4(VERTEX, 1.0)).xyww;
 

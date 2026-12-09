@@ -1,0 +1,20 @@
+ShaderType Compute;
+
+[[uniform]] float scaleScalar;
+[[uniform]] vec2 scaleVector;
+
+[[ssbo(outv)]] float[] outv;
+
+float Scale(float value) {
+    return value * scaleScalar;
+}
+
+vec2 Scale(vec2 value) {
+    return value * scaleVector;
+}
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    vec2 scaled = Scale(vec2(1.0, 2.0));
+    outv[0] = Scale(3.0) + scaled.x + scaled.y;
+}

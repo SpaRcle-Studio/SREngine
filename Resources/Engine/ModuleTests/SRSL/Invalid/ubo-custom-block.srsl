@@ -1,0 +1,10 @@
+ShaderType Compute;
+
+[[uniform(CUSTOM)]] vec4 tint;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = tint.x;
+}

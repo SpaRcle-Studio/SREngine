@@ -8,28 +8,12 @@ struct StorageBuffer_outv {
 @group(0) @binding(0) var<storage, read_write> outv : StorageBuffer_outv;
 
 
-const LUT2 : array<array<f32, 3>, 2> = array<array<f32, 3>, 2>(array<f32, 3>(0.25, 0.5, 0.75), array<f32, 3>(1.25, 1.5, 1.75));
 const LUT1 : array<i32, 8> = array<i32, 8>(0, 1, 1, 2, 3, 5, 8, 13);
-
-struct VertexInput {
-	@location(0) VERTEX_INPUT : vec3<f32>,
-	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
-};
+const LUT2 : array<array<f32, 3>, 2> = array<array<f32, 3>, 2>(array<f32, 3>(0.25, 0.5, 0.75), array<f32, 3>(1.25, 1.5, 1.75));
 
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
-	@location(0) VERTEX : vec3<f32>,
-	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
 };
-
-var<private> VERTEX : vec3<f32>;
-var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
-var<private> UV : vec2<f32>;
 
 fn GetLut2(_sr_arg_x : u32, _sr_arg_y : u32) -> f32 {
     var x : u32 = _sr_arg_x;

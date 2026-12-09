@@ -1,0 +1,19 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+int Sum(int a, int b) {
+    return a + b;
+}
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    int i = 0;
+    int j = Sum(i++, 2);
+    int k = i++ + j * 3;
+    i--;
+
+    outv[0] = i;
+    outv[1] = j;
+    outv[2] = k;
+}

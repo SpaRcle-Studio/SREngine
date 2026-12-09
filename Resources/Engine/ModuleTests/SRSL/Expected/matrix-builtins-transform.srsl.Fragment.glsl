@@ -6,10 +6,7 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
+layout (location = 0) in vec3 NORMAL;
 
 vec4 COLOR;
 

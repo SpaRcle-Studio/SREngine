@@ -1,0 +1,9 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+#ifdef SR_TEST_NOT_DEFINED
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = 1;
+}

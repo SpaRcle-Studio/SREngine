@@ -6,11 +6,8 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
-layout (location = 0) out vec4 lineColor; /// added by shared
+layout (location = 0) out vec4 lineColor;
+int VERTEX_INDEX;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -18,13 +15,14 @@ layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
 	mat4 VIEW_MATRIX;
 };
-layout (set = 0, binding = 1) buffer StorageBuffer_lines {
+layout (set = 0, binding = 1) readonly buffer StorageBuffer_lines {
 	vec3 points[];
 };
 
+vec4 OUT_POSITION;
+
 void main() {
-    vec4 OUT_POSITION;
-    int VERTEX_INDEX = gl_VertexIndex;
+    VERTEX_INDEX = gl_VertexIndex;
 
     uint idx = ((gl_InstanceIndex * 2u) + uint(VERTEX_INDEX));
     vec3 p = points[idx];

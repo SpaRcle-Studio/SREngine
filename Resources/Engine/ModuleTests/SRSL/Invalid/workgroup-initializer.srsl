@@ -1,0 +1,10 @@
+ShaderType Compute;
+
+[[shared(workgroup)]] float cache = 0.0;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = cache;
+}

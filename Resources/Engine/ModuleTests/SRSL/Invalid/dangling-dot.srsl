@@ -1,0 +1,10 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    vec3 v = vec3(1.0);
+    float x = v.;
+    outv[0] = x;
+}

@@ -1,0 +1,5 @@
+vec2 waterSurface(vec3 position) {
+    return vec2(position.y, 1.0);
+}
+
+#include <Engine/Shaders/Water/water-surface.srsl>

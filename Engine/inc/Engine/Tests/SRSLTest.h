@@ -30,6 +30,24 @@ namespace SR_CORE_NS::Tests {
 
             SR_SRSL_NS::SRSLShader::ClearShadersCache();
 
+            const bool isExpectedMatched = RunExpected() == SR_UTILS_NS::TestExecutionResult::Success;
+            const bool isRegressionsPassed = RunRegressions() == SR_UTILS_NS::TestExecutionResult::Success;
+            const bool isInvalidRejected = RunInvalid() == SR_UTILS_NS::TestExecutionResult::Success;
+            const bool isPropertiesValid = RunPropertyChecks() == SR_UTILS_NS::TestExecutionResult::Success;
+            const bool isExported = ExportEngineShaders() == SR_UTILS_NS::TestExecutionResult::Success;
+
+            if (isExpectedMatched && isRegressionsPassed && isInvalidRejected && isPropertiesValid && isExported) {
+                return SR_UTILS_NS::TestExecutionResult::Success;
+            }
+
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+    private:
+        SR_UTILS_NS::TestExecutionResult RunExpected() {
+            SR_TRACY_ZONE;
+
+
             const SR_UTILS_NS::Path path = SR_UTILS_NS::ResourceManager::Instance().GetResPath().Concat("Engine/ModuleTests/SRSL");
             auto&& expectedFolder = SR_UTILS_NS::ResourceManager::Instance().GetResPath().Concat("Engine/ModuleTests/SRSL/Expected");
             auto&& resultFolder = SR_UTILS_NS::ResourceManager::Instance().GetCachePath().Concat("Tests/SRSL/Result");
@@ -50,9 +68,14 @@ namespace SR_CORE_NS::Tests {
 
                 m_allocator.ResetMemory();
                 if (auto&& pShader = SR_SRSL_NS::SRSLShader::Load(&m_allocator, file, SR_SRSL_NS::ShaderParams::GetDefault())) {
+                    AddUsedVertexAttributes(pShader.Get());
+
                     SR_SRSL_NS::ISRSLCodeGenerator::SRSLCodeGenRes result = SR_SRSL_NS::GLSLCodeGenerator::Instance().GenerateStages(pShader->GetAllocator(), pShader.Get());
                     if (result.first.HasErrors() || result.second.empty()) {
                         SR_ERROR("SRSLTest::Run() : GLSL generation failed: {}", file);
+                        return SR_UTILS_NS::TestExecutionResult::Error;
+                    }
+                    if (!CheckGLSLStageInterface(result, file)) {
                         return SR_UTILS_NS::TestExecutionResult::Error;
                     }
                     for (auto&& [stage, code] : result.second) {
@@ -62,13 +85,6 @@ namespace SR_CORE_NS::Tests {
                             return SR_UTILS_NS::TestExecutionResult::Error;
                         }
                     }
-
-                    pShader->GetCreateInfo().vertexLayoutDescriptions.AddLayout()
-                        .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
-                        .AddAttribute(SR_UTILS_NS::VertexAttribute::Normal, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
-                        .AddAttribute(SR_UTILS_NS::VertexAttribute::Tangent, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
-                        .AddAttribute(SR_UTILS_NS::VertexAttribute::UV0, SR_UTILS_NS::VertexAttributeFormat::Float32, 2)
-                    ;
 
                     result = SR_SRSL_NS::WGSLCodeGenerator::Instance().GenerateStages(pShader->GetAllocator(), pShader.Get());
 
@@ -146,10 +162,25 @@ namespace SR_CORE_NS::Tests {
                 SR_ERROR("SRSLTest::Run() : found {} errors in shader files!", errors);
                 return SR_UTILS_NS::TestExecutionResult::Error;
             }
-            return RunRegressions();
+
+            return SR_UTILS_NS::TestExecutionResult::Success;
         }
 
-    private:
+        struct InterfaceVariable {
+            SR_UTILS_NS::String name;
+            SR_UTILS_NS::String type;
+            uint32_t location = 0;
+        };
+
+        static void ParseGLSLInterface(SR_UTILS_NS::StringView code, SR_UTILS_NS::StringView direction, SR_UTILS_NS::Vector<InterfaceVariable>& variables);
+        static bool CheckGLSLStageInterface(const SR_SRSL_NS::ISRSLCodeGenerator::SRSLCodeGenRes& result, const SR_UTILS_NS::Path& file);
+        static void AddUsedVertexAttributes(SR_SRSL_NS::SRSLShader* pShader);
+        static bool IsEntryShader(const SR_UTILS_NS::Path& path);
+        SR_UTILS_NS::TestExecutionResult RunInvalid();
+        SR_UTILS_NS::TestExecutionResult RunPropertyChecks();
+        static bool WriteStages(const SR_UTILS_NS::Path& folder, const SR_SRSL_NS::ISRSLCodeGenerator::SRSLCodeGenRes& result, bool isWGSL);
+        SR_UTILS_NS::TestExecutionResult ExportEngineShaders();
+
         SR_UTILS_NS::TestExecutionResult RunRegressions() {
             const auto invalidGLSL = SR_SRSL_NS::GLSLCodeGenerator::Instance().GenerateStages(&m_allocator, nullptr);
             const auto invalidWGSL = SR_SRSL_NS::WGSLCodeGenerator::Instance().GenerateStages(&m_allocator, nullptr);
@@ -163,6 +194,7 @@ namespace SR_CORE_NS::Tests {
                 const char* expected;
                 uint32_t count;
                 bool packedVertex = false;
+                bool positionOnly = false;
             };
             const Regression cases[] = {
                 { "nested-while", "loop {", 2 },
@@ -173,6 +205,8 @@ namespace SR_CORE_NS::Tests {
                 { "matrix-helpers", "fn sr_inverse3(", 1 },
                 { "member-ssbo", "item.weight", 2 },
                 { "sampler-parameter", "ReadTexture(source, source_sampler,", 1 },
+                { "explicit-builtin-uniform", "\tTIME : f32,", 1 },
+                { "stage-interface", "fn WriteExtra(", 1, false, true },
             };
             for (const auto& regression : cases) {
                 SR_UTILS_NS::MonotonicAllocator allocator;
@@ -187,6 +221,10 @@ namespace SR_CORE_NS::Tests {
                 if (regression.packedVertex) {
                     shader->GetCreateInfo().vertexLayoutDescriptions.AddLayout().AddAttribute(
                         SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::R10G10B10A2_UNorm, 4);
+                }
+                if (regression.positionOnly) {
+                    shader->GetCreateInfo().vertexLayoutDescriptions.AddLayout().AddAttribute(
+                        SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3);
                 }
                 auto result = SR_SRSL_NS::WGSLCodeGenerator::Instance().GenerateStages(&allocator, shader.Get());
                 if (result.first.HasErrors() || result.second.empty()) {
@@ -210,6 +248,9 @@ namespace SR_CORE_NS::Tests {
                     return SR_UTILS_NS::TestExecutionResult::Error;
                 }
                 auto glsl = SR_SRSL_NS::GLSLCodeGenerator::Instance().GenerateStages(&allocator, shader.Get());
+                if (!CheckGLSLStageInterface(glsl, file)) {
+                    return SR_UTILS_NS::TestExecutionResult::Error;
+                }
                 if (glsl.first.HasErrors() || glsl.second.size() != result.second.size()) {
                     SR_ERROR("SRSLTest: inconsistent stage set: {}", file);
                     return SR_UTILS_NS::TestExecutionResult::Error;

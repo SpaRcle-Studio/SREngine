@@ -25,48 +25,44 @@ struct BLOCK_t {
 struct VertexInput {
 	@location(0) VERTEX_INPUT : vec3<f32>,
 	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
+	@location(2) UV_INPUT : vec2<f32>,
 };
 
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
 	@location(0) VERTEX : vec3<f32>,
 	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
-	@location(4) _s_vUv : vec2<f32>,
+	@location(2) UV : vec2<f32>,
+	@location(3) _s_vUv : vec2<f32>,
 };
 
 var<private> VERTEX : vec3<f32>;
 var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
 var<private> UV : vec2<f32>;
 
 var<private> vUv : vec2<f32>;
 
+var<private> OUT_POSITION : vec4<f32>;
+var<private> COLOR_INDEX_1 : vec4<f32>;
+
 var<private> COLOR : vec4<f32>;
+
+var<private> FRAG_COORD : vec4<f32>;
 
 @vertex
 fn vertex(input : VertexInput) -> VertexOutput {
-    let PROJECTION_MATRIX : mat4x4<f32> = SHARED.PROJECTION_MATRIX;
-    let VIEW_MATRIX : mat4x4<f32> = SHARED.VIEW_MATRIX;
-    let MODEL_MATRIX : mat4x4<f32> = BLOCK.MODEL_MATRIX;
     var vsOut : VertexOutput;
-    var OUT_POSITION : vec4<f32>;
     VERTEX = input.VERTEX_INPUT;
     NORMAL = input.NORMAL_INPUT;
-    TANGENT = input.TANGENT_INPUT;
     UV = input.UV_INPUT;
     vUv = UV;
     var p : vec3<f32> = VERTEX;
     p = (p + (NORMAL * 0.01));
-    VERTEX = (MODEL_MATRIX * vec4<f32>(p, 1.0)).xyz;
-    OUT_POSITION = ((PROJECTION_MATRIX * VIEW_MATRIX) * vec4<f32>(VERTEX, 1.0));
+    VERTEX = (BLOCK.MODEL_MATRIX * vec4<f32>(p, 1.0)).xyz;
+    OUT_POSITION = ((SHARED.PROJECTION_MATRIX * SHARED.VIEW_MATRIX) * vec4<f32>(VERTEX, 1.0));
     vsOut.position = OUT_POSITION;
     vsOut.VERTEX = VERTEX;
     vsOut.NORMAL = NORMAL;
-    vsOut.TANGENT = TANGENT;
     vsOut.UV = UV;
     vsOut._s_vUv = vUv;
     return vsOut;
@@ -74,17 +70,16 @@ fn vertex(input : VertexInput) -> VertexOutput {
 
 @fragment
 fn fragment(fsIn : VertexOutput)  {
-    let TintColor : vec4<f32> = BLOCK.TintColor;
+    FRAG_COORD = fsIn.position;
+
     VERTEX = fsIn.VERTEX;
     NORMAL = fsIn.NORMAL;
-    TANGENT = fsIn.TANGENT;
     UV = fsIn.UV;
     vUv = fsIn._s_vUv;
     var COLOR_INDEX_0 : vec4<f32>; /// location 0
-    var COLOR_INDEX_1 : vec4<f32>; /// location 1
     var albedo : vec3<f32> = textureSample(Albedo, Albedo_sampler, vUv).rgb;
-    COLOR = (vec4<f32>(albedo, 1.0) * TintColor);
-    COLOR_INDEX_1 = vec4<f32>(fsIn.position.z);
+    COLOR = (vec4<f32>(albedo, 1.0) * BLOCK.TintColor);
+    COLOR_INDEX_1 = vec4<f32>(FRAG_COORD.z);
     COLOR_INDEX_0 = COLOR;
 }
 

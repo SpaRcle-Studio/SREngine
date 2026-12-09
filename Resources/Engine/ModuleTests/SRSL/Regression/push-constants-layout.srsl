@@ -1,0 +1,13 @@
+ShaderType Compute;
+
+[[uniform], [const]] ivec3 chunkCoord;
+[[uniform], [const]] vec3 chunkOffset;
+[[uniform], [const]] int lodScale;
+[[uniform], [const]] int densityCountAxis;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = float(chunkCoord.x + lodScale + densityCountAxis) + chunkOffset.x;
+}

@@ -1,0 +1,25 @@
+ShaderType Compute;
+
+[[uniform]] float scale;
+
+[[ssbo(outv)]] float[] outv;
+
+float accumulated = scale * 2.0;
+int counter;
+
+uint GetIndex() {
+    return GLOBAL_INVOCATION_ID.x;
+}
+
+void Accumulate(float value) {
+    accumulated += value;
+    counter += 1;
+}
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    counter = 0;
+    Accumulate(1.0);
+    Accumulate(float(GetIndex()));
+    outv[0] = accumulated + float(counter);
+}

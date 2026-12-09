@@ -1,0 +1,11 @@
+ShaderType Spatial;
+
+[[uniform]] float TIME;
+
+void vertex() {
+    OUT_POSITION = vec4(VERTEX * TIME, 1.0);
+}
+
+void fragment() {
+    COLOR = vec4(TIME);
+}

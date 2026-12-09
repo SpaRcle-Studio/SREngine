@@ -8,25 +8,9 @@ struct StorageBuffer_outv {
 @group(0) @binding(0) var<storage, read_write> outv : StorageBuffer_outv;
 
 
-struct VertexInput {
-	@location(0) VERTEX_INPUT : vec3<f32>,
-	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
-};
-
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
-	@location(0) VERTEX : vec3<f32>,
-	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
 };
-
-var<private> VERTEX : vec3<f32>;
-var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
-var<private> UV : vec2<f32>;
 
 fn IsPositive(_sr_arg_x : i32) -> bool {
     var x : i32 = _sr_arg_x;
@@ -38,7 +22,7 @@ fn IsPositive(_sr_arg_x : i32) -> bool {
 fn IsEven(_sr_arg_x : i32) -> bool {
     var x : i32 = _sr_arg_x;
 
-    return (((x & 1)) == (0));
+    return ((x & 1) == 0);
 
 }
 

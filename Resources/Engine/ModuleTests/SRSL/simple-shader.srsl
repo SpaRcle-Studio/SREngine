@@ -14,6 +14,10 @@ DepthWrite true;
 [[uniform], [public]] float AnimationSpeed;
 [[uniform], [public]] float HeightMultiplier;
 
+float Fresnel(vec3 viewDirection, vec3 normal) {
+    return pow(1.0 - clamp(dot(normalize(viewDirection), normalize(normal)), 0.0, 1.0), 3.0);
+}
+
 void fragment() {
     vec3 viewDirectionWorld = (VIEW_MATRIX * vec4(VIEW_DIRECTION, 0)).xyz;
     vec3 normalWorld = (VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;

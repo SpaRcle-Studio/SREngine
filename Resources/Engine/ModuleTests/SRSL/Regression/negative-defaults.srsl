@@ -1,0 +1,12 @@
+ShaderType Spatial;
+
+[[uniform], [public]] float bias = -0.5;
+[[uniform], [public]] vec3 direction = vec3(-1.0, 0.0, +2.0);
+
+void vertex() {
+    OUT_POSITION = vec4(VERTEX + direction * bias, 1.0);
+}
+
+void fragment() {
+    COLOR = vec4(1.0);
+}

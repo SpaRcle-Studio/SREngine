@@ -1,0 +1,10 @@
+ShaderType Compute;
+
+[[uniform]] mat3 rotation;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = (rotation * vec3(1.0)).x;
+}

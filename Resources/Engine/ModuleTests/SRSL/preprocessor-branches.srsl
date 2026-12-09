@@ -1,0 +1,50 @@
+ShaderType Compute;
+
+#include <Engine/ModuleTests/SRSL/Includes/empty.srsl>
+
+[[ssbo(outv)]] int[] outv;
+
+#ifdef SR_TEST_NOT_DEFINED
+    #define SR_TEST_LEAKED_DEFINE
+#endif
+
+#if !defined(SR_TEST_NOT_DEFINED) && (1 + 1 == 2)
+    #define SR_TEST_ACTIVE_DEFINE
+#endif
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+#ifdef SR_TEST_LEAKED_DEFINE
+    outv[0] = -1;
+#else
+    outv[0] = 1;
+#endif
+
+#if defined(SR_TEST_NOT_DEFINED)
+    outv[1] = -1;
+#elif defined(SR_TEST_ACTIVE_DEFINE)
+    outv[1] = 2;
+#else
+    outv[1] = -2;
+#endif
+
+#ifdef SR_TEST_ACTIVE_DEFINE
+    #if 0
+    outv[2] = -3;
+    #elif 2 > 1
+    outv[2] = 3;
+    #elif 1
+    outv[2] = -4;
+    #endif
+#endif
+
+#ifdef SR_TEST_NOT_DEFINED
+    #if 1
+    outv[3] = -5;
+    #elif 1
+    outv[3] = -6;
+    #endif
+#else
+    outv[3] = 4;
+#endif
+}

@@ -35,68 +35,59 @@ struct BLOCK_t {
 struct VertexInput {
 	@location(0) VERTEX_INPUT : vec3<f32>,
 	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
 };
 
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
 	@location(0) VERTEX : vec3<f32>,
 	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
 };
 
 var<private> VERTEX : vec3<f32>;
 var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
-var<private> UV : vec2<f32>;
+
+var<private> OUT_POSITION : vec4<f32>;
+var<private> COLOR_INDEX_1 : vec4<f32>;
+var<private> COLOR_INDEX_2 : vec4<f32>;
 
 var<private> COLOR : vec4<f32>;
 
+var<private> FRAG_COORD : vec4<f32>;
+
 @vertex
 fn vertex(input : VertexInput) -> VertexOutput {
-    let PROJECTION_MATRIX : mat4x4<f32> = SHARED.PROJECTION_MATRIX;
-    let VIEW_MATRIX : mat4x4<f32> = SHARED.VIEW_MATRIX;
-    let TIME : f32 = SHARED.TIME;
-    let MODEL_MATRIX : mat4x4<f32> = BLOCK.MODEL_MATRIX;
-    let NoiseSampleSize : f32 = BLOCK.NoiseSampleSize;
-    let AnimationSpeed : f32 = BLOCK.AnimationSpeed;
-    let HeightMultiplier : f32 = BLOCK.HeightMultiplier;
     var vsOut : VertexOutput;
-    var OUT_POSITION : vec4<f32>;
     VERTEX = input.VERTEX_INPUT;
     NORMAL = input.NORMAL_INPUT;
-    TANGENT = input.TANGENT_INPUT;
-    UV = input.UV_INPUT;
-    var height : f32 = textureSample(NoiseTex, NoiseTex_sampler, ((VERTEX.xz * (NoiseSampleSize / 100.0)) + (vec2<f32>(TIME) * (AnimationSpeed / 1000.0)))).r;
-    VERTEX = (VERTEX + ((VERTEX * height) * HeightMultiplier));
-    VERTEX = (MODEL_MATRIX * vec4<f32>(VERTEX, 1.0)).xyz;
-    OUT_POSITION = ((PROJECTION_MATRIX * VIEW_MATRIX) * vec4<f32>(VERTEX, 1.0));
+    var height : f32 = textureSampleLevel(NoiseTex, NoiseTex_sampler, ((VERTEX.xz * (BLOCK.NoiseSampleSize / 100.0)) + (vec2<f32>(SHARED.TIME) * (BLOCK.AnimationSpeed / 1000.0))), 0.0).r;
+    VERTEX = (VERTEX + ((VERTEX * height) * BLOCK.HeightMultiplier));
+    VERTEX = (BLOCK.MODEL_MATRIX * vec4<f32>(VERTEX, 1.0)).xyz;
+    OUT_POSITION = ((SHARED.PROJECTION_MATRIX * SHARED.VIEW_MATRIX) * vec4<f32>(VERTEX, 1.0));
     vsOut.position = OUT_POSITION;
     vsOut.VERTEX = VERTEX;
     vsOut.NORMAL = NORMAL;
-    vsOut.TANGENT = TANGENT;
-    vsOut.UV = UV;
     return vsOut;
+}
+
+fn Fresnel(_sr_arg_viewDirection : vec3<f32>, _sr_arg_normal : vec3<f32>) -> f32 {
+    var viewDirection : vec3<f32> = _sr_arg_viewDirection;
+    var normal : vec3<f32> = _sr_arg_normal;
+
+    return pow((1.0 - clamp(dot(normalize(viewDirection), normalize(normal)), 0.0, 1.0)), 3.0);
+
 }
 
 @fragment
 fn fragment(fsIn : VertexOutput)  {
-    let VIEW_MATRIX : mat4x4<f32> = SHARED.VIEW_MATRIX;
-    let VIEW_DIRECTION : vec3<f32> = SHARED.VIEW_DIRECTION;
-    let BubbleColor : vec3<f32> = BLOCK.BubbleColor;
+    FRAG_COORD = fsIn.position;
+
     VERTEX = fsIn.VERTEX;
     NORMAL = fsIn.NORMAL;
-    TANGENT = fsIn.TANGENT;
-    UV = fsIn.UV;
     var COLOR_INDEX_0 : vec4<f32>; /// location 0
-    var COLOR_INDEX_1 : vec4<f32>; /// location 1
-    var COLOR_INDEX_2 : vec4<f32>; /// location 2
-    var viewDirectionWorld : vec3<f32> = (VIEW_MATRIX * vec4<f32>(VIEW_DIRECTION, 0)).xyz;
-    var normalWorld : vec3<f32> = (VIEW_MATRIX * vec4<f32>(NORMAL, 0.0)).xyz;
-    COLOR = vec4<f32>(BubbleColor, Fresnel(viewDirectionWorld, normalWorld));
-    COLOR_INDEX_1 = (vec4<f32>(fsIn.position.z) * max(0, (COLOR.a - 0.8)));
+    var viewDirectionWorld : vec3<f32> = (SHARED.VIEW_MATRIX * vec4<f32>(SHARED.VIEW_DIRECTION, 0)).xyz;
+    var normalWorld : vec3<f32> = (SHARED.VIEW_MATRIX * vec4<f32>(NORMAL, 0.0)).xyz;
+    COLOR = vec4<f32>(BLOCK.BubbleColor, Fresnel(viewDirectionWorld, normalWorld));
+    COLOR_INDEX_1 = (vec4<f32>(FRAG_COORD.z) * f32(max(0, (COLOR.a - 0.8))));
     COLOR_INDEX_2 = vec4<f32>(VERTEX, 1.0);
     COLOR_INDEX_0 = COLOR;
 }

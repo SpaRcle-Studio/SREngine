@@ -7,6 +7,13 @@ void compute() {
     float a = 1e-6;
     float b = 1e+3;
     float c = -2.5e-2;
+    float d = 1.5f;
+    float e = 2.5E-2;
+    float f = 1e5;
+    float g = 3f;
+    float h = 4.0F;
+    uint u3 = 0X1Fu;
+    uint u4 = 7U;
 
     int i0 = 0;
     int i1 = -1;
@@ -25,4 +32,6 @@ void compute() {
     nums[6] = u0;
     nums[7] = u1;
     nums[8] = u2;
+    nums[9] = uint(d + e + f + g + h);
+    nums[10] = u3 + u4;
 }

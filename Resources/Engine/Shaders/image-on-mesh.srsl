@@ -35,7 +35,7 @@ void vertex() {
     #endif
 #else
     #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
-        PreparePCF(modelMatrix);
+        PreparePCF();
     #endif
 
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);

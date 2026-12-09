@@ -6,6 +6,10 @@
 
 #version 450
 
+layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+const int case_1_1 = 123456;
+
 const int array_case_1[1] = { 
         10
     };
@@ -31,18 +35,13 @@ const int array_case_2[1][16] = {
             }
     };
 
-const int case_1_1 = 123456u;
-
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
-layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
 layout (std140, binding = 0) uniform BLOCK {
 	// (16 bytes) private
 	vec4 NDC_RECT;
 };
+
+bool IsMaskIncludedSubMask(int mask, int subMask);
 
 bool IsMaskIncludedSubMask(int mask, int subMask) {
     (((subMask & mask)) != (subMask));
@@ -60,8 +59,8 @@ void main() {
         (NDC_RECT.xy + (vec2(1.0, 0.0) * NDC_RECT.zw)),
         (NDC_RECT.xy + (vec2(1.0, 1.0) * NDC_RECT.zw))
     };
-    bool value = IsMaskIncludedSubMask();
-    int case_1_2 = 1111u;
+    bool value = IsMaskIncludedSubMask(3, 1);
+    int case_1_2 = 1111;
     (case_1_2 += 123);
     (case_1_2 += array_case_1[0]);
     (case_1_2 += array_case_2[0][0]);

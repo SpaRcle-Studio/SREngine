@@ -1,0 +1,7 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+void compute() {
+    outv[0] = 1;
+}

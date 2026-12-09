@@ -1,0 +1,22 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+int IsEven(int n) {
+    if (n == 0) {
+        return 1;
+    }
+    return IsOdd(n - 1);
+}
+
+int IsOdd(int n) {
+    if (n == 0) {
+        return 0;
+    }
+    return IsEven(n - 1);
+}
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = IsEven(10);
+}

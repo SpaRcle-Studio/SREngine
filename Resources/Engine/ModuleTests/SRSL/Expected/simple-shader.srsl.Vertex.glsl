@@ -6,10 +6,11 @@
 
 #version 450
 
-layout (location = 0) out vec3 VERTEX; /// added by builtin
-layout (location = 1) out vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
+layout (location = 0) in vec3 VERTEX_INPUT;
+layout (location = 1) in vec3 NORMAL_INPUT;
+
+layout (location = 0) out vec3 VERTEX;
+layout (location = 1) out vec3 NORMAL;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -36,8 +37,11 @@ layout (std140, binding = 1) uniform BLOCK {
 
 layout (binding = 2) uniform sampler2D NoiseTex; // (sampler) public
 
+vec4 OUT_POSITION;
+
 void main() {
-    vec4 OUT_POSITION;
+    VERTEX = VERTEX_INPUT;
+    NORMAL = NORMAL_INPUT;
 
     float height = texture(NoiseTex, ((VERTEX.xz * (NoiseSampleSize / 100.0)) + (vec2(TIME) * (AnimationSpeed / 1000.0)))).r;
     (VERTEX += ((VERTEX * height) * HeightMultiplier));

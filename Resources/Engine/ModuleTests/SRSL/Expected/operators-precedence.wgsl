@@ -8,25 +8,9 @@ struct StorageBuffer_outv {
 @group(0) @binding(0) var<storage, read_write> outv : StorageBuffer_outv;
 
 
-struct VertexInput {
-	@location(0) VERTEX_INPUT : vec3<f32>,
-	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
-};
-
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
-	@location(0) VERTEX : vec3<f32>,
-	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
 };
-
-var<private> VERTEX : vec3<f32>;
-var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
-var<private> UV : vec2<f32>;
 
 fn F(_sr_arg_x : i32) -> i32 {
     var x : i32 = _sr_arg_x;
@@ -43,8 +27,8 @@ fn compute(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(workgr
     var r0 : i32 = (a + (b * c));
     var r1 : i32 = ((a + b) * c);
     var r2 : i32 = (F(a) + (F(b) * F(c)));
-    var r3 : i32 = ((a << 1) + ((b >> 1) * (c & 3)));
-    var r4 : i32 = select((b - c), (b + c), ((a) == (2)));
+    var r3 : i32 = ((a << 1u) + ((b >> 1u) * (c & 3)));
+    var r4 : i32 = select((b - c), (b + c), (a == 2));
     outv.outv[0] = r0;
     outv.outv[1] = r1;
     outv.outv[2] = r2;

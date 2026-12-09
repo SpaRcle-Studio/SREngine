@@ -1,0 +1,15 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+int Fib(int n) {
+    if (n <= 1) {
+        return n;
+    }
+    return Fib(n - 1) + Fib(n - 2);
+}
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = Fib(7);
+}

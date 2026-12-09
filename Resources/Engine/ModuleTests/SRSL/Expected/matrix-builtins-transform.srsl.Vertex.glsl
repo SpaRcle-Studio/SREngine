@@ -6,10 +6,11 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-layout (location = 0) out vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
+layout (location = 0) in vec3 VERTEX_INPUT;
+layout (location = 1) in vec3 NORMAL_INPUT;
+
+layout (location = 0) out vec3 NORMAL;
+vec3 VERTEX;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -24,8 +25,11 @@ layout (std140, binding = 1) uniform BLOCK {
 	float Scale;
 };
 
+vec4 OUT_POSITION;
+
 void main() {
-    vec4 OUT_POSITION;
+    VERTEX = VERTEX_INPUT;
+    NORMAL = NORMAL_INPUT;
 
     vec3 p = (VERTEX * Scale);
     vec4 world = (MODEL_MATRIX * vec4(p, 1.0));

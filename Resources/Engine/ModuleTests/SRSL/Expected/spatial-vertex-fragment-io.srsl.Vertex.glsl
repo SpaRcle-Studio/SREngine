@@ -6,11 +6,14 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
-layout (location = 0) out vec2 vUv; /// added by shared
+layout (location = 0) in vec3 VERTEX_INPUT;
+layout (location = 1) in vec3 NORMAL_INPUT;
+layout (location = 2) in vec2 UV_INPUT;
+
+layout (location = 0) out vec2 vUv;
+vec3 VERTEX;
+vec3 NORMAL;
+vec2 UV;
 
 layout (std140, binding = 0) uniform SHARED {
 	// (64 bytes) private
@@ -25,8 +28,12 @@ layout (std140, binding = 1) uniform BLOCK {
 	vec4 TintColor;
 };
 
+vec4 OUT_POSITION;
+
 void main() {
-    vec4 OUT_POSITION;
+    VERTEX = VERTEX_INPUT;
+    NORMAL = NORMAL_INPUT;
+    UV = UV_INPUT;
 
     vUv = UV;
     vec3 p = VERTEX;

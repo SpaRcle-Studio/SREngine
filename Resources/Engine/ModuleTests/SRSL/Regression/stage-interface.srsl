@@ -1,0 +1,38 @@
+ShaderType Spatial;
+
+[[shared]] vec2 uv;
+[[shared]] int materialIndex;
+[[shared]] vec3 fragmentOnly;
+
+void SetPosition() {
+    OUT_POSITION = vec4(VERTEX, 1.0);
+}
+
+float First() {
+    return Second() * 2.0;
+}
+
+float Second() {
+    return float(VERTEX_INDEX);
+}
+
+void WriteExtra() {
+    COLOR_INDEX_1 = vec4(uv, FRAG_COORD.x, 1.0);
+}
+
+void vertex() {
+    uv = VERTEX.xy;
+    materialIndex = 2;
+
+    if (VERTEX.x > 100.0) {
+        OUT_POSITION = vec4(0.0);
+        return;
+    }
+
+    SetPosition();
+}
+
+void fragment() {
+    WriteExtra();
+    COLOR = vec4(NORMAL + fragmentOnly, float(materialIndex) + First());
+}

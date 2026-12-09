@@ -6,15 +6,14 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
 layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
 layout (set = 0, binding = 0) buffer StorageBuffer_outv {
 	int outv[];
 };
+
+int ClampInt(int v, int lo, int hi);
+int Fib(int n);
 
 int ClampInt(int v, int lo, int hi) {
     if ((v < lo)) {
@@ -34,7 +33,14 @@ int Fib(int n) {
         return n;
 
     }
-    return (Fib((n - 1)) + Fib((n - 2)));
+    int previous = 0;
+    int current = 1;
+    for (int i = 2; (i <= n); ++i) {
+        int next = (previous + current);
+        previous = current;
+        current = next;
+    }
+    return current;
 
 }
 

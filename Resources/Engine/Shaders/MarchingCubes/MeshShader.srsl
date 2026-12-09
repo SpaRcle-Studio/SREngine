@@ -62,7 +62,7 @@ void vertex() {
     #include <Engine/Shaders/Common/apply-cascades-transform.inl.srsl>
 #else
     #ifdef SR_DEFINE_USE_CASCADED_SHADOW_MAP
-        PreparePCF(MODEL_MATRIX);
+        PreparePCF();
     #endif
 
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);

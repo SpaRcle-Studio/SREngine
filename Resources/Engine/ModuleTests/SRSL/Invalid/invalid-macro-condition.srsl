@@ -1,0 +1,11 @@
+ShaderType Compute;
+
+[[ssbo(outv)]] int[] outv;
+
+#if defined(
+#endif
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = 1;
+}

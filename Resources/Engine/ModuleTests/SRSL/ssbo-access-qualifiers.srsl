@@ -1,0 +1,15 @@
+ShaderType Compute;
+
+[[ssbo(mixedBlock)], [readonly]] float[] mixedInput;
+[[ssbo(mixedBlock)]] float mixedScale;
+
+[[ssbo(inputBlock)], [readonly], [coherent]] float inputScale;
+[[ssbo(inputBlock)], [readonly]] float[] inputValues;
+
+[[ssbo(outputBlock)]] float[] outputValues;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    mixedScale = mixedInput[0] * 2.0;
+    outputValues[0] = inputValues[0] * inputScale + mixedScale;
+}

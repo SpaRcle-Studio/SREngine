@@ -6,10 +6,6 @@
 
 #version 450
 
-vec3 VERTEX; /// added by builtin
-vec3 NORMAL; /// added by builtin
-vec2 UV; /// added by builtin
-vec4 TANGENT; /// added by builtin
 layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
 layout (set = 0, binding = 0) buffer StorageBuffer_nums {
@@ -18,8 +14,15 @@ layout (set = 0, binding = 0) buffer StorageBuffer_nums {
 
 void main() {
     float a = 1e-6;
-    float b = (1e + 3);
+    float b = 1e3;
     float c = (-2.5e-2);
+    float d = 1.5;
+    float e = 2.5e-2;
+    float f = 1e5;
+    float g = 3.0;
+    float h = 4.0;
+    uint u3 = 0X1Fu;
+    uint u4 = 7u;
     int i0 = 0;
     int i1 = (-1);
     int i2 = 0x7FFFFFFF;
@@ -35,4 +38,6 @@ void main() {
     nums[6] = u0;
     nums[7] = u1;
     nums[8] = u2;
+    nums[9] = uint(((((d + e) + f) + g) + h));
+    nums[10] = (u3 + u4);
 }

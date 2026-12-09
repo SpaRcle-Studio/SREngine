@@ -8,25 +8,9 @@ struct StorageBuffer_outv {
 @group(0) @binding(0) var<storage, read_write> outv : StorageBuffer_outv;
 
 
-struct VertexInput {
-	@location(0) VERTEX_INPUT : vec3<f32>,
-	@location(1) NORMAL_INPUT : vec3<f32>,
-	@location(2) TANGENT_INPUT : vec4<f32>,
-	@location(3) UV_INPUT : vec2<f32>,
-};
-
 struct VertexOutput {
 	@builtin(position) position : vec4<f32>,
-	@location(0) VERTEX : vec3<f32>,
-	@location(1) NORMAL : vec3<f32>,
-	@location(2) TANGENT : vec4<f32>,
-	@location(3) UV : vec2<f32>,
 };
-
-var<private> VERTEX : vec3<f32>;
-var<private> NORMAL : vec3<f32>;
-var<private> TANGENT : vec4<f32>;
-var<private> UV : vec2<f32>;
 
 fn ClampInt(_sr_arg_v : i32, _sr_arg_lo : i32, _sr_arg_hi : i32) -> i32 {
     var v : i32 = _sr_arg_v;
@@ -52,7 +36,14 @@ fn Fib(_sr_arg_n : i32) -> i32 {
         return n;
 
     }
-    return (Fib((n - 1)) + Fib((n - 2)));
+    var previous : i32 = 0;
+    var current : i32 = 1;
+    for (var i : i32 = 2; (i <= n); i += 1) {
+        var next : i32 = (previous + current);
+        previous = current;
+        current = next;
+    }
+    return current;
 
 }
 

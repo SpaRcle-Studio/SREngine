@@ -1,0 +1,10 @@
+ShaderType Compute;
+
+[[uniform]] float[4] weights;
+
+[[ssbo(outv)]] float[] outv;
+
+[[THREADS(1, 1, 1)]]
+void compute() {
+    outv[0] = weights[1];
+}
