@@ -54,6 +54,8 @@ DepthTest true;
 // Яркость каустик на дне и их размер (м)
 [[uniform], [public]] float causticStrength = 0.5;
 [[uniform], [public]] float causticScale = 1.5;
+// 1 - меш воды блоков симуляции WaterSystem: вершины уже на поверхности, уровень водоёма и столбцы заливки не нужны
+[[uniform], [public]] float meshMode = 0.0;
 
 // Заливка WaterSystem: x - число блоков, y - размер вокселя, z - точек в блоке по оси
 [[uniform(SHARED)]] vec4 waterSurfaceInfo;
@@ -184,16 +186,19 @@ float waterSurfaceLevel(vec3 position, float level, float mask) {
 void vertex() {
     vec3 worldPosition = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     vec3 position = worldProceduralPosition(worldPosition);
-    vec2 surface = waterSurface(position);
-    float level = waterSurfaceLevel(position, surface.x, surface.y);
 
-    if (worldIsSphere()) {
-        position = normalize(position) * level;
-        worldPosition = position + VIEW_POSITION + WORLD_SHAPE.xyz;
-    }
-    else {
-        worldPosition.y = worldPosition.y + (level - position.y);
-        position.y = level;
+    if (meshMode < 0.5) {
+        vec2 surface = waterSurface(position);
+        float level = waterSurfaceLevel(position, surface.x, surface.y);
+
+        if (worldIsSphere()) {
+            position = normalize(position) * level;
+            worldPosition = position + VIEW_POSITION + WORLD_SHAPE.xyz;
+        }
+        else {
+            worldPosition.y = worldPosition.y + (level - position.y);
+            position.y = level;
+        }
     }
 
     waterWorldPosition = worldPosition;
@@ -297,33 +302,36 @@ float waterCaustics(vec3 position) {
 void fragment() {
     vec3 position = waterPosition;
     vec3 up = waterUp(position);
-    vec2 surface = waterSurface(position);
-
-    float mask = surface.y;
-    float level = surface.x;
-    vec2 flooded = waterSurfaceOverride(position, up);
-    if (flooded.x > -0.5) {
-        mask = flooded.x;
-        if (flooded.y > 0.0) {
-            level = flooded.y;
-        }
-    }
-    if (mask <= 0.0) {
-        discard;
-    }
 
     vec3 toCamera = VIEW_POSITION - waterWorldPosition;
     float waterDistance = max(length(toCamera), 0.001);
     vec3 viewDir = -toCamera / waterDistance;
 
-    // Треугольник между вершинами с разными уровнями (у границы водоёмов) проходит не по уровню пикселя. Хорда треугольника
-    // сетки провисает под сферой уровня тем сильнее, чем дальше он от камеры
-    float levelError = abs(position.y - level);
-    if (worldIsSphere()) {
-        levelError = abs(length(position) - level);
-    }
-    if (levelError > 0.5 + waterDistance * waterDistance * 1.5e-7) {
-        discard;
+    if (meshMode < 0.5) {
+        vec2 surface = waterSurface(position);
+
+        float mask = surface.y;
+        float level = surface.x;
+        vec2 flooded = waterSurfaceOverride(position, up);
+        if (flooded.x > -0.5) {
+            mask = flooded.x;
+            if (flooded.y > 0.0) {
+                level = flooded.y;
+            }
+        }
+        if (mask <= 0.0) {
+            discard;
+        }
+
+        // Треугольник между вершинами с разными уровнями (у границы водоёмов) проходит не по уровню пикселя. Хорда треугольника
+        // сетки провисает под сферой уровня тем сильнее, чем дальше он от камеры
+        float levelError = abs(position.y - level);
+        if (worldIsSphere()) {
+            levelError = abs(length(position) - level);
+        }
+        if (levelError > 0.5 + waterDistance * waterDistance * 1.5e-7) {
+            discard;
+        }
     }
 
     float thickness = 1000.0;

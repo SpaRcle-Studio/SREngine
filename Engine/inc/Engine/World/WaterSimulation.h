@@ -1,0 +1,149 @@
+//
+// Created by Monika on 09.12.2026.
+//
+
+#ifndef SR_ENGINE_WORLD_WATER_SIMULATION_H
+#define SR_ENGINE_WORLD_WATER_SIMULATION_H
+
+#include <Engine/stdInclude.h>
+
+#include <Utils/Types/FlatHashMap.h>
+#include <Utils/Types/RawPointerHolder.h>
+#include <Utils/Types/Function.h>
+
+namespace SR_CORE_NS {
+    /// Клетка вне активных блоков, с которой граничит симуляция
+    struct WaterSimulationBoundaryCell {
+        /// высота центра клетки: расстояние до центра сферы или Y плоского мира
+        float_t height = 0.f;
+        /// доля высоты клетки, занятая грунтом снизу, 0..1
+        float_t ground = 0.f;
+        /// масса воды в объёмах клетки
+        float_t mass = 0.f;
+        /// вода с постоянным уровнем reservoirLevel: отдаёт и принимает сколько угодно
+        bool isReservoir = false;
+        float_t reservoirLevel = 0.f;
+    };
+
+    /// Активный блок воды: SIZE^3 клеток, индекс (z * SIZE + y) * SIZE + x
+    struct WaterSimulationBlock {
+        static constexpr int32_t SIZE = 16;
+        static constexpr int32_t VOLUME = SIZE * SIZE * SIZE;
+
+        SR_MATH_NS::IVector3 coord;
+        /// масса воды в WaterSimulation::UNIT на объём клетки; больше ёмкости - сжатая давлением
+        std::array<int32_t, VOLUME> mass = { };
+        std::array<float_t, VOLUME> height = { };
+        /// доля высоты клетки, занятая грунтом снизу, 0..1; ёмкость клетки - 1 - ground
+        std::array<float_t, VOLUME> ground = { };
+        /// уровень воды-резервуара в клетке; WaterSimulation::NO_RESERVOIR - обычная клетка
+        std::array<float_t, VOLUME> reservoirLevel = { };
+        /// масса после тика: потоки считаются от mass прошлого тика
+        std::array<int32_t, VOLUME> next = { };
+        /// растекание из клетки через грань на прошлом тике в долях объёма клетки, индекс index * 6 + направление
+        /// (+x, -x, +y, -y, +z, -z); течение через грань - разность встречных потоков
+        std::array<float_t, VOLUME * 6> flux = { };
+        /// масса или поток клетки менялись на прошлом тике: она и её соседи считаются на следующем
+        std::array<uint8_t, VOLUME> changed = { };
+        /// на следующем тике считаются все клетки: блок только активирован, у него или соседа сменился грунт
+        bool isAllAwake = true;
+        /// тиков подряд без заметных потоков
+        uint32_t calmTicks = 0;
+        /// наибольший поток через грань клетки блока за прошлый тик, в UNIT
+        int32_t maxFlow = 0;
+        /// масса блока менялась на прошлом тике
+        bool isChanged = true;
+    };
+
+    /// Вода как сжимаемая жидкость на сетке клеток: клеточный автомат с массой.
+    /// Потенциал клетки - высота поверхности её воды, у переполненной клетки - верх клетки плюс давление (избыток массы
+    /// над ёмкостью / сжимаемость), поэтому вода в сообщающихся сосудах встаёт на один уровень. Поток через грань выравнивает
+    /// потенциалы пары клеток; сначала вниз в свободный объём, затем доля остатка по всем граням. Потоки считаются от состояния
+    /// прошлого тика и ограничены массой клетки, масса - целая, поэтому сохраняется точно. Растекание инерционно: доля
+    /// inertia потока прошлого тика через грань сохраняется, иначе под давлением (малый перепад массы на большой перепад
+    /// потенциала) вода шла бы по затопленному каналу тысячи тиков.
+    /// "Вниз" - по высоте клеток, сетка может быть наклонена к нему как угодно.
+    /// Блок без заметных потоков sleepTicks тиков подряд попадает в GetCalmBlocks: его можно убрать из симуляции.
+    /// Поток в неактивный блок не идёт, а попадает в GetWakeRequests: этот блок нужно активировать.
+    class WaterSimulation {
+    public:
+        using Block = WaterSimulationBlock;
+        /// Клетка сетки вне активных блоков; false - клетки нет, грань - стена
+        using BoundaryFunction = SR_HTYPES_NS::Function<bool(const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell)>;
+
+        static constexpr int32_t UNIT = 1 << 16;
+        static constexpr float_t NO_RESERVOIR = -1e30f;
+
+    public:
+        void SetVoxelHeight(float_t voxelHeight);
+        void SetCompressibility(float_t compressibility);
+        void SetSleepTicks(uint32_t ticks) { m_sleepTicks = ticks; }
+        /// Доля потока прошлого тика, сохраняемая в растекании, 0..0.95
+        void SetInertia(float_t inertia);
+
+        /// Новый блок пуст: клетки - воздух без воды. Уже активный возвращается как есть. На следующем тике считаются все
+        /// клетки блока и его активных соседей: вода соседа могла упираться в него как в стену
+        Block& Activate(const SR_MATH_NS::IVector3& coord);
+        void Deactivate(const SR_MATH_NS::IVector3& coord);
+        /// Клетка вне активных блоков у coord изменилась: активный блок coord и его активные соседи считаются целиком
+        void WakeAround(const SR_MATH_NS::IVector3& coord);
+        void Clear();
+
+        SR_NODISCARD Block* FindBlock(const SR_MATH_NS::IVector3& coord);
+        SR_NODISCARD const Block* FindBlock(const SR_MATH_NS::IVector3& coord) const;
+        SR_NODISCARD const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<Block>>& GetBlocks() const noexcept { return m_blocks; }
+
+        void Tick(const BoundaryFunction& boundary);
+
+        /// Неактивные блоки, с которыми у активных есть поток (по последнему тику)
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::IVector3>& GetWakeRequests() const noexcept { return m_wakeRequests; }
+        /// Блоки, затихшие на последнем тике
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::IVector3>& GetCalmBlocks() const noexcept { return m_calmBlocks; }
+
+        /// Высота поверхности воды в клетке (у переполненной - с давлением); у клетки без воды - дно её пустоты
+        SR_NODISCARD float_t GetPotential(const Block& block, int32_t index) const;
+        /// Доля объёма клетки, занятая водой, 0..1
+        SR_NODISCARD static float_t GetFill(const Block& block, int32_t index);
+        /// Масса всех активных клеток, кроме резервуаров, в UNIT
+        SR_NODISCARD int64_t GetTotalMass() const;
+
+        /// Масса в объёмах клетки, при которой поверхность её воды стоит на level
+        SR_NODISCARD float_t GetMassForLevel(float_t height, float_t ground, float_t level) const;
+
+        SR_NODISCARD static int32_t GetIndex(int32_t x, int32_t y, int32_t z) { return (z * Block::SIZE + y) * Block::SIZE + x; }
+
+    private:
+        struct Cell {
+            float_t height = 0.f;
+            float_t ground = 0.f;
+            float_t mass = 0.f;
+        };
+
+        SR_NODISCARD float_t GetCellPotential(const Cell& cell) const;
+        /// Масса, после перетока которой из from в to потенциалы пары равны; не больше массы from
+        SR_NODISCARD float_t GetEqualizingFlow(const Cell& from, const Cell& to) const;
+        /// Поток из from в to за тик в долях объёма клетки: падение в свободный объём и растекание; падение клетки
+        /// забирает её массу раньше растекания
+        void GetFlow(const Cell& from, const Cell& to, float_t& falling, float_t& spreading) const;
+
+        void TickCell(Block& block, int32_t x, int32_t y, int32_t z, const std::array<Block*, 6>& neighbours, const BoundaryFunction& boundary);
+        /// Клетка или её сосед менялись на прошлом тике
+        SR_NODISCARD static bool IsAwake(const Block& block, int32_t x, int32_t y, int32_t z, const std::array<Block*, 6>& neighbours);
+        void ResetReservoirs(Block& block) const;
+        void AddWakeRequest(const SR_MATH_NS::IVector3& coord);
+
+    private:
+        SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<Block>> m_blocks;
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_wakeRequests;
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_calmBlocks;
+
+        float_t m_voxelHeight = 1.f;
+        /// доля, на которую сжимается вода в клетке под столбом воды высотой в клетку
+        float_t m_compressibility = 0.02f;
+        float_t m_inertia = 0.95f;
+        uint32_t m_sleepTicks = 40;
+
+    };
+}
+
+#endif //SR_ENGINE_WORLD_WATER_SIMULATION_H

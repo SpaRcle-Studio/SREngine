@@ -1,0 +1,31 @@
+//
+// Created by Monika on 09.12.2026.
+//
+
+#ifndef SR_ENGINE_TESTS_WATER_TESTS_H
+#define SR_ENGINE_TESTS_WATER_TESTS_H
+
+#include <Engine/stdInclude.h>
+
+#include <Utils/Tests/TestManager.h>
+
+namespace SR_CORE_NS::Tests {
+    /// Симуляция воды на сетке: сохранение массы, падение, сообщающиеся сосуды, наклонная гравитация, резервуары,
+    /// пробуждение соседних блоков и засыпание.
+    class WaterTest : public SR_UTILS_NS::ITestController {
+        SR_CLASS()
+    public:
+        SR_UTILS_NS::TestExecutionResult Run() override;
+
+    private:
+        SR_NODISCARD bool TestFalling() const;
+        SR_NODISCARD bool TestCommunicatingVessels() const;
+        SR_NODISCARD bool TestTiltedGravity() const;
+        SR_NODISCARD bool TestReservoir() const;
+        SR_NODISCARD bool TestWakeRequest() const;
+        SR_NODISCARD bool TestSleep() const;
+
+    };
+}
+
+#endif //SR_ENGINE_TESTS_WATER_TESTS_H

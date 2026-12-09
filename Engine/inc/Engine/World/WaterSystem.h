@@ -8,6 +8,8 @@
 #include <Engine/World/Terrain.h>
 #include <Engine/World/TerrainChunkDataMarchingCubesGenerator.h>
 #include <Engine/World/TerrainDensityQueries.h>
+#include <Engine/World/WaterSimulation.h>
+#include <Engine/World/WaterMeshBuilder.h>
 
 #include <Utils/ECS/Component.h>
 #include <Utils/ECS/GameObject.h>
@@ -55,6 +57,8 @@ namespace SR_CORE_NS {
         bool isTouched = false;
         /// Заливка блока с правками посчитана при загруженных соседях; до неё fill - прежний результат или пусто
         bool isFlooded = false;
+        /// Вода блока - результат симуляции (WaterSimulation), активной или уснувшей: заливка его не трогает, блок не выгружается
+        bool isSimulated = false;
         bool hasWater = false;
         /// Есть пустые точки внутри водоёма ниже его уровня: без поточечных данных шейдер поверхности поставил бы здесь воду
         bool hasZoneWater = false;
@@ -75,6 +79,9 @@ namespace SR_CORE_NS {
     /// В блоке без правок вода стоит в пустых точках водоёма ниже уровня. В блоке с правками - в пустых точках, связанных
     /// пустыми точками с водой водоёма, ниже уровня этого водоёма (заливка), поэтому канава от берега заполняется на любом
     /// удалении, а яма в стороне сухая.
+    /// С simulate правка плотности загруженного блока не заливает его сразу, а включает в нём симуляцию: вода течёт в
+    /// выкопанное из водоёма (резервуар постоянного уровня), падает и растекается; затихший блок засыпает с её результатом.
+    /// С meshMaterial воду блоков симуляции рисует их меш (WaterMeshBuilder), сетка колец в этих блоках отбрасывается.
     /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial;
     /// где заливка разошлась с водоёмом, шейдер берёт её результат по столбцам блоков с правками (ShaderGlobals).
     /// Камера под водой - объём вокруг неё с материалом underwaterMaterial (Water/water-underwater.srsl).
@@ -107,6 +114,9 @@ namespace SR_CORE_NS {
 
         SR_NODISCARD const WaterBlock* FindBlock(const SR_MATH_NS::IVector3& coord) const;
         SR_NODISCARD uint32_t GetBlocksCount() const noexcept { return static_cast<uint32_t>(m_blocks.size()); }
+        /// Блоков воды в симуляции (не уснувших)
+        /// @method @evaluate
+        SR_NODISCARD uint32_t GetActiveBlocksCount() const noexcept { return static_cast<uint32_t>(m_simulation.GetBlocks().size()); }
 
     private:
         SR_NODISCARD Terrain* GetTerrain() const;
@@ -134,6 +144,22 @@ namespace SR_CORE_NS {
         /// Точка выше уровня, куда вода не идёт, - level; ниже - высота, до которой опускается уровень
         SR_NODISCARD float_t GetFloodOutlet(const WaterBlock& block, int32_t index, float_t level, float_t voxelHeight) const;
         bool FloodTo(WaterBlock& block, int32_t index, float_t level, float_t voxelHeight);
+
+        void UpdateSimulation(Terrain& terrain, float_t dt);
+        /// Включает блок в симуляцию; уже активный только обновляет грунт и резервуары, его вода остаётся
+        void ActivateSimulationBlock(WaterBlock& block);
+        /// Вода блока из результата симуляции: заполненность, уровни, столбцы поверхности
+        void ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const WaterSimulationBlock& simulationBlock);
+        /// Клетка сетки вне симуляции для WaterSimulation: вода водоёма и неуснувшей заливки - резервуар
+        bool GetSimulationBoundary(const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) const;
+        /// Масса воды точки блока в объёмах клетки, с давлением по её уровню
+        SR_NODISCARD float_t GetPointMass(const WaterBlock& block, int32_t index) const;
+        /// Сосед блока - в симуляции или с её результатом
+        SR_NODISCARD bool IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const;
+
+        void UpdateMeshes(Terrain& terrain, float_t dt);
+        bool BuildMesh(const Terrain& terrain, const WaterBlock& block, SR_UTILS_NS::GameObject& pool);
+        void DestroyMeshes();
 
         void UpdateSurface(Terrain& terrain);
         void BuildSurfaceMesh(float_t radius);
@@ -164,6 +190,10 @@ namespace SR_CORE_NS {
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
         SR_UTILS_NS::Path m_surfaceMaterial;
+        /// @property @tooltip(Материал меша воды блоков симуляции: шейдер на основе Engine/Shaders/Water/water-surface.srsl с meshMode = 1; без него вода симуляции рисуется сеткой колец по столбцам блоков)
+        /// @customArgs(pick: enabled, filter name: Material, relative: resources)
+        /// @customArg(filter value: mat)
+        SR_UTILS_NS::Path m_meshMaterial;
         /// @property @tooltip(Материал толщи воды вокруг камеры под водой: шейдер на основе Engine/Shaders/Water/water-underwater.srsl)
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
@@ -178,6 +208,10 @@ namespace SR_CORE_NS {
         uint32_t m_floodRadius = 24;
         /// @property @range(1, 16) @tooltip(Сколько запросов блоков может быть на GPU одновременно)
         uint32_t m_maxQueriesInFlight = 4;
+        /// @property @group(Simulation) @tooltip(Правка плотности включает симуляцию воды в блоке: вода течёт в выкопанное, а не заливает его сразу)
+        bool m_simulate = true;
+        /// @property @group(Simulation) @range(1, 60) @tooltip(Тиков симуляции воды в секунду)
+        float_t m_simulationRate = 20.f;
         /// @property @group(Surface) @range(8, 512) @tooltip(Колец сетки поверхности от наблюдателя до surfaceDistance)
         uint32_t m_surfaceRings = 96;
         /// @property @group(Surface) @range(8, 1024) @tooltip(Вершин в кольце сетки поверхности)
@@ -234,6 +268,9 @@ namespace SR_CORE_NS {
         /// Параметры плотности, отданные шейдеру поверхности через ShaderGlobals
         SR_UTILS_NS::Vector<TerrainDensityParameter> m_appliedParameters;
         TerrainDensityQueries m_queries;
+        WaterSimulation m_simulation;
+        /// Накопленное время до следующего тика симуляции
+        float_t m_simulationTime = 0.f;
         uint64_t m_densityRevision = 0;
         uint64_t m_nextVersion = 0;
         bool m_isFloodDirty = false;
@@ -241,6 +278,8 @@ namespace SR_CORE_NS {
         /// Блоки, отданные шейдеру поверхности: одинаковый набор не загружается повторно
         SR_UTILS_NS::Vector<SurfaceBlockKey> m_surfaceBlocks;
         SR_UTILS_NS::Vector<const WaterBlock*> m_surfaceCandidates;
+        /// Высоты поверхности в неполных клетках блока симуляции (ApplySimulationBlock)
+        SR_UTILS_NS::Vector<float_t> m_surfaceLevelSamples;
 
         SR_UTILS_NS::GameObject::Ptr m_surfaceObject;
         SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> m_surfaceMesh;
@@ -248,6 +287,19 @@ namespace SR_CORE_NS {
         float_t m_surfaceMeshRadius = -1.f;
         uint32_t m_surfaceMeshRings = 0;
         uint32_t m_surfaceMeshSegments = 0;
+
+        struct MeshEntry {
+            SR_UTILS_NS::GameObject::Ptr object;
+            SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> mesh;
+            /// WaterBlock::version, по которой построен меш
+            uint64_t version = 0;
+            /// секунд с постройки
+            float_t age = 0.f;
+        };
+
+        /// Меши воды блоков симуляции
+        SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, MeshEntry> m_meshes;
+        WaterMeshBuilder m_meshBuilder;
 
         SR_UTILS_NS::GameObject::Ptr m_volumeObject;
         SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> m_volumeMesh;
