@@ -59,6 +59,9 @@ namespace SR_CORE_NS {
         bool isFlooded = false;
         /// Вода блока - результат симуляции (WaterSimulation), активной или уснувшей: заливка его не трогает, блок не выгружается
         bool isSimulated = false;
+        /// Масса уснувшего блока симуляции (WaterSimulation::UNIT): по fill она восстанавливалась бы с округлением, и тонкий
+        /// слой таял бы с каждым пробуждением
+        SR_UTILS_NS::RawPointerHolder<std::array<int32_t, VOLUME>> sleepingMass;
         bool hasWater = false;
         /// Есть пустые точки внутри водоёма ниже его уровня: без поточечных данных шейдер поверхности поставил бы здесь воду
         bool hasZoneWater = false;
@@ -117,6 +120,12 @@ namespace SR_CORE_NS {
         /// Блоков воды в симуляции (не уснувших)
         /// @method @evaluate
         SR_NODISCARD uint32_t GetActiveBlocksCount() const noexcept { return static_cast<uint32_t>(m_simulation.GetBlocks().size()); }
+        /// Налить воду (м³ в объёмах клетки) в точку сетки у мировой точки; false - блок там не загружен
+        /// @method
+        bool AddWater(const SR_MATH_NS::FVector3& position, float_t volume);
+        /// Отладка симуляции: активные блоки и клетка с наибольшим потоком в каждом, с соседями
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::String GetSimulationInfo() const;
 
     private:
         SR_NODISCARD Terrain* GetTerrain() const;
@@ -278,6 +287,8 @@ namespace SR_CORE_NS {
         /// Блоки, отданные шейдеру поверхности: одинаковый набор не загружается повторно
         SR_UTILS_NS::Vector<SurfaceBlockKey> m_surfaceBlocks;
         SR_UTILS_NS::Vector<const WaterBlock*> m_surfaceCandidates;
+        /// Блоков для шейдера поверхности больше, чем он принимает (по прошлому UpdateSurfaceBlocks)
+        bool m_isSurfaceOverflow = false;
         /// Высоты поверхности в неполных клетках блока симуляции (ApplySimulationBlock)
         SR_UTILS_NS::Vector<float_t> m_surfaceLevelSamples;
 

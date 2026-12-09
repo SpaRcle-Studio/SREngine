@@ -56,6 +56,9 @@ DepthTest true;
 [[uniform], [public]] float causticScale = 1.5;
 // 1 - меш воды блоков симуляции WaterSystem: вершины уже на поверхности, уровень водоёма и столбцы заливки не нужны
 [[uniform], [public]] float meshMode = 0.0;
+// Падающая вода (meshMode): скорость полос (м/с) и доля пены
+[[uniform], [public]] float fallSpeed = 8.0;
+[[uniform], [public]] float fallFoam = 0.7;
 
 // Заливка WaterSystem: x - число блоков, y - размер вокселя, z - точек в блоке по оси
 [[uniform(SHARED)]] vec4 waterSurfaceInfo;
@@ -73,6 +76,8 @@ DepthTest true;
 
 [[shared]] vec3 waterWorldPosition;
 [[shared]] vec3 waterPosition;
+// Нормаль грани меша блоков (meshMode) в мировых осях: поперёк "вверх" - грань падающей струи
+[[shared]] vec3 waterFaceNormal;
 
 float waterSurfaceBlockLevel(int block) {
     vec4 levels = waterSurfaceLevels[block / 4];
@@ -199,6 +204,11 @@ void vertex() {
             worldPosition.y = worldPosition.y + (level - position.y);
             position.y = level;
         }
+    }
+
+    waterFaceNormal = vec3(0.0);
+    if (meshMode > 0.5) {
+        waterFaceNormal = normalize(mat3(MODEL_MATRIX) * NORMAL);
     }
 
     waterWorldPosition = worldPosition;
@@ -357,6 +367,30 @@ void fragment() {
     float detail = clamp(40.0 / waterDistance, 0.0, 1.0) * clamp(abs(dot(viewDir, up)) * 4.0 + 0.25, 0.0, 1.0);
     vec3 normal = waterNormal(position, up, detail) * side;
 
+    // Струя водопада (грань меша поперёк "вверх"): своя нормаль с рябью и полосы пены, бегущие вниз
+    float wall = 0.0;
+    float wallFoam = 0.0;
+    float wallStreaks = 0.0;
+    if (meshMode > 0.5) {
+        wall = 1.0 - smoothstep(0.4, 0.7, abs(dot(waterFaceNormal, up)));
+    }
+    if (wall > 0.0) {
+        vec3 faceNormal = waterFaceNormal;
+        if (dot(toCamera, faceNormal) < 0.0) {
+            faceNormal = -faceNormal;
+        }
+        vec3 across = normalize(cross(up, faceNormal));
+        float fall = dot(position, up) + TIME * 0.001 * fallSpeed;
+        float sideways = dot(position, across);
+
+        vec3 ripple = across * sin(sideways * 5.0 + fall * 3.0) * 0.25 + up * sin(fall * 6.0 + sideways * 2.0) * 0.2;
+        normal = normalize(mix(normal, normalize(faceNormal + ripple), wall));
+
+        float streaks = 0.5 + 0.5 * sin(sideways * 7.0 + sin(fall * 1.7) * 2.0) * sin(fall * 2.3 + sideways * 1.3);
+        wallStreaks = smoothstep(0.3, 0.85, streaks);
+        wallFoam = wall * wallStreaks * fallFoam;
+    }
+
     vec3 toEye = -viewDir;
     vec3 toSun = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
     float NdotV = clamp(dot(normal, toEye), 0.0, 1.0);
@@ -376,6 +410,9 @@ void fragment() {
     float specular = pow(clamp(dot(normal, halfVector), 0.0, 1.0), specularPower) * (specularPower + 8.0) / 25.1327412 * NdotL;
     float sunAbove = clamp(dot(up, toSun) * 4.0, 0.0, 1.0);
 
+    // Толщина струи - доли метра, а до сцены за ней бывает далеко
+    thickness = mix(thickness, min(thickness, 0.3), wall);
+
     // Свет, рассеянный толщей: цвет от мелководья к глубине
     float deepness = 1.0 - exp(-thickness / max(deepDistance, 0.01));
     vec3 scatterColor = mix(shallowColor.rgb, deepColor.rgb, deepness);
@@ -384,12 +421,12 @@ void fragment() {
     // Доля фона, видимая сквозь толщу
     float transmittance = exp(-thickness * absorption);
 
-    // Глубина под поверхностью до дна: толщина вдоль луча зависит от угла взгляда, а кромка - нет
-    float depth = thickness * abs(dot(viewDir, up));
+    // Глубина под поверхностью до дна: толщина вдоль луча зависит от угла взгляда, а кромка - нет. У струи кромки нет
+    float depth = mix(thickness * abs(dot(viewDir, up)), 1000.0, wall);
 
     // Каустики: свет, собранный волнами, ложится на дно поверх видимого сквозь толщу фона
     vec3 caustics = vec3(0.0);
-    if (side > 0.0 && causticStrength > 0.0) {
+    if (side > 0.0 && causticStrength > 0.0 && wall < 0.5) {
         vec3 floorPosition = position + viewDir * thickness;
         float causticLight = waterCaustics(floorPosition) * causticStrength * exp(-depth * absorption) * smoothstep(0.0, 0.3, depth);
         caustics = sunLight * causticLight * clamp(dot(up, toSun), 0.0, 1.0) * transmittance * (1.0 - fresnel);
@@ -404,8 +441,14 @@ void fragment() {
     vec3 color = body * (1.0 - transmittance) * (1.0 - fresnel) + reflection * fresnel + sunLight * specular * fresnel * sunAbove * 4.0 + caustics;
     float alpha = 1.0 - (1.0 - fresnel) * transmittance;
 
+    foam = max(foam, wallFoam);
     color = mix(color, foamColor, foam);
     alpha = mix(alpha, 1.0, foam);
+
+    // Струя полупрозрачна между полосами: сплошной она выглядела бы стенкой
+    float streamCover = 0.3 + 0.6 * wallStreaks;
+    color = color * mix(1.0, streamCover, wall);
+    alpha = alpha * mix(1.0, streamCover, wall);
 
     // Мягкий край у самой кромки: на нулевой толщине вода сливается с берегом
     float edge = clamp(depth / max(shoreFade, 0.001), 0.0, 1.0);

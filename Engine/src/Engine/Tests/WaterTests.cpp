@@ -67,14 +67,15 @@ namespace SR_CORE_NS::Tests {
     SR_UTILS_NS::TestExecutionResult WaterTest::Run() {
         SR_TRACY_ZONE;
 
-        if (!TestFalling())              { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestCommunicatingVessels()) { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestTiltedGravity())        { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestReservoir())            { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestWakeRequest())          { return SR_UTILS_NS::TestExecutionResult::Error; }
-        if (!TestSleep())                { return SR_UTILS_NS::TestExecutionResult::Error; }
+        /// Все проверки независимы: по одному прогону видно все сломанные
+        bool isSuccess = TestFalling();
+        isSuccess = TestCommunicatingVessels() && isSuccess;
+        isSuccess = TestTiltedGravity() && isSuccess;
+        isSuccess = TestReservoir() && isSuccess;
+        isSuccess = TestWakeRequest() && isSuccess;
+        isSuccess = TestSleep() && isSuccess;
 
-        return SR_UTILS_NS::TestExecutionResult::Success;
+        return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
     }
 
     bool WaterTest::TestFalling() const {
@@ -211,6 +212,174 @@ namespace SR_CORE_NS::Tests {
             SR_ERROR("WaterTest::TestTiltedGravity() : water on a tilted grid must become calm!");
             return false;
         }
+
+        return TestDeepTiltedBowl();
+    }
+
+    bool WaterTest::TestDeepTiltedBowl() const {
+        WaterSimulation simulation;
+        auto&& block = simulation.Activate(SR_MATH_NS::IVector3(0));
+
+        const SR_MATH_NS::FVector3 up = SR_MATH_NS::FVector3(1.f, 2.f, 0.5f).Normalized();
+        const SR_MATH_NS::FVector3 center(8.f);
+
+        /// Грунт как у террейна: доля клетки под ним плавно меняется у стенки чаши
+        for (int32_t index = 0; index < WaterSimulationBlock::VOLUME; ++index) {
+            const SR_MATH_NS::IVector3 point = WaterTestPoint(block, index);
+            const SR_MATH_NS::FVector3 offset = SR_MATH_NS::FVector3(static_cast<float_t>(point.x), static_cast<float_t>(point.y), static_cast<float_t>(point.z)) - center;
+            const float_t outside = std::max(offset.Length() - 7.f, -3.f - offset.Dot(up));
+
+            block.height[index] = WaterTestHeight(point, up);
+            block.ground[index] = WaterTestIsBoxWall(point) ? 1.f : std::clamp(0.5f + outside, 0.f, 1.f);
+        }
+
+        /// Глубокая вода с одного края: обрушение, почти вся вода под давлением
+        for (int32_t index = 0; index < WaterSimulationBlock::VOLUME; ++index) {
+            const SR_MATH_NS::IVector3 point = WaterTestPoint(block, index);
+            const SR_MATH_NS::FVector3 offset = SR_MATH_NS::FVector3(static_cast<float_t>(point.x), static_cast<float_t>(point.y), static_cast<float_t>(point.z)) - center;
+            if (offset.x > 1.f && offset.Dot(up) < 3.f) {
+                block.mass[index] = static_cast<int32_t>((1.f - block.ground[index]) * static_cast<float_t>(WaterSimulation::UNIT));
+            }
+        }
+
+        const int64_t totalMass = simulation.GetTotalMass();
+        const uint32_t calmTick = WaterTestCalmTick(simulation, 4000);
+
+        if (simulation.GetTotalMass() != totalMass) {
+            SR_ERROR("WaterTest::TestDeepTiltedBowl() : mass is not conserved!");
+            return false;
+        }
+
+        if (calmTick == 0) {
+            int32_t worstFlow = 0;
+            for (int32_t i = 0; i < 200; ++i) {
+                simulation.Tick(WaterSimulation::BoundaryFunction());
+                worstFlow = std::max(worstFlow, block.maxFlow);
+            }
+            SR_ERROR("WaterTest::TestDeepTiltedBowl() : deep water on a tilted grid must become calm! Max flow: {}", worstFlow);
+            return false;
+        }
+
+        SR_LOG("WaterTest::TestDeepTiltedBowl() : became calm in {} ticks", calmTick);
+
+        return TestSleepingBlocks();
+    }
+
+    bool WaterTest::TestSleepingBlocks() const {
+        /// Как WaterSystem: затихший блок уходит из симуляции с точной массой, поток в него будит его
+        struct WorldBlock {
+            SR_MATH_NS::IVector3 coord;
+            std::array<float_t, WaterSimulationBlock::VOLUME> height = { };
+            std::array<float_t, WaterSimulationBlock::VOLUME> ground = { };
+            std::array<int32_t, WaterSimulationBlock::VOLUME> mass = { };
+        };
+
+        const SR_MATH_NS::FVector3 up = SR_MATH_NS::FVector3(1.f, 2.f, 0.5f).Normalized();
+        const SR_MATH_NS::FVector3 center(16.f, 8.f, 8.f);
+
+        SR_UTILS_NS::Vector<WorldBlock> world;
+        world.resize(2);
+        world[0].coord = SR_MATH_NS::IVector3(0, 0, 0);
+        world[1].coord = SR_MATH_NS::IVector3(1, 0, 0);
+
+        for (auto&& worldBlock : world) {
+            for (int32_t index = 0; index < WaterSimulationBlock::VOLUME; ++index) {
+                constexpr int32_t size = WaterSimulationBlock::SIZE;
+                const SR_MATH_NS::IVector3 point = worldBlock.coord * size + SR_MATH_NS::IVector3(index % size, (index / size) % size, index / (size * size));
+                const SR_MATH_NS::FVector3 offset = SR_MATH_NS::FVector3(static_cast<float_t>(point.x), static_cast<float_t>(point.y), static_cast<float_t>(point.z)) - center;
+                const float_t outside = std::max(offset.Length() - 7.f, -3.f - offset.Dot(up));
+                const bool isWall = point.y <= 0 || point.z <= 0 || point.y >= size - 1 || point.z >= size - 1 || point.x <= 0 || point.x >= size * 2 - 1;
+
+                worldBlock.height[index] = WaterTestHeight(point, up);
+                worldBlock.ground[index] = isWall ? 1.f : std::clamp(0.5f + outside, 0.f, 1.f);
+                if (offset.x > 1.f && offset.Dot(up) < 3.f) {
+                    worldBlock.mass[index] = static_cast<int32_t>((1.f - worldBlock.ground[index]) * static_cast<float_t>(WaterSimulation::UNIT));
+                }
+            }
+        }
+
+        auto&& findWorld = [&world](const SR_MATH_NS::IVector3& coord) -> WorldBlock* {
+            for (auto&& worldBlock : world) {
+                if (worldBlock.coord == coord) {
+                    return &worldBlock;
+                }
+            }
+            return nullptr;
+        };
+
+        WaterSimulation simulation;
+        auto&& activate = [&](const SR_MATH_NS::IVector3& coord) {
+            WorldBlock* pWorld = findWorld(coord);
+            auto&& block = simulation.Activate(coord);
+            block.height = pWorld->height;
+            block.ground = pWorld->ground;
+            block.mass = pWorld->mass;
+        };
+
+        int64_t totalMass = 0;
+        for (auto&& worldBlock : world) {
+            for (auto&& mass : worldBlock.mass) {
+                totalMass += mass;
+            }
+            activate(worldBlock.coord);
+        }
+
+        auto&& boundary = [&findWorld](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
+            constexpr int32_t size = WaterSimulationBlock::SIZE;
+            const SR_MATH_NS::IVector3 coord(point.x >= 0 ? point.x / size : (point.x - size + 1) / size, point.y >= 0 ? point.y / size : -1, point.z >= 0 ? point.z / size : -1);
+            WorldBlock* pWorld = (point.y >= 0 && point.z >= 0 && point.y < size && point.z < size) ? findWorld(coord) : nullptr;
+            if (!pWorld) {
+                return false;
+            }
+            const SR_MATH_NS::IVector3 local = point - coord * size;
+            const int32_t index = WaterSimulation::GetIndex(local.x, local.y, local.z);
+            cell.height = pWorld->height[index];
+            cell.ground = pWorld->ground[index];
+            cell.mass = static_cast<float_t>(pWorld->mass[index]) / static_cast<float_t>(WaterSimulation::UNIT);
+            return true;
+        };
+
+        uint32_t quietTicks = 0;
+        uint32_t wakes = 0;
+        uint32_t tick = 0;
+        for (; tick < 8000 && quietTicks < 400; ++tick) {
+            simulation.Tick(boundary);
+
+            for (auto&& coord : simulation.GetCalmBlocks()) {
+                findWorld(coord)->mass = simulation.FindBlock(coord)->mass;
+                simulation.Deactivate(coord);
+            }
+            for (auto&& coord : simulation.GetWakeRequests()) {
+                if (findWorld(coord) && !simulation.FindBlock(coord)) {
+                    activate(coord);
+                    ++wakes;
+                }
+            }
+
+            quietTicks = simulation.GetBlocks().empty() ? quietTicks + 1 : 0;
+
+        }
+
+        int64_t finalMass = simulation.GetTotalMass();
+        for (auto&& worldBlock : world) {
+            if (!simulation.FindBlock(worldBlock.coord)) {
+                for (auto&& mass : worldBlock.mass) {
+                    finalMass += mass;
+                }
+            }
+        }
+
+        if (finalMass != totalMass) {
+            SR_ERROR("WaterTest::TestSleepingBlocks() : mass is not conserved across sleep and wake! Before: {}, after: {}", totalMass, finalMass);
+            return false;
+        }
+
+        if (quietTicks < 400) {
+            SR_ERROR("WaterTest::TestSleepingBlocks() : blocks keep waking each other! Wakes: {}", wakes);
+            return false;
+        }
+
+        SR_LOG("WaterTest::TestSleepingBlocks() : all blocks asleep after {} ticks, wakes: {}", tick, wakes);
 
         return true;
     }

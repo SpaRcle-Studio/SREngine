@@ -16,6 +16,8 @@ namespace SR_CORE_NS {
     /// Без порога тонкий слой растекался бы без конца, а равновесие дрожало бы от округления высот
     static constexpr float_t WATER_SIMULATION_MIN_DOWN_DIFFERENCE = 0.002f;
     static constexpr float_t WATER_SIMULATION_MIN_SPREAD_DIFFERENCE = 0.01f;
+    /// Доля свободного объёма неполной клетки, которую поток с инерцией наполняет через одну грань: все шесть - не больше её
+    static constexpr float_t WATER_SIMULATION_MOMENTUM_FREE_SHARE = 1.f / 6.f;
     /// Доля инерции у грани, по которой вода течёт против перепада
     static constexpr float_t WATER_SIMULATION_UNDRIVEN_INERTIA = 0.5f;
     /// Поток через грань не больше этого (в UNIT) - блок спокоен: меньше шага заполненности осевшего блока (1/255)
@@ -323,7 +325,9 @@ namespace SR_CORE_NS {
                 const float_t inflow = inFalling + inSpreading;
 
                 if (!boundaryCell.isReservoir) {
-                    if (outFalling + outSpreading > 0.f || inflow > 0.f) {
+                    /// Поток меньше порога затишья не будит: разбуженный им блок снова затих бы и будил соседа без конца
+                    const float_t calmFlow = static_cast<float_t>(WATER_SIMULATION_CALM_FLOW) / static_cast<float_t>(UNIT);
+                    if (outFalling + outSpreading > calmFlow || inflow > calmFlow) {
                         AddWakeRequest(SR_MATH_NS::IVector3(
                             WaterSimulationFloorDiv(point.x, Block::SIZE),
                             WaterSimulationFloorDiv(point.y, Block::SIZE),
@@ -347,12 +351,26 @@ namespace SR_CORE_NS {
 
             falling[direction] = fallingNow;
             if (1.f - other.ground >= WATER_SIMULATION_MIN_CAPACITY) {
-                /// Поток против перепада у свободной поверхности быстро гаснет: иначе инерция перехлёстывает воду через порог
-                /// растекания и она качается без конца. Под давлением знак перепада между соседями мелко скачет, там инерция нужна
-                const bool isPressured = self.mass >= 1.f - self.ground && other.mass >= 1.f - other.ground;
+                /// Поток у свободной поверхности против перепада быстро гаснет: иначе инерция перехлёстывает воду через порог
+                /// растекания. Инерция потока в неполную клетку - не больше её свободного объёма на грань: клетку наполняют
+                /// сразу несколько соседей, и разогнанные, они переполняли бы её, давление подскакивало бы на метры, и вода
+                /// качалась бы без конца. Под давлением (затопленный канал) инерция нужна целиком: знак перепада между
+                /// соседями там мелко скачет
+                const bool isTargetFull = other.mass >= 1.f - other.ground;
+                const bool isPressured = self.mass >= 1.f - self.ground && isTargetFull;
                 const bool isDriven = (self.height - other.height) + GetCellPotential(self) - GetCellPotential(other) > 0.f;
-                const float_t inertia = (isDriven || isPressured) ? m_inertia : m_inertia * WATER_SIMULATION_UNDRIVEN_INERTIA;
-                spreading[direction] = spreadingNow + pFlux[direction] * inertia;
+
+                if (!isDriven) {
+                    spreading[direction] = pFlux[direction] * m_inertia * (isPressured ? 1.f : WATER_SIMULATION_UNDRIVEN_INERTIA);
+                }
+                else if (!isTargetFull) {
+                    const float_t free = std::max(1.f - other.ground - other.mass, 0.f);
+                    const float_t limit = std::max(spreadingNow, free * WATER_SIMULATION_MOMENTUM_FREE_SHARE);
+                    spreading[direction] = std::min(spreadingNow + pFlux[direction] * m_inertia, limit);
+                }
+                else {
+                    spreading[direction] = spreadingNow + pFlux[direction] * m_inertia;
+                }
             }
 
             totalFalling += falling[direction];

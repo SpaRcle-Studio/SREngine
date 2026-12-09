@@ -10,8 +10,8 @@
 #include <Utils/Tests/TestManager.h>
 
 namespace SR_CORE_NS::Tests {
-    /// Симуляция воды на сетке: сохранение массы, падение, сообщающиеся сосуды, наклонная гравитация, резервуары,
-    /// пробуждение соседних блоков и засыпание.
+    /// Симуляция воды на сетке: сохранение массы, падение, сообщающиеся сосуды, наклонная гравитация и грунт с долями клеток,
+    /// резервуары, пробуждение соседних блоков и засыпание, в том числе блоками по очереди.
     class WaterTest : public SR_UTILS_NS::ITestController {
         SR_CLASS()
     public:
@@ -21,6 +21,8 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestFalling() const;
         SR_NODISCARD bool TestCommunicatingVessels() const;
         SR_NODISCARD bool TestTiltedGravity() const;
+        SR_NODISCARD bool TestDeepTiltedBowl() const;
+        SR_NODISCARD bool TestSleepingBlocks() const;
         SR_NODISCARD bool TestReservoir() const;
         SR_NODISCARD bool TestWakeRequest() const;
         SR_NODISCARD bool TestSleep() const;
