@@ -31,8 +31,8 @@ namespace SR_CORE_NS {
     static constexpr uint8_t WATER_SURFACE_MIN_FILL = 6;
     /// Мешей блоков симуляции, перестраиваемых за Update
     static constexpr uint32_t WATER_MAX_MESHES_PER_UPDATE = 8;
-    /// Тиков симуляции за Update не больше: при низкой частоте кадров симуляция замедляется, а не отнимает кадр
-    static constexpr uint32_t WATER_MAX_TICKS_PER_UPDATE = 1;
+    /// Выше поверхности ближе этого (м) камера включает толщу воды: ближняя плоскость может быть под водой
+    static constexpr float_t WATER_CAMERA_SURFACE_MARGIN = 0.5f;
     /// Меш блока перестраивается не чаще (с): тики симуляции меняют воду чаще, чем это заметно
     static constexpr float_t WATER_MESH_REBUILD_INTERVAL = 0.2f;
 
@@ -147,6 +147,10 @@ namespace SR_CORE_NS {
 
     /// ------------------------------------------ обновление ------------------------------------------
 
+    WaterSystem::~WaterSystem() {
+        StopSimulationWorker();
+    }
+
     void WaterSystem::Update(float_t dt) {
         SR_TRACY_ZONE;
 
@@ -155,6 +159,22 @@ namespace SR_CORE_NS {
         Terrain* pTerrain = GetTerrain();
         if (!pTerrain) {
             return;
+        }
+
+        if (m_isTickInFlight) {
+            if (!IsSimulationTickDone()) {
+                /// Тик ещё читает блоки воды: в этом кадре они только рисуются
+                m_simulationTime = std::min(m_simulationTime + dt, GetSimulationStep());
+
+                const SR_MATH_NS::IVector3 center = GetBlockOf(GetNearestPoint(*pTerrain, pTerrain->GetObserver().position));
+                UpdateMeshes(*pTerrain, dt);
+                UpdateSurface(*pTerrain);
+                UpdateSurfaceBlocks(*pTerrain, center);
+                UpdateUnderwater(*pTerrain);
+                return;
+            }
+
+            FinishSimulationTick(*pTerrain);
         }
 
         m_queries.SetValuesShader(m_waterShader);
@@ -181,6 +201,7 @@ namespace SR_CORE_NS {
     }
 
     void WaterSystem::OnDisable() {
+        StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
         DestroyMeshes();
@@ -193,6 +214,7 @@ namespace SR_CORE_NS {
     }
 
     void WaterSystem::OnDestroy() {
+        StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
         DestroyMeshes();
@@ -982,49 +1004,162 @@ namespace SR_CORE_NS {
         auto&& pChunkGenerator = terrain.GetChunkGenerator();
         m_simulation.SetVoxelHeight(pChunkGenerator ? pChunkGenerator->GetVoxelSize().y : 1.f);
 
-        const float_t step = 1.f / std::max(m_simulationRate, 1.f);
-        m_simulationTime = std::min(m_simulationTime + dt, step * static_cast<float_t>(WATER_MAX_TICKS_PER_UPDATE));
+        /// Тиков за Update не больше одного: при низкой частоте кадров симуляция замедляется, а не отнимает кадр
+        const float_t step = GetSimulationStep();
+        m_simulationTime = std::min(m_simulationTime + dt, step);
+        if (m_simulationTime < step) {
+            return;
+        }
 
-        const WaterSimulation::BoundaryFunction boundary = [this](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
-            return GetSimulationBoundary(point, cell);
-        };
+        m_simulationTime -= step;
+        StartSimulationTick();
+    }
 
-        while (m_simulationTime >= step && !m_simulation.GetBlocks().empty()) {
-            SR_TRACY_ZONE_N("Water simulation tick");
+    float_t WaterSystem::GetSimulationStep() const {
+        return 1.f / std::max(m_simulationRate, 1.f);
+    }
 
-            m_simulationTime -= step;
-            m_simulation.Tick(boundary);
+    void WaterSystem::StartSimulationTick() {
+        if (!m_simulationBoundary) {
+            m_simulationBoundary = [this](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
+                return GetSimulationBoundary(point, cell);
+            };
+        }
 
-            for (auto&& [coord, pSimulationBlock] : m_simulation.GetBlocks()) {
-                if (!pSimulationBlock->isChanged) {
-                    continue;
-                }
-                if (WaterBlock* pBlock = FindMutableBlock(coord)) {
-                    ApplySimulationBlock(terrain, *pBlock, *pSimulationBlock);
-                }
+        m_isTickInFlight = true;
+
+    #ifdef SR_THREADS_ALLOWED
+        if (!m_pSimulationWorker) {
+            m_isStopSimulationWorker = false;
+            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pSimulationWorker, &WaterSystem::SimulationWorkerStep, this)) {
+                SR_ERROR("WaterSystem::StartSimulationTick() : failed to create thread!");
+                m_pSimulationWorker = nullptr;
             }
-
-            for (auto&& coord : m_simulation.GetCalmBlocks()) {
-                const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(coord);
-                WaterBlock* pBlock = FindMutableBlock(coord);
-                if (pSimulationBlock && pBlock) {
-                    pBlock->sleepingMass = SR_UTILS_NS::RawPointerHolder<std::array<int32_t, WaterBlock::VOLUME>>(
-                        new std::array<int32_t, WaterBlock::VOLUME>(pSimulationBlock->mass)
-                    );
-                }
-                m_simulation.Deactivate(coord);
-            }
-
-            for (auto&& coord : m_simulation.GetWakeRequests()) {
-                WaterBlock* pBlock = FindMutableBlock(coord);
-                if (!pBlock) {
-                    continue;
-                }
-                pBlock->isSimulated = true;
-                pBlock->isFlooded = true;
-                ActivateSimulationBlock(*pBlock);
+            else {
+                m_pSimulationWorker->SetName("Water simulation");
             }
         }
+
+        if (m_pSimulationWorker) {
+            std::lock_guard lock(m_simulationMutex);
+            m_isTickRequested = true;
+            m_isTickDone = false;
+            m_simulationCondition.notify_all();
+            return;
+        }
+    #endif
+
+        SR_TRACY_ZONE_N("Water simulation tick");
+        m_simulation.Tick(m_simulationBoundary);
+
+        std::lock_guard lock(m_simulationMutex);
+        m_isTickDone = true;
+    }
+
+    bool WaterSystem::IsSimulationTickDone() const {
+        std::lock_guard lock(m_simulationMutex);
+        return m_isTickDone;
+    }
+
+    void WaterSystem::WaitSimulationTick() const {
+        if (!m_isTickInFlight) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        std::unique_lock lock(m_simulationMutex);
+        m_simulationCondition.wait(lock, [this]() {
+            return m_isTickDone || !m_pSimulationWorker;
+        });
+    }
+
+    void WaterSystem::FinishSimulationTick(const Terrain& terrain) {
+        if (!m_isTickInFlight) {
+            return;
+        }
+
+        WaitSimulationTick();
+        m_isTickInFlight = false;
+        ApplySimulationTick(terrain);
+    }
+
+    void WaterSystem::ApplySimulationTick(const Terrain& terrain) {
+        SR_TRACY_ZONE;
+
+        for (auto&& [coord, pSimulationBlock] : m_simulation.GetBlocks()) {
+            if (!pSimulationBlock->isChanged) {
+                continue;
+            }
+            if (WaterBlock* pBlock = FindMutableBlock(coord)) {
+                ApplySimulationBlock(terrain, *pBlock, *pSimulationBlock);
+            }
+        }
+
+        for (auto&& coord : m_simulation.GetCalmBlocks()) {
+            const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(coord);
+            WaterBlock* pBlock = FindMutableBlock(coord);
+            if (pSimulationBlock && pBlock) {
+                pBlock->sleepingMass = SR_UTILS_NS::RawPointerHolder<std::array<int32_t, WaterBlock::VOLUME>>(
+                    new std::array<int32_t, WaterBlock::VOLUME>(pSimulationBlock->mass)
+                );
+            }
+            m_simulation.Deactivate(coord);
+        }
+
+        for (auto&& coord : m_simulation.GetWakeRequests()) {
+            WaterBlock* pBlock = FindMutableBlock(coord);
+            if (!pBlock) {
+                continue;
+            }
+            pBlock->isSimulated = true;
+            pBlock->isFlooded = true;
+            ActivateSimulationBlock(*pBlock);
+        }
+    }
+
+    bool WaterSystem::SimulationWorkerStep() {
+        {
+            std::unique_lock lock(m_simulationMutex);
+            m_simulationCondition.wait(lock, [this]() {
+                return m_isTickRequested || m_isStopSimulationWorker;
+            });
+
+            if (m_isStopSimulationWorker) {
+                return false;
+            }
+
+            m_isTickRequested = false;
+        }
+
+        {
+            SR_TRACY_ZONE_N("Water simulation tick");
+            m_simulation.Tick(m_simulationBoundary);
+        }
+
+        std::lock_guard lock(m_simulationMutex);
+        m_isTickDone = true;
+        m_simulationCondition.notify_all();
+        return true;
+    }
+
+    void WaterSystem::StopSimulationWorker() {
+        {
+            std::lock_guard lock(m_simulationMutex);
+            m_isStopSimulationWorker = true;
+            m_simulationCondition.notify_all();
+        }
+
+        if (m_pSimulationWorker) {
+            m_pSimulationWorker->TryJoin();
+            m_pSimulationWorker->Free();
+            m_pSimulationWorker = nullptr;
+        }
+
+        std::lock_guard lock(m_simulationMutex);
+        m_isTickRequested = false;
+        m_isTickDone = false;
+        m_isTickInFlight = false;
     }
 
     bool WaterSystem::AddWater(const SR_MATH_NS::FVector3& position, float_t volume) {
@@ -1040,6 +1175,8 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        FinishSimulationTick(*pTerrain);
+
         pBlock->isSimulated = true;
         pBlock->isFlooded = true;
         ActivateSimulationBlock(*pBlock);
@@ -1051,6 +1188,8 @@ namespace SR_CORE_NS {
     }
 
     SR_UTILS_NS::String WaterSystem::GetSimulationInfo() const {
+        WaitSimulationTick();
+
         SR_UTILS_NS::String info;
         SR_UTILS_NS::FormatTo(info, "active blocks: {}\n", m_simulation.GetBlocks().size());
 
@@ -1755,7 +1894,18 @@ namespace SR_CORE_NS {
         const float_t depth = GetLocalDepth(terrain, observer);
         const bool isUnderwater = depth > 0.f && GetLocalFill(terrain, observer) > 0.f;
 
-        SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_CAMERA_NAME, isUnderwater ? 1.f : 0.f, isUnderwater ? depth : 0.f, 0.f, 0.f);
+        /// Камера над самой поверхностью: ближняя плоскость уже под водой, линию раздела рисует шейдер толщи
+        bool isNearSurface = isUnderwater;
+        if (!isUnderwater && depth > -WATER_CAMERA_SURFACE_MARGIN) {
+            const SR_MATH_NS::FVector3 up = terrain.GetShape() == TerrainShape::Sphere
+                ? (observer - terrain.GetSphereCenter()).Normalized()
+                : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+            const SR_MATH_NS::FVector3 below = observer - up * WATER_CAMERA_SURFACE_MARGIN;
+            isNearSurface = GetLocalDepth(terrain, below) > 0.f && GetLocalFill(terrain, below) > 0.f;
+        }
+
+        SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_CAMERA_NAME, isNearSurface ? 1.f : 0.f, isNearSurface ? depth : 0.f, 0.f, 0.f);
+        const bool isVolumeNeeded = isNearSurface;
 
         if (m_underwaterMaterial.empty()) {
             DestroyVolume();
@@ -1790,10 +1940,12 @@ namespace SR_CORE_NS {
             m_volumeMesh->SetUseColorBuffer(false);
             BuildVolumeMesh();
 
-            m_volumeObject->SetEnabled(isUnderwater);
+            m_volumeObject->SetEnabled(isVolumeNeeded);
+            m_isVolumeEnabled = isVolumeNeeded;
         }
-        else if (isUnderwater != m_isCameraUnderwater) {
-            m_volumeObject->SetEnabled(isUnderwater);
+        else if (isVolumeNeeded != m_isVolumeEnabled) {
+            m_volumeObject->SetEnabled(isVolumeNeeded);
+            m_isVolumeEnabled = isVolumeNeeded;
         }
 
         m_isCameraUnderwater = isUnderwater;

@@ -15,6 +15,7 @@
 #include <Utils/ECS/GameObject.h>
 #include <Utils/Types/FlatHashMap.h>
 #include <Utils/Types/RawPointerHolder.h>
+#include <Utils/Types/Thread.h>
 
 namespace SR_GTYPES_NS {
     class ProceduralMesh;
@@ -84,6 +85,7 @@ namespace SR_CORE_NS {
     /// удалении, а яма в стороне сухая.
     /// С simulate правка плотности загруженного блока не заливает его сразу, а включает в нём симуляцию: вода течёт в
     /// выкопанное из водоёма (резервуар постоянного уровня), падает и растекается; затихший блок засыпает с её результатом.
+    /// Тик симуляции идёт в рабочем потоке от конца Update до следующего: пока он идёт, блоки воды и симуляция не меняются.
     /// С meshMaterial воду блоков симуляции рисует их меш (WaterMeshBuilder), сетка колец в этих блоках отбрасывается.
     /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial;
     /// где заливка разошлась с водоёмом, шейдер берёт её результат по столбцам блоков с правками (ShaderGlobals).
@@ -93,6 +95,8 @@ namespace SR_CORE_NS {
         using Super = SR_UTILS_NS::Component;
         SR_CLASS()
     public:
+        ~WaterSystem() override;
+
         void Update(float_t dt) override;
         void OnDisable() override;
         void OnDestroy() override;
@@ -155,6 +159,17 @@ namespace SR_CORE_NS {
         bool FloodTo(WaterBlock& block, int32_t index, float_t level, float_t voxelHeight);
 
         void UpdateSimulation(Terrain& terrain, float_t dt);
+        SR_NODISCARD float_t GetSimulationStep() const;
+        /// Тик в рабочем потоке; без потоков - сразу
+        void StartSimulationTick();
+        SR_NODISCARD bool IsSimulationTickDone() const;
+        void WaitSimulationTick() const;
+        /// Ждёт тик, если он идёт, и применяет его результат: после этого блоки воды и симуляцию можно менять
+        void FinishSimulationTick(const Terrain& terrain);
+        /// Результат тика: вода изменившихся блоков, уснувшие и разбуженные блоки
+        void ApplySimulationTick(const Terrain& terrain);
+        bool SimulationWorkerStep();
+        void StopSimulationWorker();
         /// Включает блок в симуляцию; уже активный только обновляет грунт и резервуары, его вода остаётся
         void ActivateSimulationBlock(WaterBlock& block);
         /// Вода блока из результата симуляции: заполненность, уровни, столбцы поверхности
@@ -280,6 +295,16 @@ namespace SR_CORE_NS {
         WaterSimulation m_simulation;
         /// Накопленное время до следующего тика симуляции
         float_t m_simulationTime = 0.f;
+        WaterSimulation::BoundaryFunction m_simulationBoundary;
+        SR_HTYPES_NS::Thread::Ptr m_pSimulationWorker = nullptr;
+        mutable std::mutex m_simulationMutex;
+        mutable std::condition_variable m_simulationCondition;
+        /// Тик запущен и его результат ещё не применён
+        bool m_isTickInFlight = false;
+        /// Под m_simulationMutex
+        bool m_isTickRequested = false;
+        bool m_isTickDone = false;
+        bool m_isStopSimulationWorker = false;
         uint64_t m_densityRevision = 0;
         uint64_t m_nextVersion = 0;
         bool m_isFloodDirty = false;
@@ -315,6 +340,7 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::GameObject::Ptr m_volumeObject;
         SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> m_volumeMesh;
         bool m_isCameraUnderwater = false;
+        bool m_isVolumeEnabled = false;
 
     };
 }

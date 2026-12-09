@@ -33,6 +33,7 @@ DepthTest true;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/water.srsl>
 
 // Цвет света, рассеянного толщей воды у мелководья и на глубине
 [[uniform], [public]] vec4 shallowColor = vec4(0.06, 0.22, 0.20, 1.0);
@@ -296,19 +297,6 @@ vec3 waterNormal(vec3 position, vec3 up, float detail) {
     return normalize(up - tangential);
 }
 
-// Сетка ярких линий: изоповерхность гладкого поля, рассечённая дном
-float waterCausticLayer(vec3 p, float time) {
-    vec3 warped = p + 0.6 * sin(p.yzx * 1.3 + vec3(time, time * 0.8, time * 1.2));
-    float field = (sin(warped.x) + sin(warped.y) + sin(warped.z)) / 3.0;
-    return pow(1.0 - abs(field), 10.0);
-}
-
-float waterCaustics(vec3 position) {
-    float time = TIME * 0.001;
-    vec3 p = position / max(causticScale, 0.05) * 6.2831853;
-    return waterCausticLayer(p, time) * 0.6 + waterCausticLayer(p * 1.7 + vec3(5.0, 3.0, 7.0), time * 1.3) * 0.4;
-}
-
 void fragment() {
     vec3 position = waterPosition;
     vec3 up = waterUp(position);
@@ -340,6 +328,12 @@ void fragment() {
             levelError = abs(length(position) - level);
         }
         if (levelError > 0.5 + waterDistance * waterDistance * 1.5e-7) {
+            discard;
+        }
+
+        // Луч под горизонтом пересекает сферу уровня дважды: с камеры над водой дальнее пересечение видно снизу, и там, где
+        // за ним небо, а не дно, оно легло бы светлой полосой поверх воды у горизонта
+        if (worldIsSphere() && length(WORLD_SHAPE.xyz) > level && dot(toCamera, up) < 0.0) {
             discard;
         }
     }
@@ -428,7 +422,7 @@ void fragment() {
     vec3 caustics = vec3(0.0);
     if (side > 0.0 && causticStrength > 0.0 && wall < 0.5) {
         vec3 floorPosition = position + viewDir * thickness;
-        float causticLight = waterCaustics(floorPosition) * causticStrength * exp(-depth * absorption) * smoothstep(0.0, 0.3, depth);
+        float causticLight = waterCaustics(floorPosition, causticScale) * causticStrength * exp(-depth * absorption) * smoothstep(0.0, 0.3, depth);
         caustics = sunLight * causticLight * clamp(dot(up, toSun), 0.0, 1.0) * transmittance * (1.0 - fresnel);
     }
 

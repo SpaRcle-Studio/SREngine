@@ -1,6 +1,8 @@
 // Толща воды вокруг камеры под водой (WaterSystem, слой после поверхности воды): окрашивает и гасит сцену и поверхность
-// над камерой по пути луча в воде. Меш - сфера вокруг камеры, закрывающая экран.
-// waterCamera (ShaderGlobals): x - 1 под водой, y - глубина камеры под поверхностью водоёма (м).
+// над камерой по пути луча в воде, добавляет каустики на дно. Меш - сфера вокруг камеры, закрывающая экран.
+// waterCamera (ShaderGlobals): x - 1 камера в воде или у поверхности, y - глубина камеры под поверхностью водоёма (м),
+// выше поверхности - отрицательная. Под водой ли пиксель, решает точка его луча на ближней плоскости: у камеры,
+// пересекающей поверхность, вода - только ниже линии раздела.
 
 ShaderType Spatial;
 
@@ -22,6 +24,7 @@ DepthTest false;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/water.srsl>
 
 [[uniform(SHARED)]] vec4 waterCamera;
 
@@ -31,6 +34,13 @@ DepthTest false;
 [[uniform], [public]] vec4 extinction = vec4(0.30, 0.12, 0.10, 0.0);
 // Множитель ослабления освещения с глубиной камеры
 [[uniform], [public]] float lightFalloff = 0.6;
+// Яркость и размер ячейки каустик на дне (как у шейдера поверхности)
+[[uniform], [public]] float causticStrength = 0.5;
+[[uniform], [public]] float causticScale = 1.5;
+// Ширина линии раздела воды и воздуха на ближней плоскости в долях расстояния до неё
+[[uniform], [public]] float waterLineWidth = 0.015;
+// Цвет линии раздела: плёнка воды на объективе
+[[uniform], [public]] vec4 waterLineColor = vec4(0.02, 0.06, 0.07, 0.85);
 
 [[shared]] vec3 volumeWorldPosition;
 
@@ -46,18 +56,28 @@ void fragment() {
     }
 
     vec3 viewDir = normalize(volumeWorldPosition - VIEW_POSITION);
+    vec3 up = worldCameraUp();
+
+    // Глубина точки луча на ближней плоскости: до неё от камеры доли метра, поверхность там плоская
+    float nearDistance = CAMERA_NEAR / max(dot(viewDir, VIEW_DIRECTION), 0.001);
+    float pixelDepth = waterCamera.y - dot(viewDir, up) * nearDistance;
+    if (pixelDepth <= 0.0) {
+        discard;
+    }
+
     float cameraDepth = max(waterCamera.y, 0.0);
 
     float sceneDistance = 1000000.0;
+    vec3 sceneOffset = vec3(0.0);
 #ifdef SR_DEFINE_TRANSPARENT_PASS
     vec2 screenUV = FRAG_COORD.xy / vec2(textureSize(positionMap, 0));
     float sceneCoverage = textureLod(coverageMap, screenUV, 0.0).r;
     vec4 scenePosition = textureLod(positionMap, screenUV, 0.0);
     sceneDistance = gbufferDistance(scenePosition, sceneCoverage);
+    sceneOffset = gbufferRelativePosition(scenePosition, sceneCoverage);
 #endif
 
     // Путь луча в воде - до сцены или до поверхности водоёма над камерой
-    vec3 up = worldCameraUp();
     float surfaceDistance = 1000000.0;
     if (worldIsSphere()) {
         vec3 fromCenter = -WORLD_SHAPE.xyz;
@@ -80,6 +100,21 @@ void fragment() {
     // Буфер смешивается одной альфой: ослабление фона - по среднему каналу, разница каналов - в цвете толщи
     float alpha = 1.0 - transmittance.g;
     vec3 color = scatterColor.rgb * light * (vec3(1.0) - transmittance);
+
+    // Каустики: свет, собранный волнами, - на сцене под водой, ослабленный толщей над ней и до камеры
+    if (sceneDistance < surfaceDistance && causticStrength > 0.0) {
+        float sceneDepth = waterCamera.y - dot(sceneOffset, up);
+        vec3 sunDown = SUN_COLOR * SUN_INTENSITY * clamp(dot(up, toSun), 0.0, 1.0);
+        float causticLight = waterCaustics(worldProceduralPosition(sceneOffset + VIEW_POSITION), causticScale) * causticStrength
+            * smoothstep(0.0, 0.3, sceneDepth);
+        color = color + sunDown * causticLight * exp(-extinction.rgb * max(sceneDepth, 0.0)) * transmittance;
+    }
+
+    // Линия раздела: плёнка воды на ближней плоскости у поверхности
+    float waterLine = 1.0 - smoothstep(0.0, max(waterLineWidth, 0.0001) * nearDistance, pixelDepth);
+    float lineAlpha = waterLine * waterLineColor.a;
+    color = color * (1.0 - lineAlpha) + waterLineColor.rgb * light * lineAlpha;
+    alpha = alpha + (1.0 - alpha) * lineAlpha;
 
     COLOR = vec4(color, alpha);
 

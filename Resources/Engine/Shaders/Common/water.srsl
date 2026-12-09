@@ -1,0 +1,21 @@
+// Общие функции шейдеров воды (Water/water-surface.srsl, Water/water-underwater.srsl).
+// Подключается из нескольких файлов одного шейдера: guard.
+
+#ifndef SR_WATER_SRSL
+#define SR_WATER_SRSL
+
+// Сетка ярких линий: изоповерхность гладкого поля, рассечённая дном
+float waterCausticLayer(vec3 p, float time) {
+    vec3 warped = p + 0.6 * sin(p.yzx * 1.3 + vec3(time, time * 0.8, time * 1.2));
+    float field = (sin(warped.x) + sin(warped.y) + sin(warped.z)) / 3.0;
+    return pow(1.0 - abs(field), 10.0);
+}
+
+// Яркость каустик в точке дна; position - относительно центра планеты (worldProceduralPosition), scale - размер ячейки, м
+float waterCaustics(vec3 position, float scale) {
+    float time = TIME * 0.001;
+    vec3 p = position / max(scale, 0.05) * 6.2831853;
+    return waterCausticLayer(p, time) * 0.6 + waterCausticLayer(p * 1.7 + vec3(5.0, 3.0, 7.0), time * 1.3) * 0.4;
+}
+
+#endif
