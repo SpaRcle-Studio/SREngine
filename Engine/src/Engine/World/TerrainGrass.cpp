@@ -6,6 +6,8 @@
 #include <Engine/World/Terrain.h>
 #include <Engine/World/TerrainGrassBender.h>
 
+#include <Graphics/Render/RenderScene.h>
+
 #include <Utils/ECS/GameObject.h>
 #include <Utils/FileSystem/PathDataAccessor.h>
 #include <Utils/Platform/Platform.h>
@@ -202,13 +204,14 @@ namespace SR_CORE_NS {
         for (auto&& pRenderer : m_renderers) {
             if (pRenderer) {
                 pRenderer->ClearInstances();
+                pRenderer->SetBatch(TerrainGrassBatch::Ptr());
             }
         }
 
         m_renderers.clear();
         m_generations.clear();
         m_sources.clear();
-        m_retiredRenderers.clear();
+        m_pLeader = nullptr;
         m_trails.clear();
         m_benderData.clear();
         if (m_pBenders) {
@@ -383,8 +386,6 @@ namespace SR_CORE_NS {
         if (m_renderers.find(pRenderer) == m_renderers.end()) {
             m_renderers.emplace_back(pRenderer);
         }
-        /// Активный рендерер сам досвобождает старые буферы в UpdateLod
-        m_retiredRenderers.erase_if([&](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
 
         pRenderer->SetCastShadows(m_castShadows);
         pRenderer->SetUseColorBuffer(false);
@@ -394,6 +395,11 @@ namespace SR_CORE_NS {
         }
         pRenderer->SetBenders(m_pBenders);
         pRenderer->SetUpDirection(pMesh->data.up);
+
+        if (!m_pBatch) {
+            m_pBatch = new TerrainGrassBatch();
+        }
+        pRenderer->SetBatch(m_pBatch);
 
         Source& source = m_sources[pRenderer.Get()];
         source.isApplied = false;
@@ -580,8 +586,10 @@ namespace SR_CORE_NS {
         m_sources.erase(pRenderer.Get());
         m_renderers.erase_if([&](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pItem) { return pItem == pRenderer; });
 
-        if (!pRenderer->FreeRetired()) {
-            m_retiredRenderers.emplace_back(pRenderer);
+        /// Участок общего буфера освобождается, когда его перестанут читать закешированные командные буферы
+        pRenderer->SetBatch(TerrainGrassBatch::Ptr());
+        if (m_pLeader == pRenderer) {
+            m_pLeader = nullptr;
         }
     }
 
@@ -623,10 +631,7 @@ namespace SR_CORE_NS {
         }
 
         UpdateBenders(dt, terrain.GetTerrainOrigin());
-
-        m_retiredRenderers.erase_if([](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer) {
-            return !pRenderer || pRenderer->FreeRetired();
-        });
+        UpdateLeader();
 
         /// ---- LOD / отсечение по ячейкам
         const auto observer = terrain.GetObserver();
@@ -838,15 +843,41 @@ namespace SR_CORE_NS {
         if (m_pBenders) {
             m_pBenders->SetBenders(m_benderData);
         }
+    }
 
-        /// SSBO текущего кадра заливается при обновлении uniform'ов рендерера, там же выставляется количество точек
-        const uint32_t count32 = static_cast<uint32_t>(count);
-        if (count32 > 0 || count32 != m_lastBendersCount) {
+    void TerrainGrass::UpdateLeader() {
+        if (!m_pBatch) {
+            return;
+        }
+
+        const auto isInRenderQueue = [](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer) {
+            return pRenderer && pRenderer->IsActive() && pRenderer->IsRenderObjectRegistered() && !pRenderer->IsWaitReRegister();
+        };
+
+        if (!isInRenderQueue(m_pLeader)) {
+            SR_HTYPES_NS::Ref<TerrainGrassRenderer> pLeader;
             for (auto&& pRenderer : m_renderers) {
-                pRenderer->MarkUniformsDirty();
+                if (isInRenderQueue(pRenderer)) {
+                    pLeader = pRenderer;
+                    break;
+                }
+            }
+
+            if (pLeader != m_pLeader) {
+                m_pLeader = pLeader;
+                m_pBatch->SetLeader(m_pLeader.Get());
+                if (m_pLeader) {
+                    if (auto&& pRenderScene = m_pLeader->TryGetRenderScene()) {
+                        pRenderScene->SetDirty();
+                    }
+                }
             }
         }
-        m_lastBendersCount = count32;
+
+        /// SSBO текущего кадра (приминающие точки, положения чанков) заливаются при обновлении uniform'ов ведущего
+        if (m_pLeader) {
+            m_pLeader->MarkUniformsDirty();
+        }
     }
 
     TerrainGrass::Result TerrainGrass::Generate(const Settings& settings, Task&& task) {

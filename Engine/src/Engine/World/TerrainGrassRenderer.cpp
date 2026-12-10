@@ -24,8 +24,7 @@ namespace SR_CORE_NS {
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom2, SR_UTILS_NS::VertexAttributeFormat::UNorm8, 4)
         .SetInstanced(true);
 
-    static const SR_UTILS_NS::StringAtom SHADER_GRASS_ORIGIN = "grassOrigin";
-    static const SR_UTILS_NS::StringAtom SHADER_GRASS_UP = "grassUp";
+    static const SR_UTILS_NS::StringAtom SHADER_GRASS_CHUNKS_SSBO = "grassChunks";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FULL_DENSITY_DISTANCE = "grassFullDensityDistance";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_MAX_DISTANCE = "grassMaxDistance";
     static const SR_UTILS_NS::StringAtom SHADER_GRASS_FALLOFF = "grassFalloff";
@@ -117,10 +116,8 @@ namespace SR_CORE_NS {
             m_cellLevels.clear();
             m_cellDistances.clear();
             m_ranges.clear();
+            /// Участок в общем буфере освободит ближайшая отрисовка травы
             m_isDataDirty = true;
-            /// Пустой рендерер больше не рисуется, и Draw() не вызовется - буфер уходит в retired здесь,
-            /// а освобождается в UpdateLod(), когда все кадры свапчейна пересоберутся
-            Calculate();
         }
         MarkRenderDirty();
     }
@@ -151,12 +148,6 @@ namespace SR_CORE_NS {
 
         {
             std::lock_guard lock(m_mutex);
-
-            /// Draw() не вызывается у пустых и выключенных рендереров, поэтому старые буферы досвобождаются и здесь.
-            /// Каждый кадр свапчейна после SetDirty() пересобирает командный буфер, так что смена индекса кадра безопасна.
-            if (!m_retiredVBOs.empty() && (m_ranges.empty() || !IsActive())) {
-                FreeRetiredVBOs(TryGetPipeline());
-            }
 
             if (!(m_lodParams == params)) {
                 m_lodParams = params;
@@ -271,49 +262,6 @@ namespace SR_CORE_NS {
         }
     }
 
-    void TerrainGrassRenderer::Calculate() {
-        if (!m_isDataDirty) {
-            return;
-        }
-
-        SR_TRACY_ZONE;
-
-        m_isDataDirty = false;
-
-        /// Старый буфер нельзя ни перезаписывать, ни удалять сразу: на него ссылаются закешированные командные
-        /// буферы других кадров свапчейна. Он освобождается в FreeRetiredVBOs(), когда все кадры перезаписаны.
-        if (m_VBO != SR_ID_INVALID) {
-            m_retiredVBOs.emplace_back(RetiredVBO { .VBO = m_VBO });
-            m_VBO = SR_ID_INVALID;
-        }
-
-        if (m_pendingInstances.empty()) {
-            m_uploadedCount = 0;
-            return;
-        }
-
-        auto&& pPipeline = GetPipeline();
-        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
-            m_isDataDirty = true;
-            return;
-        }
-
-        SRAssert(TerrainGrassInstanceLayout.GetStride() == sizeof(TerrainGrassInstance));
-        const uint64_t size = m_pendingInstances.size() * sizeof(TerrainGrassInstance);
-        m_VBO = pPipeline->AllocateVBO(SR_ID_INVALID, size, m_pendingInstances.data());
-
-        if (m_VBO == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
-            SR_ERROR("TerrainGrassRenderer::Calculate() : failed to allocate grass instance buffer! Instances: {}", m_pendingInstances.size());
-            m_uploadedCount = 0;
-            return;
-        }
-
-        m_uploadedCount = static_cast<uint32_t>(m_pendingInstances.size());
-
-        /// Данные уже на GPU, копия на CPU больше не нужна.
-        SR_UTILS_NS::Vector<TerrainGrassInstance>().swap(m_pendingInstances);
-    }
-
     bool TerrainGrassRenderer::Bind() {
         /// Все рендереры травы имеют одинаковый (пустой) GetVBO(), поэтому RenderQueue вызывает Bind()
         /// только у первого из них. Реальная привязка инстанс-буфера происходит в Draw().
@@ -323,7 +271,20 @@ namespace SR_CORE_NS {
     void TerrainGrassRenderer::Draw() {
         SR_TRACY_ZONE;
 
-        if (m_hasErrors || m_isSuppressed) SR_UNLIKELY_ATTRIBUTE {
+        if (m_hasErrors) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        TerrainGrassBatch::Ptr pBatch;
+        TerrainGrassLodParams lodParams;
+        {
+            std::lock_guard lock(m_mutex);
+            pBatch = m_pBatch;
+            lodParams = m_lodParams;
+        }
+
+        /// Всю траву рисует ведущий рендерер, его собственный запрет показа учитывает TerrainGrassBatch
+        if (!pBatch || !pBatch->IsLeader(this)) {
             return;
         }
 
@@ -334,63 +295,62 @@ namespace SR_CORE_NS {
             return;
         }
 
-        static SR_THREAD_LOCAL SR_UTILS_NS::Vector<DrawRange> ranges;
-        uint32_t uploadedCount = 0;
-        int32_t VBO = SR_ID_INVALID;
-        TerrainGrassLodParams lodParams;
-        {
-            std::lock_guard lock(m_mutex);
-            Calculate();
-            /// Текущий кадр перезаписывается и больше не будет ссылаться на старые буферы
-            FreeRetiredVBOs(pPipeline);
-
-            if (m_VBO == SR_ID_INVALID || m_uploadedCount == 0 || m_ranges.empty()) {
-                return;
-            }
-            ranges = m_ranges;
-            uploadedCount = m_uploadedCount;
-            VBO = m_VBO;
-            lodParams = m_lodParams;
-        }
-
         const bool isCurvedCards = isCards && lodParams.curvedCards;
         auto&& IBOs = isCards ? (isCurvedCards ? m_curvedCardIBOs : m_cardIBOs) : m_IBOs;
         const uint32_t cardQuadIndices = isCurvedCards ? SR_TERRAIN_GRASS_CURVED_CARD_QUAD_INDICES : SR_TERRAIN_GRASS_CARD_QUAD_INDICES;
 
-        pPipeline->BindVBO(VBO, 0, SR_GRAPH_NS::VertexInputRate::Instance);
+        std::array<uint32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> indexCounts = { };
+        for (uint32_t tier = 0; tier < SR_TERRAIN_GRASS_SEGMENT_TIERS; ++tier) {
+            /// Индексы ступени упорядочены от верхушки к корню, поэтому травинка из segments сегментов - их префикс
+            indexCounts[tier] = isCards ? lodParams.GetTierCardQuads(tier) * cardQuadIndices : (4 * lodParams.GetTierSegments(tier) - 2) * 3;
+        }
 
+        if (!pBatch->Prepare(pPipeline, indexCounts)) {
+            return;
+        }
+
+        pPipeline->BindVBO(pBatch->GetInstancesVBO(), 0, SR_GRAPH_NS::VertexInputRate::Instance);
+
+        const int32_t commandsVBO = pBatch->GetCommandsVBO();        auto&& commands = pBatch->GetCommands();
         bool isFirst = true;
-        uint32_t boundTier = SR_UINT32_MAX;
 
-        for (auto&& range : ranges) {
-            if (range.start >= uploadedCount || range.tier >= SR_TERRAIN_GRASS_SEGMENT_TIERS) SR_UNLIKELY_ATTRIBUTE {
+        const auto draw = [&](uint32_t indexCount) {
+            if (!isFirst) {
+                pPipeline->DrawIndices(indexCount);
+                return true;
+            }
+            /// Первый вызов привязывает UBO/дескрипторы, остальные рисуются с тем же состоянием
+            SR_GRAPH_NS::DrawRenderObject(this, indexCount, m_virtualUBO, m_virtualDescriptor, m_dirtyMaterial, m_hasErrors);
+            isFirst = false;
+            return !m_hasErrors;
+        };
+
+        for (uint32_t tier = 0; tier < SR_TERRAIN_GRASS_SEGMENT_TIERS; ++tier) {
+            auto&& draws = pBatch->GetTier(tier);
+            if (draws.count == 0) {
                 continue;
             }
 
-            const uint32_t count = std::min(range.count, uploadedCount - range.start);
-            pPipeline->SetDrawInstancesCount(count, range.start);
+            pPipeline->BindIBO(static_cast<uint32_t>(IBOs[tier]));
 
-            if (boundTier != range.tier) {
-                pPipeline->BindIBO(static_cast<uint32_t>(IBOs[range.tier]));
-                boundTier = range.tier;
-            }
-
-            /// Индексы ступени упорядочены от верхушки к корню, поэтому травинка из segments сегментов - их префикс
-            uint32_t indexCount = (4 * lodParams.GetTierSegments(range.tier) - 2) * 3;
-            if (isCards) {
-                indexCount = lodParams.GetTierCardQuads(range.tier) * cardQuadIndices;
-            }
-
-            if (isFirst) {
-                /// Первый вызов привязывает UBO/дескрипторы, остальные диапазоны рисуются с тем же состоянием.
-                SR_GRAPH_NS::DrawRenderObject(this, indexCount, m_virtualUBO, m_virtualDescriptor, m_dirtyMaterial, m_hasErrors);
-                isFirst = false;
-                if (m_hasErrors) SR_UNLIKELY_ATTRIBUTE {
+            if (commandsVBO != SR_ID_INVALID) {
+                pPipeline->SetDrawIndirectBuffer(commandsVBO, draws.first * sizeof(TerrainGrassDrawCommand), draws.count);
+                const bool isDrawn = draw(indexCounts[tier]);
+                pPipeline->SetDrawIndirectBuffer(SR_ID_INVALID);
+                if (!isDrawn) SR_UNLIKELY_ATTRIBUTE {
                     break;
                 }
+                continue;
             }
-            else {
-                pPipeline->DrawIndices(indexCount);
+
+            bool isDrawn = true;
+            for (uint32_t i = 0; i < draws.count && isDrawn; ++i) {
+                auto&& command = commands[draws.first + i];
+                pPipeline->SetDrawInstancesCount(command.instanceCount, command.firstInstance);
+                isDrawn = draw(command.indexCount);
+            }
+            if (!isDrawn) SR_UNLIKELY_ATTRIBUTE {
+                break;
             }
         }
 
@@ -540,21 +500,19 @@ namespace SR_CORE_NS {
     void TerrainGrassRenderer::UseModelMatrix(SR_GTYPES_NS::Shader& shader) {
         Super::UseModelMatrix(shader);
 
-        SR_MATH_NS::FVector3 origin;
-        if (auto&& pTransform = GetTransform()) SR_LIKELY_ATTRIBUTE {
-            origin = pTransform->GetMatrix().GetTranslate();
-        }
-
         TerrainGrassLodParams params;
-        SR_MATH_NS::FVector3 up;
+        TerrainGrassBatch::Ptr pBatch;
         {
             std::lock_guard lock(m_mutex);
             params = m_lodParams;
-            up = m_up;
+            pBatch = m_pBatch;
         }
 
-        shader.SetVec3(SHADER_GRASS_ORIGIN, origin);
-        shader.SetVec3(SHADER_GRASS_UP, up);
+        /// Положения чанков меняются без перезаписи командного буфера (сдвиг начала координат)
+        if (pBatch) {
+            SR_MAYBE_UNUSED_VAR pBatch->PrepareChunks(GetPipeline());
+        }
+
         shader.SetFloat(SHADER_GRASS_FULL_DENSITY_DISTANCE, params.fullDensityDistance);
         shader.SetFloat(SHADER_GRASS_MAX_DISTANCE, params.maxDistance);
         shader.SetFloat(SHADER_GRASS_FALLOFF, params.falloff);
@@ -598,6 +556,44 @@ namespace SR_CORE_NS {
         if (ssbo != SR_ID_INVALID) {
             GetPipeline()->GetCurrentShader()->BindSSBO(SHADER_GRASS_BENDERS_SSBO, static_cast<uint32_t>(ssbo));
         }
+
+        TerrainGrassBatch::Ptr pBatch;
+        {
+            std::lock_guard lock(m_mutex);
+            pBatch = m_pBatch;
+        }
+
+        const int32_t chunksSSBO = pBatch ? pBatch->PrepareChunks(GetPipeline()) : SR_ID_INVALID;
+        if (chunksSSBO != SR_ID_INVALID) {
+            GetPipeline()->GetCurrentShader()->BindSSBO(SHADER_GRASS_CHUNKS_SSBO, static_cast<uint32_t>(chunksSSBO));
+        }
+    }
+
+    void TerrainGrassRenderer::SetBatch(const TerrainGrassBatch::Ptr& pBatch) {
+        TerrainGrassBatch::Ptr pOld;
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_pBatch == pBatch) {
+                return;
+            }
+            pOld = m_pBatch;
+            m_pBatch = pBatch;
+        }
+
+        if (pOld) {
+            pOld->Remove(this);
+        }
+        if (pBatch) {
+            SR_MAYBE_UNUSED_VAR pBatch->Add(this);
+        }
+
+        MarkMaterialDirty();
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::OnDestroy() {
+        SetBatch(TerrainGrassBatch::Ptr());
+        Super::OnDestroy();
     }
 
     void TerrainGrassRenderer::SetBenders(const TerrainGrassBenders::Ptr& pBenders) {
@@ -724,41 +720,6 @@ namespace SR_CORE_NS {
         return SR_UTILS_NS::VertexLayoutDescriptionsRef(TerrainGrassInstanceLayout);
     }
 
-    bool TerrainGrassRenderer::FreeRetired() {
-        std::lock_guard lock(m_mutex);
-        FreeRetiredVBOs(TryGetPipeline());
-        return m_retiredVBOs.empty();
-    }
-
-    void TerrainGrassRenderer::FreeRetiredVBOs(SR_GRAPH_NS::Pipeline* pPipeline) {
-        if (m_retiredVBOs.empty() || !pPipeline) {
-            return;
-        }
-
-        const uint32_t framesCount = SR_MATH_NS::Clamp<uint32_t>(pPipeline->GetSwapchainImagesCount(), 1, SR_MAX_FRAMES_IN_FLIGHT);
-        const uint32_t frame = std::min<uint32_t>(pPipeline->GetCurrentImageIndex(), framesCount - 1);
-
-        for (auto pIt = m_retiredVBOs.begin(); pIt != m_retiredVBOs.end(); ) {
-            pIt->rebuiltFrames.set(frame);
-
-            bool isFree = true;
-            for (uint32_t i = 0; i < framesCount; ++i) {
-                if (!pIt->rebuiltFrames.test(i)) {
-                    isFree = false;
-                    break;
-                }
-            }
-
-            if (isFree) {
-                pPipeline->FreeVBO(&pIt->VBO);
-                pIt = m_retiredVBOs.erase(pIt);
-            }
-            else {
-                ++pIt;
-            }
-        }
-    }
-
     void TerrainGrassRenderer::FreeVideoMemory() {
         SR_TRACY_ZONE;
 
@@ -766,15 +727,6 @@ namespace SR_CORE_NS {
 
         {
             std::lock_guard lock(m_mutex);
-
-            if (m_VBO != SR_ID_INVALID) {
-                GetPipeline()->FreeVBO(&m_VBO);
-            }
-
-            for (auto&& retired : m_retiredVBOs) {
-                GetPipeline()->FreeVBO(&retired.VBO);
-            }
-            m_retiredVBOs.clear();
 
             for (auto&& IBO : m_IBOs) {
                 if (IBO != SR_ID_INVALID) {
@@ -794,8 +746,6 @@ namespace SR_CORE_NS {
                 }
             }
 
-            m_uploadedCount = 0;
-            /// Если данные ещё не были залиты, они останутся в m_pendingInstances. Иначе их нужно сгенерировать заново.
             m_isDataDirty = !m_pendingInstances.empty();
         }
 

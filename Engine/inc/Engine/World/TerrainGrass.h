@@ -167,6 +167,8 @@ namespace SR_CORE_NS {
         /// Перегенерация изменит видимую траву чанка. Для неизменного результата переносит точку генерации в observer
         SR_NODISCARD static bool IsRegenerationNeeded(Source& source, const SR_MATH_NS::FVector3& observer, float_t threshold, float_t instanceMaxDistance);
         void UpdateRegeneration(const SR_MATH_NS::FVector3& observer);
+        /// Ведущий рисует траву всех чанков, поэтому он должен быть в очереди рендера
+        void UpdateLeader();
 
         SR_NODISCARD SR_HTYPES_NS::Ref<TerrainGrassRenderer> GetOrCreateRenderer(ITerrainChunk& chunk);
         /// Рендерер из пула объектов мог остаться с режимом и материалом прошлой настройки
@@ -280,8 +282,6 @@ namespace SR_CORE_NS {
 
     private:
         SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainGrassRenderer>> m_renderers;
-        /// Отключённые рендереры, у которых ещё живы старые буферы инстансов (ждут смены кадров свапчейна)
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<TerrainGrassRenderer>> m_retiredRenderers;
         SR_HTYPES_NS::FlatHashMap<TerrainGrassRenderer*, uint64_t> m_generations;
         /// Исходный меш чанка - для перегенерации при смещении наблюдателя
         SR_HTYPES_NS::FlatHashMap<TerrainGrassRenderer*, Source> m_sources;
@@ -321,7 +321,9 @@ namespace SR_CORE_NS {
         SR_HTYPES_NS::FlatHashMap<const void*, Trail> m_trails;
         TerrainGrassBenders::Ptr m_pBenders;
         SR_UTILS_NS::Vector<TerrainGrassBenderGPU> m_benderData;
-        uint32_t m_lastBendersCount = 0;
+
+        TerrainGrassBatch::Ptr m_pBatch;
+        SR_HTYPES_NS::Ref<TerrainGrassRenderer> m_pLeader;
 
     };
 }

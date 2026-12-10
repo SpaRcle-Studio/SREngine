@@ -6,6 +6,7 @@
 #define SR_ENGINE_WORLD_TERRAIN_GRASS_RENDERER_H
 
 #include <Engine/stdInclude.h>
+#include <Engine/World/TerrainGrassBatch.h>
 
 #include <Graphics/Types/IRenderComponent.h>
 #include <Graphics/Memory/SSBO.h>
@@ -156,13 +157,15 @@ namespace SR_CORE_NS {
     };
 
     /// Рендерер травы одного чанка террейна. Добавляется на объект чанка системой TerrainGrass автоматически.
-    /// Вершинного буфера нет: травинка строится в шейдере по VERTEX_INDEX (индексы - своя сетка на ступень детализации), а инстанс-буфер
-    /// статичен и перезаливается только при перегенерации травы чанка. Командные буферы пересобираются
-    /// только когда меняется LOD-уровень или видимость какой-либо ячейки.
+    /// Вершинного буфера нет: травинка строится в шейдере по VERTEX_INDEX (индексы - своя сетка на ступень детализации).
+    /// Инстансы лежат участком в общем буфере TerrainGrassBatch и перезаливаются только при перегенерации травы чанка;
+    /// рисует всю траву ведущий рендерер. Командные буферы пересобираются только когда меняется LOD-уровень
+    /// или видимость какой-либо ячейки.
     /// @noCopyable @category(Render)
     class TerrainGrassRenderer : public SR_GTYPES_NS::IRenderComponent {
         SR_CLASS()
         using Super = SR_GTYPES_NS::IRenderComponent;
+        friend class TerrainGrassBatch;
     public:
         /// Поток сцены. Данные будут залиты на GPU при ближайшей сборке командного буфера.
         void SetInstances(SR_UTILS_NS::Vector<TerrainGrassInstance>&& instances, SR_UTILS_NS::Vector<TerrainGrassCell>&& cells);
@@ -174,6 +177,8 @@ namespace SR_CORE_NS {
 
         /// Поток сцены. Общий набор приминающих точек.
         void SetBenders(const TerrainGrassBenders::Ptr& pBenders);
+        /// Поток сцены. Общий буфер инстансов, в который рендерер заливает свою траву
+        void SetBatch(const TerrainGrassBatch::Ptr& pBatch);
         /// Поток сцены. Направление "вверх" поверхности чанка (для сферических миров не совпадает с Y)
         void SetUpDirection(const SR_MATH_NS::FVector3& up);
         /// Поток сцены. Не рисоваться, оставаясь готовым: место чанка ещё закрывает заменяемый чанк со своей травой
@@ -185,9 +190,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD uint32_t GetInstancesCount() const noexcept { return m_instancesCount; }
         SR_NODISCARD uint32_t GetDrawnInstancesCount() const noexcept { return m_drawnCount; }
         SR_NODISCARD bool HasInstances() const noexcept { return m_instancesCount > 0; }
-        /// Досвобождает заменённые буферы инстансов. true - буферов больше нет
-        bool FreeRetired();
 
+        void OnDestroy() override;
         void FreeVideoMemory() override;
         bool Bind() override;
         void Draw() override;
@@ -216,13 +220,9 @@ namespace SR_CORE_NS {
             float_t distance = 0.f;
         };
 
-        /// Заливка отложенных данных на GPU. Только поток рендера, под m_mutex.
-        void Calculate();
         /// Индексы ступеней не зависят от настроек и создаются один раз. Только поток рендера.
         bool EnsureIBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         bool EnsureCardIBOs(SR_GRAPH_NS::Pipeline* pPipeline);
-        /// Под m_mutex, во время записи командного буфера текущего кадра.
-        void FreeRetiredVBOs(SR_GRAPH_NS::Pipeline* pPipeline);
         /// Под m_mutex.
         void RebuildRanges();
         void MarkRenderDirty();
@@ -230,6 +230,7 @@ namespace SR_CORE_NS {
     private:
         mutable std::mutex m_mutex;
 
+        /// Копия на CPU живёт и после заливки: при росте общего буфера трава переливается в новый
         SR_UTILS_NS::Vector<TerrainGrassInstance> m_pendingInstances;
         SR_UTILS_NS::Vector<TerrainGrassCell> m_cells;
         /// Упакованный уровень ячейки: биты 0..5 - число корзин rank, биты 6..7 - ступень детализации травинки.
@@ -239,6 +240,7 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<DrawRange> m_ranges;
         TerrainGrassLodParams m_lodParams;
         TerrainGrassBenders::Ptr m_pBenders;
+        TerrainGrassBatch::Ptr m_pBatch;
         SR_MATH_NS::FVector3 m_up = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
         bool m_isDataDirty = false;
 
@@ -247,17 +249,11 @@ namespace SR_CORE_NS {
         std::atomic<bool> m_isSuppressed = false;
         std::atomic<TerrainGrassRenderMode> m_renderMode = TerrainGrassRenderMode::Blades;
 
+        /// Участок в общем буфере TerrainGrassBatch, под m_mutex
         uint32_t m_uploadedCount = 0;
+        uint32_t m_regionStart = 0;
+        uint32_t m_regionCount = 0;
 
-        /// Буфер, заменённый при перегенерации травы. Живёт, пока все кадры свапчейна не перезапишут
-        /// свои командные буферы - до этого GPU ещё может читать его из закешированных командных буферов.
-        struct RetiredVBO {
-            int32_t VBO = SR_ID_INVALID;
-            std::bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
-        };
-        SR_UTILS_NS::Vector<RetiredVBO> m_retiredVBOs;
-
-        int32_t m_VBO = SR_ID_INVALID;
         std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_IBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
         std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_cardIBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };
         std::array<int32_t, SR_TERRAIN_GRASS_SEGMENT_TIERS> m_curvedCardIBOs = { SR_ID_INVALID, SR_ID_INVALID, SR_ID_INVALID };

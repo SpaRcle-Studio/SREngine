@@ -1,12 +1,23 @@
 /// Общее для травы террейна (TerrainGrassRenderer): травинки (terrain-grass.srsl) и пучки (terrain-grass-cards.srsl).
-/// Подключается после world-shape.srsl. Инстанс: CUSTOM0 = (корень относительно grassOrigin, rank), CUSTOM1 = (нормаль террейна, random),
-/// CUSTOM2 = (кланп A, кланп B, шум сухости, шум оттенка) - считаются при генерации.
+/// Подключается после world-shape.srsl. Инстанс: CUSTOM0 = (корень относительно положения чанка, номер чанка + rank),
+/// CUSTOM1 = (нормаль террейна, random), CUSTOM2 = (кланп A, кланп B, шум сухости, шум оттенка) - считаются при генерации.
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
 
-[[uniform]] vec3 grassOrigin;
-/// Направление "вверх" поверхности чанка (Y для плоского мира, от центра для планеты)
-[[uniform]] vec3 grassUp = vec3(0.0, 1.0, 0.0);
+/// Чанки травы (TerrainGrassBatch). Раскладка - TerrainGrassChunkGPU
+struct GrassChunk {
+    vec4 origin;
+    vec4 up;
+};
+
+[[ssbo(grassChunks)]] GrassChunk[] grassChunks;
+
+/// Положение и направление "вверх" поверхности чанка инстанса (Y для плоского мира, от центра для планеты).
+/// Выставляет grassReadChunk в начале vertex(); во фрагментный этап "вверх" передаётся через grassSurfaceUp,
+/// хелперы, читающие grassUp, вызываются только из vertex()
+vec3 grassOrigin = vec3(0.0);
+vec3 grassUp = vec3(0.0, 1.0, 0.0);
+[[shared]] vec3 grassSurfaceUp;
 [[uniform]] float grassFullDensityDistance = 12.0;
 [[uniform]] float grassMaxDistance = 80.0;
 [[uniform]] float grassFalloff = 1.6;
@@ -86,6 +97,15 @@ struct GrassBender {
 [[uniform], [public]] float bendFlatten = 0.55;
 
 /// ------------------------------------------ утилиты ------------------------------------------
+
+/// Номер чанка - целая часть packed (CUSTOM0.w), rank - дробная. Выставляет grassOrigin и grassUp, возвращает rank
+float grassReadChunk(float packed) {
+    float chunk = floor(packed);
+    int index = int(chunk);
+    grassOrigin = grassChunks[index].origin.xyz;
+    grassUp = grassChunks[index].up.xyz;
+    return packed - chunk;
+}
 
 float grassHash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
