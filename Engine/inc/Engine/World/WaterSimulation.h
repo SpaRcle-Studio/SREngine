@@ -35,7 +35,9 @@ namespace SR_CORE_NS {
         SR_MATH_NS::IVector3 point;
     };
 
-    /// Активный блок воды: SIZE^3 клеток, индекс (z * SIZE + y) * SIZE + x
+    /// Активный блок воды: SIZE^3 клеток, индекс (z * SIZE + y) * SIZE + x.
+    /// mass, ground и reservoirLevel снаружи меняются только после Activate или WakeAround этого блока, до следующего тика:
+    /// по ним тик заново берёт массу и клетки-резервуары
     struct WaterSimulationBlock {
         static constexpr int32_t SIZE = 16;
         static constexpr int32_t VOLUME = SIZE * SIZE * SIZE;
@@ -50,8 +52,6 @@ namespace SR_CORE_NS {
         std::array<float_t, VOLUME> reservoirLevel = { };
         /// водоём резервуара клетки (WaterSimulationBoundaryCell::reservoirId)
         std::array<uint32_t, VOLUME> reservoirId = { };
-        /// масса после тика: потоки считаются от mass прошлого тика
-        std::array<int32_t, VOLUME> next = { };
         /// растекание из клетки через грань на прошлом тике в долях объёма клетки, индекс index * 6 + направление
         /// (+x, -x, +y, -y, +z, -z); течение через грань - разность встречных потоков
         std::array<float_t, VOLUME * 6> flux = { };
@@ -63,8 +63,37 @@ namespace SR_CORE_NS {
         uint32_t calmTicks = 0;
         /// наибольший поток через грань клетки блока за прошлый тик, в UNIT
         int32_t maxFlow = 0;
-        /// масса блока менялась на прошлом тике
+        /// масса блока менялась на прошлом тике или до него, вместе с WakeAround (активация, смена резервуаров и грунта)
         bool isChanged = true;
+
+        struct TickExchange {
+            uint32_t id = 0;
+            int64_t mass = 0;
+            SR_MATH_NS::IVector3 point;
+        };
+
+        /// Состояние тика, которое пишет только поток, считающий этот блок
+        struct TickState {
+            /// масса, ушедшая из клетки через грань за тик (UNIT), индекс index * 6 + направление; у грани без активного
+            /// соседа отрицательная - приток из резервуара. Ненулевая только у клеток flowCells
+            std::array<int32_t, VOLUME * 6> outflow = { };
+            /// масса после тика; между тиками равна mass
+            std::array<int32_t, VOLUME> next = { };
+            /// клетки с потоком через грань на этом тике
+            SR_UTILS_NS::Vector<int32_t> flowCells;
+            /// клетки, масса которых могла смениться на этом тике
+            SR_UTILS_NS::Vector<int32_t> touchedCells;
+            /// клетки с changed
+            SR_UTILS_NS::Vector<int32_t> changedCells;
+            SR_UTILS_NS::Vector<int32_t> reservoirCells;
+            SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> wakeRequests;
+            /// обмен блока с резервуарами по водоёмам
+            SR_UTILS_NS::Vector<TickExchange> exchanges;
+            /// активные соседи по направлениям на этом тике
+            std::array<WaterSimulationBlock*, 6> neighbours = { };
+            bool isCalm = false;
+        };
+        TickState tick;
     };
 
     /// Вода как сжимаемая жидкость на сетке клеток: клеточный автомат с массой.
@@ -106,6 +135,11 @@ namespace SR_CORE_NS {
         SR_NODISCARD const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<Block>>& GetBlocks() const noexcept { return m_blocks; }
 
         void Tick(const BoundaryFunction& boundary);
+        /// Тик, в котором блоки считаются заданиями parallel(count, job): job(i) для i в [0, count) в любом порядке и потоках,
+        /// возврат - когда выполнены все. Блок пишет только своё состояние, поэтому результат от порядка не зависит.
+        /// boundary вызывается из этих потоков одновременно
+        void Tick(const BoundaryFunction& boundary,
+            const SR_HTYPES_NS::Function<void(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job)>& parallel);
 
         /// Неактивные блоки, с которыми у активных есть поток (по последнему тику)
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::IVector3>& GetWakeRequests() const noexcept { return m_wakeRequests; }
@@ -134,21 +168,30 @@ namespace SR_CORE_NS {
         };
 
         SR_NODISCARD float_t GetCellPotential(const Cell& cell) const;
-        /// Масса, после перетока которой из from в to потенциалы пары равны; не больше массы from
-        SR_NODISCARD float_t GetEqualizingFlow(const Cell& from, const Cell& to) const;
+        /// Масса, после перетока которой из from в to потенциалы пары равны; не больше массы from. difference - разность
+        /// потенциалов пары до перетока
+        SR_NODISCARD float_t GetEqualizingFlow(const Cell& from, const Cell& to, float_t difference) const;
         /// Поток из from в to за тик в долях объёма клетки: падение в свободный объём и растекание; падение клетки
-        /// забирает её массу раньше растекания
-        void GetFlow(const Cell& from, const Cell& to, float_t& falling, float_t& spreading) const;
+        /// забирает её массу раньше растекания. Потенциалы - GetCellPotential клеток
+        void GetFlow(const Cell& from, const Cell& to, float_t fromPotential, float_t toPotential, float_t& falling, float_t& spreading) const;
 
-        void TickCell(Block& block, int32_t x, int32_t y, int32_t z, const std::array<Block*, 6>& neighbours, const BoundaryFunction& boundary);
+        /// Первая фаза тика: потоки клеток блока через грани (TickState::outflow) по массам прошлого тика
+        void ComputeOutflows(Block& block, const BoundaryFunction& boundary);
+        /// Вторая фаза: масса клеток блока из его потоков и потоков соседей через общие грани
+        void ApplyFlows(Block& block);
+        void TickCell(Block& block, int32_t x, int32_t y, int32_t z, const BoundaryFunction& boundary);
         /// Клетка или её сосед менялись на прошлом тике
-        SR_NODISCARD static bool IsAwake(const Block& block, int32_t x, int32_t y, int32_t z, const std::array<Block*, 6>& neighbours);
+        SR_NODISCARD static bool IsAwake(const Block& block, int32_t x, int32_t y, int32_t z);
         void ResetReservoirs(Block& block) const;
+        static void AddTickWakeRequest(Block& block, const SR_MATH_NS::IVector3& coord);
+        static void AddTickExchange(Block& block, uint32_t id, int64_t mass, const SR_MATH_NS::IVector3& point);
         void AddWakeRequest(const SR_MATH_NS::IVector3& coord);
         void AddReservoirExchange(uint32_t id, int64_t mass, const SR_MATH_NS::IVector3& point);
 
     private:
         SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<Block>> m_blocks;
+        /// Блоки тика по порядку заданий
+        SR_UTILS_NS::Vector<Block*> m_order;
         SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_wakeRequests;
         SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_calmBlocks;
         SR_HTYPES_NS::FlatHashMap<uint32_t, WaterSimulationReservoirExchange> m_reservoirExchange;

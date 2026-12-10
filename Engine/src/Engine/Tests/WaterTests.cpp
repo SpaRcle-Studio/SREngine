@@ -5,6 +5,7 @@
 #include <Engine/Tests/WaterTests.h>
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterLakes.h>
+#include <Engine/World/WaterSimulationWorker.h>
 
 #include <Codegen/WaterTests.generated.hpp>
 
@@ -76,6 +77,9 @@ namespace SR_CORE_NS::Tests {
         isSuccess = TestReservoirExchange() && isSuccess;
         isSuccess = TestWakeRequest() && isSuccess;
         isSuccess = TestSleep() && isSuccess;
+        isSuccess = TestThinFilm() && isSuccess;
+        isSuccess = TestExternalChange() && isSuccess;
+        isSuccess = TestParallelOrder() && isSuccess;
 
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
     }
@@ -543,6 +547,154 @@ namespace SR_CORE_NS::Tests {
             }
 
             SR_LOG("WaterTest::TestSleep() : water {} cells deep became calm in {} ticks", depth, calmTick);
+        }
+
+        return true;
+    }
+
+    bool WaterTest::TestThinFilm() const {
+        WaterSimulation simulation;
+        simulation.SetSleepTicks(40);
+
+        auto&& block = simulation.Activate(SR_MATH_NS::IVector3(0));
+        WaterTestSetup(block, SR_MATH_NS::FVector3(0.f, 1.f, 0.f), WaterTestIsBoxWall);
+
+        /// Слой в несколько сантиметров полосой на ровном дне: так остаётся вода в русле стёкшего ручья
+        constexpr float_t filmMass = 0.05f;
+        for (int32_t x = 3; x <= 12; ++x) {
+            block.mass[WaterSimulation::GetIndex(x, 1, 7)] = static_cast<int32_t>(filmMass * static_cast<float_t>(WaterSimulation::UNIT));
+        }
+
+        const int64_t totalMass = simulation.GetTotalMass();
+        const uint32_t calmTick = WaterTestCalmTick(simulation, 4000);
+
+        if (calmTick == 0) {
+            SR_ERROR("WaterTest::TestThinFilm() : a thin layer must become calm!");
+            return false;
+        }
+
+        if (simulation.GetTotalMass() != totalMass) {
+            SR_ERROR("WaterTest::TestThinFilm() : mass is not conserved!");
+            return false;
+        }
+
+        /// Слой растекается, пока перепад с сухим соседом больше порога растекания (1% вокселя): уснувший блок не
+        /// держит слой толще
+        float_t thickest = 0.f;
+        for (int32_t index = 0; index < WaterSimulationBlock::VOLUME; ++index) {
+            thickest = std::max(thickest, WaterSimulation::GetFill(block, index));
+        }
+
+        if (thickest > 0.015f) {
+            SR_ERROR("WaterTest::TestThinFilm() : a calm block must not keep a layer thicker than the spreading threshold! Thickest: {}, calm after {} ticks",
+                thickest, calmTick);
+            return false;
+        }
+
+        SR_LOG("WaterTest::TestThinFilm() : the layer spread to {} of a cell and became calm in {} ticks", thickest, calmTick);
+
+        return true;
+    }
+
+    bool WaterTest::TestParallelOrder() const {
+        /// Плотина в одном блоке обрушивается в соседний: поток через общую грань на каждом тике
+        auto&& setup = [](WaterSimulation& simulation) {
+            for (int32_t blockX = 0; blockX < 2; ++blockX) {
+                auto&& block = simulation.Activate(SR_MATH_NS::IVector3(blockX, 0, 0));
+                WaterTestSetup(block, SR_MATH_NS::FVector3(0.f, 1.f, 0.f), [](const SR_MATH_NS::IVector3& point) {
+                    constexpr int32_t last = WaterSimulationBlock::SIZE - 1;
+                    return point.x <= 0 || point.x >= WaterSimulationBlock::SIZE * 2 - 1 || point.y <= 0 || point.z <= 0 || point.y >= last || point.z >= last;
+                });
+
+                for (int32_t index = 0; index < WaterSimulationBlock::VOLUME; ++index) {
+                    const SR_MATH_NS::IVector3 point = WaterTestPoint(block, index);
+                    if (block.ground[index] < 0.5f && point.x <= 10 && point.y <= 10) {
+                        block.mass[index] = WaterSimulation::UNIT;
+                    }
+                }
+            }
+        };
+
+        WaterSimulation sequential;
+        WaterSimulation reversed;
+        setup(sequential);
+        setup(reversed);
+
+        const int64_t totalMass = sequential.GetTotalMass();
+
+        const SR_HTYPES_NS::Function<void(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job)> reverse =
+            [](uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job) {
+                for (uint32_t i = count; i > 0; --i) {
+                    job(i - 1);
+                }
+            };
+
+        /// Как в WaterSystem: тик в рабочем потоке, блоки - заданиями его помощников
+        WaterSimulation threaded;
+        setup(threaded);
+        WaterSimulationWorker worker;
+        const SR_HTYPES_NS::Function<void(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job)> parallel =
+            [&worker](uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job) {
+                worker.ParallelFor(count, job);
+            };
+        worker.SetJob([&threaded, &parallel]() {
+            threaded.Tick(WaterSimulation::BoundaryFunction(), parallel);
+        });
+
+        for (uint32_t tick = 0; tick < 300; ++tick) {
+            sequential.Tick(WaterSimulation::BoundaryFunction());
+            reversed.Tick(WaterSimulation::BoundaryFunction(), reverse);
+            worker.Request();
+            worker.Wait();
+        }
+        worker.Stop();
+
+        for (int32_t blockX = 0; blockX < 2; ++blockX) {
+            const SR_MATH_NS::IVector3 coord(blockX, 0, 0);
+            if (sequential.FindBlock(coord)->mass != reversed.FindBlock(coord)->mass || sequential.FindBlock(coord)->mass != threaded.FindBlock(coord)->mass) {
+                SR_ERROR("WaterTest::TestParallelOrder() : the tick must not depend on the order and threads of blocks! Block x: {}", blockX);
+                return false;
+            }
+        }
+
+        if (sequential.GetTotalMass() != totalMass || reversed.GetTotalMass() != totalMass || threaded.GetTotalMass() != totalMass) {
+            SR_ERROR("WaterTest::TestParallelOrder() : mass is not conserved across blocks!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool WaterTest::TestExternalChange() const {
+        WaterSimulation simulation;
+        auto&& block = simulation.Activate(SR_MATH_NS::IVector3(0));
+        WaterTestSetup(block, SR_MATH_NS::FVector3(0.f, 1.f, 0.f), WaterTestIsBoxWall);
+
+        for (int32_t z = 1; z <= 14; ++z) {
+            for (int32_t x = 1; x <= 14; ++x) {
+                block.mass[WaterSimulation::GetIndex(x, 1, z)] = WaterSimulation::UNIT;
+            }
+        }
+
+        if (WaterTestCalmTick(simulation, 1000) == 0) {
+            SR_ERROR("WaterTest::TestExternalChange() : still water must become calm!");
+            return false;
+        }
+
+        WaterTestTick(simulation, 1);
+        if (block.isChanged) {
+            SR_ERROR("WaterTest::TestExternalChange() : a block without flows must not be reported as changed!");
+            return false;
+        }
+
+        /// Как при опускании водоёма: масса клеток убрана снаружи, и тик в блоке ничего не двигает
+        simulation.Activate(block.coord);
+        block.mass.fill(0);
+
+        WaterTestTick(simulation, 1);
+        if (!block.isChanged) {
+            SR_ERROR("WaterTest::TestExternalChange() : a block changed outside the tick must be reported as changed after it!");
+            return false;
         }
 
         return true;
