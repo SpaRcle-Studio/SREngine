@@ -170,13 +170,11 @@ namespace SR_CORE_NS {
 
         m_stopWorker = false;
 
-        if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_worker, &TerrainGrass::WorkerStep, this)) {
+        if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_worker, "Terrain grass", &TerrainGrass::WorkerStep, this)) {
             SR_ERROR("TerrainGrass::StartWorker() : failed to create thread!");
             m_worker = nullptr;
             return;
         }
-
-        m_worker->SetName("Terrain grass");
     }
 
     void TerrainGrass::StopWorker() {

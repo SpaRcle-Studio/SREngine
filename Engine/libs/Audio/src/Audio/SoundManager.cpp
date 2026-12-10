@@ -123,7 +123,7 @@ namespace SR_AUDIO_NS {
         m_isEnabled = true;
         m_state = State::Active;
 
-        SR_HTYPES_NS::Thread::Factory::Instance().Create(m_thread, [this]() -> bool {
+        SR_HTYPES_NS::Thread::Factory::Instance().Create(m_thread, "Sound manager", [this]() -> bool {
             if (m_threadId == SR_HTYPES_NS::Thread::EmptyThreadId()) {
                 m_threadId = m_thread->GetId();
             }
@@ -141,7 +141,6 @@ namespace SR_AUDIO_NS {
 
             return true;
         });
-        m_thread->SetName("Sound manager");
 
         Singleton::InitSingleton();
     }

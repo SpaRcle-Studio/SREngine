@@ -28,11 +28,10 @@ namespace SR_SCRIPTING_NS {
         m_onRequest = std::move(onRequest);
         m_onDisconnect = std::move(onDisconnect);
         SR_LOG("AngelScriptDebugTransport::Start() : AngelScript DAP listening on 127.0.0.1:{}.", port);
-        const bool result = SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, [this]() {
+        const bool result = SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, "AngelScript DAP", [this]() {
             Serve();
             return false;
         });
-        m_pThread->SetName("AngelScript DAP");
         return result;
     #endif
     }

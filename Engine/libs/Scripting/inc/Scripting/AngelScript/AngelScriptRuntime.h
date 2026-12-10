@@ -6,6 +6,7 @@
 #define SR_ENGINE_SCRIPTING_ANGEL_SCRIPT_RUNTIME_H
 
 #include <Scripting/stdInclude.h>
+#include <Scripting/AngelScript/AngelScriptProfiler.h>
 
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Types/Map.h>
@@ -102,6 +103,7 @@ namespace SR_SCRIPTING_NS {
         asIScriptModule* m_pModule = nullptr;
         AngelScriptBindings* m_pBindings = nullptr;
         AngelScriptDebugger* m_pDebugger = nullptr;
+        mutable AngelScriptProfiler m_profiler;
         SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, TypeFieldTags> m_fieldTags;
         std::mutex m_contextPoolMutex;
         SR_UTILS_NS::Vector<asIScriptContext*> m_contextPool;

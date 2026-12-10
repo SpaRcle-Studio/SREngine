@@ -7,11 +7,13 @@
 #
 # Usage: python .claude/scripts/tracy_analyze.py <capture.tracy> [--compare <baseline.tracy>] [--top N]
 #                                               [--filter <zone substring>] [--spikes <zone name>] [--spike-count N]
-#                                               [--out <dir>] [--force]
-#   --compare  per-frame diff against a baseline capture (baseline = before, capture = after)
-#   --spikes   longest instances of the zone with the nested zone tree (exports every zone event, may be large)
+#                                               [--allocations [--alloc-depth N]] [--out <dir>] [--force]
+#   --compare      per-frame diff against a baseline capture (baseline = before, capture = after)
+#   --spikes       longest instances of the zone with the nested zone tree (exports every zone event, may be large)
+#   --allocations  SRMalloc/SRReAlloc per frame grouped by parent zones (with the AngelScript profiler - script functions)
 
 import argparse
+import bisect
 import hashlib
 import os
 import subprocess
@@ -32,6 +34,8 @@ SPIKE_TREE_LINES = 60
 SPIKE_OTHER_THREADS = 8
 
 BASE_FRAME_SET_NAMES = ("Frame", "???", "")
+# zones of SRMalloc/SRReAlloc (Utils/Memory/BaseAllocator.cpp): TracyAlloc has no callstack, the parent zone is the source
+ALLOCATION_ZONES = ("SRMalloc", "SRReAlloc")
 
 
 def Log(message):
@@ -695,6 +699,69 @@ def AppendSpikes(lines, capture, zoneName, spikeCount, force):
                 lines.append(f"     thread {thread}: {Truncate(name, NAME_WIDTH)}  {FormatTime(overlap)}" + (f" x{count}" if count > 1 else ""))
 
 
+def AppendAllocations(lines, capture, depth, top, force):
+    eventsPath = os.path.join(capture.outputDirectory, "events.tsv")
+    Log("tracy_analyze.py : exporting every zone event (may take a while and a lot of disk space)")
+    success, error = RunExport(capture.path, ["-s", SEPARATOR, "-u"], eventsPath, force)
+
+    lines.append("")
+    lines.append(f"== Allocations ({', '.join(ALLOCATION_ZONES)}) by parent zones, inside the '{capture.baseFrameSet['frame_set'] if capture.baseFrameSet else '?'}' frames ==")
+    if not success:
+        lines.append(f"event export failed: {error}")
+        return
+
+    # the frame loop zone has the name of its frame set: allocations before the first and after the last frame
+    # (loading, shutdown) are not counted
+    frameName = capture.baseFrameSet["frame_set"] if capture.baseFrameSet else ""
+    windowStart = None
+    windowEnd = None
+    frameStarts = []
+    perThread = {}
+    Log("tracy_analyze.py : reading zone events")
+    for name, path, line, start, duration, thread, _ in IterateEvents(eventsPath):
+        perThread.setdefault(thread, []).append((start, start + duration, name, FormatPlace(path, line)))
+        if name == frameName:
+            frameStarts.append(start)
+            windowStart = start if windowStart is None else min(windowStart, start)
+            windowEnd = start + duration if windowEnd is None else max(windowEnd, start + duration)
+
+    frameStarts.sort()
+    frames = len(frameStarts) if frameStarts else capture.divisor
+    perFrame = [0] * len(frameStarts)
+    chains = {}
+    threads = {}
+    for thread, events in perThread.items():
+        events.sort(key=lambda event: (event[0], -event[1]))
+        stack = []
+        for event in events:
+            while stack and stack[-1][1] <= event[0]:
+                stack.pop()
+            if event[2] in ALLOCATION_ZONES and (windowStart is None or windowStart <= event[0] <= windowEnd):
+                chain = " <- ".join(f"{Truncate(parent[2], NAME_WIDTH)} @{parent[3]}" for parent in reversed(stack[-depth:]))
+                key = (thread, event[2], chain or "(no parent zone)")
+                chains[key] = chains.get(key, 0) + 1
+                threads[thread] = threads.get(thread, 0) + 1
+                if perFrame:
+                    frameIndex = bisect.bisect_right(frameStarts, event[0]) - 1
+                    if frameIndex >= 0:
+                        perFrame[frameIndex] += 1
+            stack.append(event)
+
+    if not chains:
+        lines.append("no allocation zones in the frames")
+        return
+
+    total = sum(threads.values())
+    lines.append(f"{total / frames:.2f} per frame over {frames:.0f} frames; by thread: "
+                 + ", ".join(f"{thread}: {count / frames:.2f}" for thread, count in sorted(threads.items(), key=lambda item: -item[1])))
+    if perFrame:
+        # the mean hides bursts: periodic work allocates many times in one frame and nothing in the others
+        withAllocations = sum(1 for count in perFrame if count > 0)
+        lines.append(f"frames with allocations: {withAllocations} of {len(perFrame)}, max {max(perFrame)} in one frame")
+    for (thread, name, chain), count in sorted(chains.items(), key=lambda item: -item[1])[:top]:
+        lines.append(f"{count / frames:8.2f}/frame  thread {thread}  {name} <- {chain}")
+
+
 def Main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -706,6 +773,8 @@ def Main():
     parser.add_argument("--filter", default="", help="keep only zones whose name contains this text (case insensitive)")
     parser.add_argument("--spikes", default="", help="zone name to analyze the longest instances of")
     parser.add_argument("--spike-count", type=int, default=3, help="number of spikes to show")
+    parser.add_argument("--allocations", action="store_true", help="heap allocations per frame grouped by their parent zones")
+    parser.add_argument("--alloc-depth", type=int, default=4, help="parent zones shown for an allocation")
     parser.add_argument("--out", default="", help="output directory for exports and report.txt")
     parser.add_argument("--force", action="store_true", help="ignore cached exports")
     arguments = parser.parse_args()
@@ -737,6 +806,8 @@ def Main():
         AppendComparison(lines, baseline, capture, arguments.top)
     if arguments.spikes:
         AppendSpikes(lines, capture, arguments.spikes, arguments.spike_count, arguments.force)
+    if arguments.allocations:
+        AppendAllocations(lines, capture, arguments.alloc_depth, arguments.top, arguments.force)
 
     reportPath = os.path.join(capture.outputDirectory, "report.txt")
     with open(reportPath, "w", encoding="utf-8") as reportFile:

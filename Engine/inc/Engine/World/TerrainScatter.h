@@ -209,6 +209,11 @@ namespace SR_CORE_NS {
         /// @method @evaluate
         void FindInstances(SR_UTILS_NS::Vector<TerrainScatterInstance>& instances, const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) const;
 
+        /// Меняется при каждом изменении набора FindInstances: результат генерации, видимость чанков, подмены.
+        /// Пока он и область те же, прежний результат FindInstances верен
+        /// @method @evaluate
+        SR_NODISCARD uint64_t GetInstancesRevision() const noexcept { return m_instancesRevision; }
+
         /// В области [min, max) объекты слоёв, доступных игре, берутся из instances, а не из генерации.
         /// Сгенерированный объект с id из любой подмены тоже скрывается - даже если у этого процесса он попал в соседнюю область.
         /// Область с теми же границами заменяется
@@ -236,6 +241,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD TerrainScatterInstance ChangePrototype(const TerrainScatterInstance& instance, int32_t prototype) const;
 
     private:
+        void MarkInstancesChanged();
+
         SR_NODISCARD const TerrainScatterPrototype* FindPrototypePtr(int32_t layer, int32_t prototype) const;
         struct PrototypeSnapshot {
             float_t weight = 0.f;
@@ -394,6 +401,7 @@ namespace SR_CORE_NS {
         uint64_t m_structureHash = 0;
 
         bool m_isVisibleDirty = true;
+        uint64_t m_instancesRevision = 0;
         bool m_isRegenerateRequested = false;
         SR_MATH_NS::FVector3 m_lastObserverPosition = SR_MATH_NS::FVector3(SR_FLOAT_MAX);
         SR_MATH_NS::FVector3 m_lastObserverDirection;

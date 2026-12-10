@@ -19,6 +19,8 @@ python .claude/scripts/tracy_analyze.py "<capture.tracy>" [--compare "<baseline.
 - Export failure because of a version mismatch: convert the capture with `tracy-update.exe <old> <new>` (path in the error message) into the scratchpad and analyze the converted file.
 - If the user gave CSV instead of `.tracy`, read its header and analyze it directly (Grep / short reads, no script).
 
+- Heap allocations per frame (the user asks about allocations, or `SRMalloc` is frequent): `--allocations [--alloc-depth N]` groups `SRMalloc`/`SRReAlloc` by their parent zones inside the frame loop. With Tracy connected, AngelScript functions are zones too (`AngelScriptProfiler`), so script allocations show the script function; `SRMalloc` directly under `AngelScriptRuntime::Execute` means the capture had no script zones (flag `AngelScriptProfiler` off or the debugger attached).
+
 ## 2. Spikes (hitches)
 
 If the frame `p99`/`max` is far above the median, or the user complains about stutters, or a zone is in "Spiky zones":

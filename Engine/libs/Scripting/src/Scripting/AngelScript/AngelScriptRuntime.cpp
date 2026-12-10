@@ -296,6 +296,7 @@ namespace SR_SCRIPTING_NS {
 
     bool AngelScriptRuntime::Execute(asIScriptContext* pContext) const {
         SR_TRACY_ZONE;
+        bool isDebuggerActive = false;
     #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
         /// без подключенного отладчика блокировка рантайма на время выполнения скрипта не нужна
         std::unique_lock lock(m_mutex, std::defer_lock);
@@ -303,11 +304,16 @@ namespace SR_SCRIPTING_NS {
         if (m_pDebugger->IsListening()) {
             if (m_pDebugger->IsActive()) {
                 lock.lock();
+                isDebuggerActive = true;
             }
             m_pDebugger->PrepareContext(pContext);
         }
     #endif
+        const bool isProfiled = !isDebuggerActive && m_profiler.Begin(pContext);
         const auto result = pContext->Execute();
+        if (isProfiled) {
+            m_profiler.End(pContext);
+        }
     #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
         m_pDebugger->ExecutionFinished(pContext);
     #endif

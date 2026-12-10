@@ -413,6 +413,11 @@ namespace SR_SCRIPTING_NS {
 
     AngelScriptBindings::Type* AngelScriptBindings::ResolveContainerType(asITypeInfo* pScriptType) {
         SR_TRACY_ZONE;
+        if (pScriptType) {
+            if (auto&& pFound = FindType(pScriptType->GetTypeId()); pFound && pFound->isGeneratedContainer) {
+                return pFound;
+            }
+        }
         const bool map = pScriptType && SR_UTILS_NS::StringView(pScriptType->GetName()) == "Map";
         const bool set = pScriptType && SR_UTILS_NS::StringView(pScriptType->GetName()) == "Set";
         const bool entityRef = pScriptType && SR_UTILS_NS::StringView(pScriptType->GetName()) == "EntityRef";
@@ -1726,6 +1731,9 @@ namespace SR_SCRIPTING_NS {
         }
 
         if (auto&& pType = FindType(pCall->GetReturnTypeId()); pType && pType->IsValue()) {
+            if (value.GetTypeInfo() == *pType->pTypeInfo && value.MoveTo(pCall->GetAddressOfReturnLocation())) {
+                return;
+            }
             auto converted = Convert(value, *pType->pTypeInfo);
             if (!converted) {
                 AngelScriptBindingHelpers::Exception("Incompatible native return value");

@@ -441,7 +441,7 @@ namespace SR_CORE_NS::TextureExportDetails {
         SR_UTILS_NS::Vector<SR_HTYPES_NS::Thread*> threads;
         for (uint32_t job = 1; job < jobs; ++job) {
             SR_HTYPES_NS::Thread* pThread = nullptr;
-            SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, [&]() {
+            SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, "ETC texture encoder", [&]() {
                 compress();
                 return false;
             });
@@ -903,7 +903,7 @@ namespace SR_CORE_NS {
                                 : static_cast<uint32_t>(std::min(uint64_t(m_pState->encoderThreads), encoded.bytes.size() / 16));
                             for (uint32_t threadIndex = 1; threadIndex < threadCount; ++threadIndex) {
                                 SR_HTYPES_NS::Thread* pThread = nullptr;
-                                SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, [&, threadIndex]() {
+                                SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, "ASTC texture encoder", [&, threadIndex]() {
                                     compress(threadIndex);
                                     return false;
                                 });

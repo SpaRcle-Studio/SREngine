@@ -550,7 +550,8 @@ namespace SR_CORE_NS {
     void NetworkObject::SerializeProperty(const SR_UTILS_NS::Reflection::Value& value, SR_UTILS_NS::Vector<uint8_t>& bytes) {
         static const auto valueId = SR_UTILS_NS::SerializationId::Create("value");
 
-        SR_UTILS_NS::BinarySerializer serializer;
+        static SR_THREAD_LOCAL SR_UTILS_NS::BinarySerializer serializer;
+        serializer.Reset();
         serializer.BeginObject(valueId);
         SR_UTILS_NS::Reflection::SerializeValue(value, serializer);
         serializer.EndObject();

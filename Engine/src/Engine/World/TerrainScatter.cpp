@@ -176,13 +176,11 @@ namespace SR_CORE_NS {
 
         m_stopWorker = false;
 
-        if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_worker, &TerrainScatter::WorkerStep, this)) {
+        if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_worker, "Terrain scatter", &TerrainScatter::WorkerStep, this)) {
             SR_ERROR("TerrainScatter::StartWorker() : failed to create thread!");
             m_worker = nullptr;
             return;
         }
-
-        m_worker->SetName("Terrain scatter");
     }
 
     void TerrainScatter::StopWorker() {
@@ -266,13 +264,18 @@ namespace SR_CORE_NS {
         DestroySlots();
         m_entries.clear();
         m_structureHash = 0;
-        m_isVisibleDirty = true;
+        MarkInstancesChanged();
         m_totalInstances = 0;
         m_drawnInstances = 0;
     }
 
     void TerrainScatter::Regenerate() {
         m_isRegenerateRequested = true;
+    }
+
+    void TerrainScatter::MarkInstancesChanged() {
+        m_isVisibleDirty = true;
+        ++m_instancesRevision;
     }
 
     void TerrainScatter::FindInstances(SR_UTILS_NS::Vector<TerrainScatterInstance>& instances, const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) const {
@@ -337,7 +340,7 @@ namespace SR_CORE_NS {
         pOverride->instances = instances;
 
         RebuildOverrideIds();
-        m_isVisibleDirty = true;
+        MarkInstancesChanged();
     }
 
     void TerrainScatter::RemoveOverride(const SR_MATH_NS::FVector3& min, const SR_MATH_NS::FVector3& max) {
@@ -345,7 +348,7 @@ namespace SR_CORE_NS {
             if (SR_EQUALS(m_overrides[i].min, min) && SR_EQUALS(m_overrides[i].max, max)) {
                 m_overrides.erase(m_overrides.begin() + static_cast<int64_t>(i));
                 RebuildOverrideIds();
-                m_isVisibleDirty = true;
+                MarkInstancesChanged();
                 return;
             }
         }
@@ -358,7 +361,7 @@ namespace SR_CORE_NS {
 
         m_overrides.clear();
         m_overrideIds.clear();
-        m_isVisibleDirty = true;
+        MarkInstancesChanged();
     }
 
     int32_t TerrainScatter::FindLayer(SR_UTILS_NS::StringAtom name) const {
@@ -559,7 +562,7 @@ namespace SR_CORE_NS {
             /// Объектов у чанка нет - он сразу готов
             entry.groups.clear();
             entry.hasResult = true;
-            m_isVisibleDirty = true;
+            MarkInstancesChanged();
             return;
         }
 
@@ -597,7 +600,7 @@ namespace SR_CORE_NS {
 
         /// Результаты в полёте отбросятся: записи чанка больше нет
         if (m_entries.erase(&chunk)) {
-            m_isVisibleDirty = true;
+            MarkInstancesChanged();
         }
     }
 
@@ -1168,7 +1171,7 @@ namespace SR_CORE_NS {
             pIt->second.groups = std::move(result.groups);
             pIt->second.bounds = result.bounds;
             pIt->second.hasResult = true;
-            m_isVisibleDirty = true;
+            MarkInstancesChanged();
         }
 
         results.clear();
@@ -1183,7 +1186,7 @@ namespace SR_CORE_NS {
             const bool isVisible = pObject && pObject->IsEnabled() && !entry.isSuppressed;
             if (entry.isVisible != isVisible) {
                 entry.isVisible = isVisible;
-                m_isVisibleDirty = true;
+                MarkInstancesChanged();
             }
         }
     }
@@ -1345,7 +1348,7 @@ namespace SR_CORE_NS {
             const bool hadStructure = m_structureHash != 0;
             m_structureHash = structureHash;
             BuildSlots(terrain);
-            m_isVisibleDirty = true;
+            MarkInstancesChanged();
             if (hadStructure && !m_entries.empty()) {
                 /// Группы ссылаются на индексы прежних прототипов
                 for (auto&& [pChunk, entry] : m_entries) {
@@ -1362,7 +1365,7 @@ namespace SR_CORE_NS {
                 /// Перегенерация через замену чанков: каждый новый чанк заново пришлёт свою поверхность
                 pChunkGenerator->InvalidateRegion(SR_MATH_NS::AABB(SR_MATH_NS::FVector3(-1e9f), SR_MATH_NS::FVector3(1e9f)));
             }
-            m_isVisibleDirty = true;
+            MarkInstancesChanged();
         }
 
         ApplyResults();

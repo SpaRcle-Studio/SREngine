@@ -17,12 +17,11 @@ namespace SR_CORE_NS {
     #ifdef SR_THREADS_ALLOWED
         if (!m_pThread) {
             m_isStop = false;
-            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, &WaterSimulationWorker::Step, this)) {
+            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, "Water simulation", &WaterSimulationWorker::Step, this)) {
                 SR_ERROR("WaterSimulationWorker::Request() : failed to create thread!");
                 m_pThread = nullptr;
             }
             else {
-                m_pThread->SetName("Water simulation");
                 StartHelpers();
             }
         }
@@ -114,12 +113,11 @@ namespace SR_CORE_NS {
 
         for (uint32_t helper = 0; helper + 1 < threads; ++helper) {
             SR_HTYPES_NS::Thread::Ptr pHelper = nullptr;
-            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(pHelper, &WaterSimulationWorker::HelperStep, this, helper)) {
+            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(pHelper, "Water simulation helper", &WaterSimulationWorker::HelperStep, this, helper)) {
                 SR_ERROR("WaterSimulationWorker::StartHelpers() : failed to create thread!");
                 break;
             }
 
-            pHelper->SetName("Water simulation helper");
             m_helpers.emplace_back(pHelper);
         }
     }

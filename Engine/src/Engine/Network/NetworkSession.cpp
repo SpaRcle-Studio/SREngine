@@ -83,6 +83,11 @@ namespace SR_CORE_NS {
                 HandleEvent(event);
             }
 
+            if (m_pTransport) {
+                for (auto&& event : m_events) {
+                    m_pTransport->RecycleBuffer(event.data);
+                }
+            }
             m_events.clear();
         }
 

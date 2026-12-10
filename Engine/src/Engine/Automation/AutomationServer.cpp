@@ -27,7 +27,7 @@ namespace SR_CORE_NS {
         }
 
         m_stop = false;
-        const bool result = SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, [this]() {
+        const bool result = SR_HTYPES_NS::Thread::Factory::Instance().Create(m_pThread, "Automation", [this]() {
             Serve();
             return false;
         });
@@ -38,7 +38,6 @@ namespace SR_CORE_NS {
             return false;
         }
 
-        m_pThread->SetName("Automation");
         return true;
     #endif
     }

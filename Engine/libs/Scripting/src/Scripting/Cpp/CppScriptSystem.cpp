@@ -107,8 +107,7 @@ namespace SR_SCRIPTING_NS {
             return;
         }
         m_threadRunning = true;
-        SR_HTYPES_NS::Thread::Factory::Instance().Create(m_thread, &CppScriptSystem::ThreadFunc, this);
-        m_thread->SetName("C++ script system");
+        SR_HTYPES_NS::Thread::Factory::Instance().Create(m_thread, "C++ script system", &CppScriptSystem::ThreadFunc, this);
     }
 
     void CppScriptSystem::HandleFileEvent(const SR_UTILS_NS::Path& path) {
