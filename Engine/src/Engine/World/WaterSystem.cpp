@@ -29,12 +29,11 @@ namespace SR_CORE_NS {
     static constexpr float_t WATER_LEVEL_TOLERANCE = 0.05f;
     /// Заполненность точки (из 255), с которой столбец у поверхности считается мокрым: тонкая плёнка воды мигала бы
     static constexpr uint8_t WATER_SURFACE_MIN_FILL = 6;
-    /// Мешей блоков симуляции, перестраиваемых за Update
-    static constexpr uint32_t WATER_MAX_MESHES_PER_UPDATE = 8;
     /// Выше поверхности ближе этого (м) камера включает толщу воды: ближняя плоскость может быть под водой
     static constexpr float_t WATER_CAMERA_SURFACE_MARGIN = 0.5f;
-    /// Меш блока перестраивается не чаще (с): тики симуляции меняют воду чаще, чем это заметно
+    /// Меши блоков перестраиваются не чаще (с), между постройками вершины идут от прежнего положения к новому
     static constexpr float_t WATER_MESH_REBUILD_INTERVAL = 0.2f;
+    static const SR_UTILS_NS::String WATER_MESH_BLEND_NAME = "waterMeshBlend";
 
     static_assert(WaterSimulationBlock::SIZE == WaterBlock::SIZE);
 
@@ -165,9 +164,10 @@ namespace SR_CORE_NS {
             if (!IsSimulationTickDone()) {
                 /// Тик ещё читает блоки воды: в этом кадре они только рисуются
                 m_simulationTime = std::min(m_simulationTime + dt, GetSimulationStep());
+                m_meshJobTime = std::min(m_meshJobTime + dt, WATER_MESH_REBUILD_INTERVAL);
 
                 const SR_MATH_NS::IVector3 center = GetBlockOf(GetNearestPoint(*pTerrain, pTerrain->GetObserver().position));
-                UpdateMeshes(*pTerrain, dt);
+                UpdateMeshBlend(dt);
                 UpdateSurface(*pTerrain);
                 UpdateSurfaceBlocks(*pTerrain, center);
                 UpdateUnderwater(*pTerrain);
@@ -193,8 +193,14 @@ namespace SR_CORE_NS {
         RequestBlocks(*pTerrain, center);
 
         UpdateFlood(*pTerrain);
-        UpdateSimulation(*pTerrain, dt);
-        UpdateMeshes(*pTerrain, dt);
+
+        const bool isTick = UpdateSimulation(*pTerrain, dt);
+        const bool isMeshes = CollectMeshJobs(*pTerrain, dt);
+        if (isTick || isMeshes) {
+            StartSimulationTick(isTick, isMeshes);
+        }
+
+        UpdateMeshBlend(dt);
         UpdateSurface(*pTerrain);
         UpdateSurfaceBlocks(*pTerrain, center);
         UpdateUnderwater(*pTerrain);
@@ -916,9 +922,13 @@ namespace SR_CORE_NS {
 
         block.hasWater = false;
         block.surfaceLevel = 0.f;
+        block.flow.fill(0);
         m_surfaceLevelSamples.clear();
 
         float_t highest = 0.f;
+
+        /// Растекание за тик в долях объёма клетки - в скорость слоя воды клетки
+        const float_t flowScale = voxelHeight * std::max(m_simulationRate, 1.f) * 127.f / SR_WATER_MAX_FLOW;
 
         for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
             const uint8_t fill = static_cast<uint8_t>(WaterSimulation::GetFill(simulationBlock, index) * 255.f + 0.5f);
@@ -929,6 +939,14 @@ namespace SR_CORE_NS {
 
             block.level[index] = m_simulation.GetPotential(simulationBlock, index);
             block.hasWater = true;
+
+            /// Тонкий слой разгонялся бы делением на свою толщину до бесконечности
+            const float_t* pFlux = &simulationBlock.flux[static_cast<uint64_t>(index) * 6];
+            const float_t scale = flowScale / std::max(static_cast<float_t>(fill) / 255.f, 0.25f);
+            for (int32_t axis = 0; axis < 3; ++axis) {
+                const float_t value = (pFlux[axis * 2] - pFlux[axis * 2 + 1]) * scale;
+                block.flow[static_cast<uint64_t>(index) * 3 + axis] = static_cast<int8_t>(std::clamp(value, -127.f, 127.f));
+            }
 
             /// Давление поднимает потенциал выше клетки, а видимая поверхность - не выше её верха
             const float_t surface = std::min(block.level[index], block.height[index] + voxelHeight * 0.5f);
@@ -978,7 +996,7 @@ namespace SR_CORE_NS {
         m_isSurfaceBlocksDirty = true;
     }
 
-    void WaterSystem::UpdateSimulation(Terrain& terrain, float_t dt) {
+    bool WaterSystem::UpdateSimulation(Terrain& terrain, float_t dt) {
         if (!m_simulate) {
             if (!m_simulation.GetBlocks().empty()) {
                 m_simulation.Clear();
@@ -993,12 +1011,12 @@ namespace SR_CORE_NS {
                     m_dirtyBlocks.emplace_back(DirtyBlock { coord, m_densityRevision });
                 }
             }
-            return;
+            return false;
         }
 
         if (m_simulation.GetBlocks().empty()) {
             m_simulationTime = 0.f;
-            return;
+            return false;
         }
 
         auto&& pChunkGenerator = terrain.GetChunkGenerator();
@@ -1008,18 +1026,18 @@ namespace SR_CORE_NS {
         const float_t step = GetSimulationStep();
         m_simulationTime = std::min(m_simulationTime + dt, step);
         if (m_simulationTime < step) {
-            return;
+            return false;
         }
 
         m_simulationTime -= step;
-        StartSimulationTick();
+        return true;
     }
 
     float_t WaterSystem::GetSimulationStep() const {
         return 1.f / std::max(m_simulationRate, 1.f);
     }
 
-    void WaterSystem::StartSimulationTick() {
+    void WaterSystem::StartSimulationTick(bool isTick, bool isMeshes) {
         if (!m_simulationBoundary) {
             m_simulationBoundary = [this](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
                 return GetSimulationBoundary(point, cell);
@@ -1027,6 +1045,8 @@ namespace SR_CORE_NS {
         }
 
         m_isTickInFlight = true;
+        m_isTickPending = isTick;
+        m_isMeshJobPending = isMeshes;
 
     #ifdef SR_THREADS_ALLOWED
         if (!m_pSimulationWorker) {
@@ -1049,11 +1069,21 @@ namespace SR_CORE_NS {
         }
     #endif
 
-        SR_TRACY_ZONE_N("Water simulation tick");
-        m_simulation.Tick(m_simulationBoundary);
+        RunSimulationJob();
 
         std::lock_guard lock(m_simulationMutex);
         m_isTickDone = true;
+    }
+
+    void WaterSystem::RunSimulationJob() {
+        if (m_isMeshJobPending) {
+            BuildMeshJobs();
+        }
+
+        if (m_isTickPending) {
+            SR_TRACY_ZONE_N("Water simulation tick");
+            m_simulation.Tick(m_simulationBoundary);
+        }
     }
 
     bool WaterSystem::IsSimulationTickDone() const {
@@ -1074,14 +1104,23 @@ namespace SR_CORE_NS {
         });
     }
 
-    void WaterSystem::FinishSimulationTick(const Terrain& terrain) {
+    void WaterSystem::FinishSimulationTick(Terrain& terrain) {
         if (!m_isTickInFlight) {
             return;
         }
 
         WaitSimulationTick();
         m_isTickInFlight = false;
-        ApplySimulationTick(terrain);
+
+        if (m_isMeshJobPending) {
+            m_isMeshJobPending = false;
+            ApplyMeshJobs(terrain);
+        }
+
+        if (m_isTickPending) {
+            m_isTickPending = false;
+            ApplySimulationTick(terrain);
+        }
     }
 
     void WaterSystem::ApplySimulationTick(const Terrain& terrain) {
@@ -1103,6 +1142,10 @@ namespace SR_CORE_NS {
                 pBlock->sleepingMass = SR_UTILS_NS::RawPointerHolder<std::array<int32_t, WaterBlock::VOLUME>>(
                     new std::array<int32_t, WaterBlock::VOLUME>(pSimulationBlock->mass)
                 );
+
+                /// Остаток течения затихшего блока рисовался бы пеной без конца
+                pBlock->flow.fill(0);
+                pBlock->version = ++m_nextVersion;
             }
             m_simulation.Deactivate(coord);
         }
@@ -1132,10 +1175,7 @@ namespace SR_CORE_NS {
             m_isTickRequested = false;
         }
 
-        {
-            SR_TRACY_ZONE_N("Water simulation tick");
-            m_simulation.Tick(m_simulationBoundary);
-        }
+        RunSimulationJob();
 
         std::lock_guard lock(m_simulationMutex);
         m_isTickDone = true;
@@ -1160,6 +1200,9 @@ namespace SR_CORE_NS {
         m_isTickRequested = false;
         m_isTickDone = false;
         m_isTickInFlight = false;
+        m_isTickPending = false;
+        m_isMeshJobPending = false;
+        m_meshJobsCount = 0;
     }
 
     bool WaterSystem::AddWater(const SR_MATH_NS::FVector3& position, float_t volume) {
@@ -1360,25 +1403,124 @@ namespace SR_CORE_NS {
 
     /// ------------------------------------------ меши блоков симуляции ------------------------------------------
 
-    bool WaterSystem::BuildMesh(const Terrain& terrain, const WaterBlock& block, SR_UTILS_NS::GameObject& pool) {
+    bool WaterSystem::IsMeshNeeded(const WaterBlock* pBlock, const SR_MATH_NS::IVector3& center) const {
+        return pBlock && pBlock->isSimulated && pBlock->hasWater && WaterChebyshev(pBlock->coord - center) <= static_cast<int32_t>(m_floodRadius);
+    }
+
+    bool WaterSystem::CollectMeshJobs(Terrain& terrain, float_t dt) {
+        m_meshJobTime = std::min(m_meshJobTime + dt, WATER_MESH_REBUILD_INTERVAL);
+
         auto&& pChunkGenerator = terrain.GetChunkGenerator();
+        auto&& pPool = pChunkGenerator ? pChunkGenerator->GetPoolObject().DynamicCast<SR_UTILS_NS::GameObject>() : SR_UTILS_NS::GameObject::Ptr();
+        if (m_meshMaterial.empty() || !pPool) {
+            DestroyMeshes();
+            return false;
+        }
 
-        WaterMeshBuilder::Settings settings;
-        settings.blockCoord = block.coord;
-        settings.blockSize = WaterBlock::SIZE;
-        settings.voxelSize = pChunkGenerator ? pChunkGenerator->GetVoxelSize() : SR_MATH_NS::FVector3(1.f);
-        settings.isSphere = terrain.GetShape() == TerrainShape::Sphere;
-        settings.sphereCenter = terrain.GetSphereCenter();
-        /// Вершины от начала блока: в координатах террейна на радиусе планеты float теряет миллиметры
-        settings.origin = GetPointPosition(terrain, block.coord * WaterBlock::SIZE);
-        settings.minFill = WATER_SURFACE_MIN_FILL;
+        SR_TRACY_ZONE;
 
-        const WaterBlock* pCached = &block;
-        SR_MATH_NS::IVector3 cachedCoord = block.coord;
+        const SR_MATH_NS::IVector3 center = GetBlockOf(GetNearestPoint(terrain, terrain.GetObserver().position));
 
-        m_meshBuilder.Build(settings, [this, &pCached, &cachedCoord](const SR_MATH_NS::IVector3& point, WaterMeshCell& cell) {
+        for (auto pIt = m_meshes.begin(); pIt != m_meshes.end(); ) {
+            if (IsMeshNeeded(FindBlock(pIt->first), center)) {
+                ++pIt;
+                continue;
+            }
+
+            if (pIt->second.object && !pIt->second.object->IsDestroyed()) {
+                pIt->second.object->Destroy();
+            }
+            pIt = m_meshes.erase(pIt);
+        }
+
+        if (m_meshJobTime < WATER_MESH_REBUILD_INTERVAL) {
+            return false;
+        }
+
+        /// Меш блока зависит от клеток соседей у границы: с изменившимся блоком перестраиваются и они, иначе шов между
+        /// мешами разных состояний воды разошёлся бы
+        m_meshChanged.clear();
+        for (auto&& [coord, pBlock] : m_blocks) {
+            if (!IsMeshNeeded(pBlock.Get(), center)) {
+                continue;
+            }
+
+            auto&& pIt = m_meshes.find(coord);
+            if (pIt == m_meshes.end() || pIt->second.version != pBlock->version) {
+                m_meshChanged.emplace_back(coord);
+            }
+        }
+
+        m_meshRebuild.clear();
+        for (auto&& coord : m_meshChanged) {
+            for (int32_t z = -1; z <= 1; ++z) {
+                for (int32_t y = -1; y <= 1; ++y) {
+                    for (int32_t x = -1; x <= 1; ++x) {
+                        const SR_MATH_NS::IVector3 neighbour = coord + SR_MATH_NS::IVector3(x, y, z);
+                        if (IsMeshNeeded(FindBlock(neighbour), center)) {
+                            m_meshRebuild.insert(neighbour);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (auto&& [coord, entry] : m_meshes) {
+            if (entry.isMoving) {
+                m_meshRebuild.insert(coord);
+            }
+        }
+
+        if (m_meshRebuild.empty()) {
+            return false;
+        }
+
+        const SR_MATH_NS::FVector3 voxelSize = pChunkGenerator->GetVoxelSize();
+        const bool isSphere = terrain.GetShape() == TerrainShape::Sphere;
+        const SR_MATH_NS::FVector3 sphereCenter = terrain.GetSphereCenter();
+
+        m_meshJobsCount = 0;
+        for (auto&& coord : m_meshRebuild) {
+            const WaterBlock* pBlock = FindBlock(coord);
+
+            if (m_meshJobsCount >= m_meshJobs.size()) {
+                m_meshJobs.emplace_back();
+            }
+            auto&& job = m_meshJobs[m_meshJobsCount++];
+
+            job.coord = coord;
+            job.version = pBlock->version;
+            job.settings.blockCoord = coord;
+            job.settings.blockSize = WaterBlock::SIZE;
+            job.settings.voxelSize = voxelSize;
+            job.settings.isSphere = isSphere;
+            job.settings.sphereCenter = sphereCenter;
+            /// Вершины от начала блока: в координатах террейна на радиусе планеты float теряет миллиметры
+            job.settings.origin = GetPointPosition(terrain, coord * WaterBlock::SIZE);
+            job.settings.minFill = WATER_SURFACE_MIN_FILL;
+
+            job.previous.clear();
+            auto&& pIt = m_meshes.find(coord);
+            if (pIt != m_meshes.end()) {
+                job.previous.swap(pIt->second.corners);
+            }
+        }
+
+        m_meshJobTime = 0.f;
+        return true;
+    }
+
+    void WaterSystem::BuildMeshJobs() {
+        SR_TRACY_ZONE;
+
+        const WaterBlock* pCached = nullptr;
+        SR_MATH_NS::IVector3 cachedCoord;
+        bool hasCached = false;
+
+        const WaterMeshBuilder::CellFunction cells = [this, &pCached, &cachedCoord, &hasCached](const SR_MATH_NS::IVector3& point, WaterMeshCell& cell) {
             const SR_MATH_NS::IVector3 coord = GetBlockOf(point);
-            if (coord != cachedCoord) {
+            if (!hasCached || coord != cachedCoord) {
+                hasCached = true;
                 cachedCoord = coord;
                 pCached = FindBlock(coord);
             }
@@ -1393,112 +1535,114 @@ namespace SR_CORE_NS {
             cell.fill = pBlock->fill[index];
             cell.level = pBlock->level[index];
             cell.ground = pBlock->ground[index];
+
+            const int8_t* pFlow = &pBlock->flow[static_cast<uint64_t>(index) * 3];
+            cell.flow = SR_MATH_NS::FVector3(pFlow[0], pFlow[1], pFlow[2]) * (SR_WATER_MAX_FLOW / 127.f);
             return true;
-        });
+        };
 
-        auto&& vertices = m_meshBuilder.GetVertices();
-        auto&& normals = m_meshBuilder.GetNormals();
-        auto&& indices = m_meshBuilder.GetIndices();
-        if (indices.empty()) {
-            return false;
-        }
-
-        auto&& entry = m_meshes[block.coord];
-        if (!entry.object || entry.object->IsDestroyed()) {
-            pool.SetChildrenTransient(true);
-            entry.object = pool.CreateChild("Water Mesh");
-            if (!entry.object) {
-                return false;
-            }
-
-            entry.mesh = entry.object->AddComponent<SR_GTYPES_NS::ProceduralMesh>();
-            if (!entry.mesh) {
-                SR_ERROR("WaterSystem::BuildMesh() : failed to add water mesh!");
-                entry.object->Destroy();
-                entry.object = nullptr;
-                return false;
-            }
-
-            entry.object->SetLayer(m_surfaceLayer);
-            entry.mesh->SetMaterial(m_meshMaterial);
-            entry.mesh->SetCastShadows(false);
-            entry.mesh->SetUseColorBuffer(false);
-            entry.object->GetTransform()->SetTranslation(settings.origin);
-        }
-
-        SR_UTILS_NS::VertexDataBuffer vertexData;
-        vertexData.SetLayout(SR_UTILS_NS::VertexLayoutDescription()
+        const SR_UTILS_NS::VertexLayoutDescription layout = SR_UTILS_NS::VertexLayoutDescription()
             .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
             .AddAttribute(SR_UTILS_NS::VertexAttribute::Normal, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
-        );
-        vertexData.Allocate(vertices.size());
-        for (uint64_t i = 0; i < vertices.size(); ++i) {
-            vertexData.SetVertexT(i, SR_UTILS_NS::VertexAttribute::Position, vertices[i]);
-            vertexData.SetVertexT(i, SR_UTILS_NS::VertexAttribute::Normal, normals[i]);
-        }
+            .AddAttribute(SR_UTILS_NS::VertexAttribute::Position1, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+            .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom0, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+            .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom1, SR_UTILS_NS::VertexAttributeFormat::Float32, 3);
 
-        entry.mesh->SetIndexedVertices(vertexData);
-        /// SetIndices копирует индексы
-        entry.mesh->SetIndices(const_cast<uint32_t*>(indices.data()), indices.size());
-        entry.version = block.version;
-        entry.age = 0.f;
-        return true;
-    }
+        for (uint32_t i = 0; i < m_meshJobsCount; ++i) {
+            auto&& job = m_meshJobs[i];
+            m_meshBuilder.Build(job.settings, cells, job.previous);
 
-    void WaterSystem::UpdateMeshes(Terrain& terrain, float_t dt) {
-        auto&& pChunkGenerator = terrain.GetChunkGenerator();
-        auto&& pPool = pChunkGenerator ? pChunkGenerator->GetPoolObject().DynamicCast<SR_UTILS_NS::GameObject>() : SR_UTILS_NS::GameObject::Ptr();
-        if (m_meshMaterial.empty() || !pPool) {
-            DestroyMeshes();
-            return;
-        }
+            auto&& vertices = m_meshBuilder.GetVertices();
+            auto&& previousVertices = m_meshBuilder.GetPreviousVertices();
+            auto&& normals = m_meshBuilder.GetNormals();
+            auto&& flows = m_meshBuilder.GetFlows();
+            auto&& previousFlows = m_meshBuilder.GetPreviousFlows();
 
-        SR_TRACY_ZONE;
+            job.isMoving = false;
+            job.indices.assign(m_meshBuilder.GetIndices().begin(), m_meshBuilder.GetIndices().end());
+            job.corners.swap(m_meshBuilder.GetCorners());
 
-        const SR_MATH_NS::IVector3 center = GetBlockOf(GetNearestPoint(terrain, terrain.GetObserver().position));
-        const int32_t radius = static_cast<int32_t>(m_floodRadius);
+            job.vertices.SetLayout(layout);
+            job.vertices.Allocate(vertices.size());
+            for (uint64_t vertex = 0; vertex < vertices.size(); ++vertex) {
+                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position, vertices[vertex]);
+                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Normal, normals[vertex]);
+                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position1, previousVertices[vertex]);
+                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom0, flows[vertex]);
+                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom1, previousFlows[vertex]);
 
-        for (auto pIt = m_meshes.begin(); pIt != m_meshes.end(); ) {
-            const WaterBlock* pBlock = FindBlock(pIt->first);
-            const bool isNeeded = pBlock && pBlock->isSimulated && pBlock->hasWater && WaterChebyshev(pIt->first - center) <= radius;
-            if (isNeeded) {
-                pIt->second.age += dt;
-                ++pIt;
-                continue;
-            }
-
-            if (pIt->second.object && !pIt->second.object->IsDestroyed()) {
-                pIt->second.object->Destroy();
-            }
-            pIt = m_meshes.erase(pIt);
-        }
-
-        /// Меш перестраивается на каждый тик симуляции блока: за кадр - ограниченное число
-        uint32_t built = 0;
-        for (auto&& [coord, pBlock] : m_blocks) {
-            if (built >= WATER_MAX_MESHES_PER_UPDATE) {
-                break;
-            }
-            if (!pBlock->isSimulated || !pBlock->hasWater || WaterChebyshev(coord - center) > radius) {
-                continue;
-            }
-
-            auto&& pIt = m_meshes.find(coord);
-            if (pIt != m_meshes.end() && (pIt->second.version == pBlock->version || pIt->second.age < WATER_MESH_REBUILD_INTERVAL)) {
-                continue;
-            }
-
-            ++built;
-            if (!BuildMesh(terrain, *pBlock, *pPool)) {
-                auto&& pEmpty = m_meshes.find(coord);
-                if (pEmpty != m_meshes.end()) {
-                    if (pEmpty->second.object && !pEmpty->second.object->IsDestroyed()) {
-                        pEmpty->second.object->Destroy();
-                    }
-                    m_meshes.erase(pEmpty);
+                if (!job.isMoving && (!vertices[vertex].IsEquals(previousVertices[vertex], 1e-5f) || !flows[vertex].IsEquals(previousFlows[vertex], 1e-5f))) {
+                    job.isMoving = true;
                 }
             }
         }
+    }
+
+    void WaterSystem::ApplyMeshJobs(Terrain& terrain) {
+        SR_TRACY_ZONE;
+
+        auto&& pChunkGenerator = terrain.GetChunkGenerator();
+        auto&& pPool = pChunkGenerator ? pChunkGenerator->GetPoolObject().DynamicCast<SR_UTILS_NS::GameObject>() : SR_UTILS_NS::GameObject::Ptr();
+        if (m_meshMaterial.empty() || !pPool) {
+            m_meshJobsCount = 0;
+            return;
+        }
+
+        for (uint32_t i = 0; i < m_meshJobsCount; ++i) {
+            auto&& job = m_meshJobs[i];
+
+            if (job.indices.empty()) {
+                auto&& pIt = m_meshes.find(job.coord);
+                if (pIt != m_meshes.end()) {
+                    if (pIt->second.object && !pIt->second.object->IsDestroyed()) {
+                        pIt->second.object->Destroy();
+                    }
+                    m_meshes.erase(pIt);
+                }
+                continue;
+            }
+
+            auto&& entry = m_meshes[job.coord];
+            if (!entry.object || entry.object->IsDestroyed()) {
+                pPool->SetChildrenTransient(true);
+                entry.object = pPool->CreateChild("Water Mesh");
+                if (!entry.object) {
+                    m_meshes.erase(job.coord);
+                    continue;
+                }
+
+                entry.mesh = entry.object->AddComponent<SR_GTYPES_NS::ProceduralMesh>();
+                if (!entry.mesh) {
+                    SR_ERROR("WaterSystem::ApplyMeshJobs() : failed to add water mesh!");
+                    entry.object->Destroy();
+                    m_meshes.erase(job.coord);
+                    continue;
+                }
+
+                entry.object->SetLayer(m_surfaceLayer);
+                entry.mesh->SetMaterial(m_meshMaterial);
+                entry.mesh->SetCastShadows(false);
+                entry.mesh->SetUseColorBuffer(false);
+                entry.object->GetTransform()->SetTranslation(job.settings.origin);
+            }
+
+            entry.mesh->SetIndexedVertices(job.vertices);
+            /// SetIndices копирует индексы
+            entry.mesh->SetIndices(job.indices.data(), job.indices.size());
+            entry.version = job.version;
+            entry.corners.swap(job.corners);
+            entry.isMoving = job.isMoving;
+        }
+
+        m_meshJobsCount = 0;
+        m_meshBlendTime = 0.f;
+        UpdateMeshBlend(0.f);
+    }
+
+    void WaterSystem::UpdateMeshBlend(float_t dt) {
+        m_meshBlendTime = std::min(m_meshBlendTime + dt, WATER_MESH_REBUILD_INTERVAL);
+        const float_t blend = m_meshBlendTime / WATER_MESH_REBUILD_INTERVAL;
+        SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_MESH_BLEND_NAME, blend, 0.f, 0.f, 0.f);
     }
 
     void WaterSystem::DestroyMeshes() {

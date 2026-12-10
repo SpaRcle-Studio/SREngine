@@ -11,6 +11,7 @@
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterMeshBuilder.h>
 
+#include <Utils/Common/Vertices.h>
 #include <Utils/ECS/Component.h>
 #include <Utils/ECS/GameObject.h>
 #include <Utils/Types/FlatHashMap.h>
@@ -26,6 +27,8 @@ namespace SR_CORE_NS {
     static constexpr float_t SR_WATER_NO_DEPTH = -1e6f;
     /// Сколько блоков с правками шейдер поверхности различает поточечно (размер массивов ShaderGlobals)
     static constexpr uint32_t SR_WATER_MAX_SURFACE_BLOCKS = 64;
+    /// Наибольшая скорость течения (м/с), которую хранит WaterBlock::flow
+    static constexpr float_t SR_WATER_MAX_FLOW = 4.f;
 
     /// Вода в блоке правок плотности террейна: SR_TERRAIN_EDIT_BLOCK_SIZE^3 точек сетки LOD0, индекс (z * size + y) * size + x
     struct WaterBlock {
@@ -48,6 +51,8 @@ namespace SR_CORE_NS {
         std::array<float_t, VOLUME> level = { };
         /// номер уровня заливки, занявшей точку (WaterSystem::FloodLevel); 0 - не занята
         std::array<uint16_t, VOLUME> floodGroup = { };
+        /// течение в точке блока симуляции по последнему тику, оси сетки: x, y, z подряд, 127 - SR_WATER_MAX_FLOW м/с
+        std::array<int8_t, VOLUME * 3> flow = { };
         /// растёт при каждом изменении блока
         uint64_t version = 0;
         /// Terrain::GetDensityRevision плотности, по которой посчитан блок
@@ -87,6 +92,8 @@ namespace SR_CORE_NS {
     /// выкопанное из водоёма (резервуар постоянного уровня), падает и растекается; затихший блок засыпает с её результатом.
     /// Тик симуляции идёт в рабочем потоке от конца Update до следующего: пока он идёт, блоки воды и симуляция не меняются.
     /// С meshMaterial воду блоков симуляции рисует их меш (WaterMeshBuilder), сетка колец в этих блоках отбрасывается.
+    /// Меши изменившихся блоков строятся в том же потоке все по одному состоянию воды и подменяются в одном кадре; шейдер
+    /// ведёт вершины от положения в прошлом меше к новому, пока не построены следующие.
     /// Поверхность - сетка колец вокруг наблюдателя, вершины ставит на уровень воды шейдер материала surfaceMaterial;
     /// где заливка разошлась с водоёмом, шейдер берёт её результат по столбцам блоков с правками (ShaderGlobals).
     /// Камера под водой - объём вокруг неё с материалом underwaterMaterial (Water/water-underwater.srsl).
@@ -158,14 +165,17 @@ namespace SR_CORE_NS {
         SR_NODISCARD float_t GetFloodOutlet(const WaterBlock& block, int32_t index, float_t level, float_t voxelHeight) const;
         bool FloodTo(WaterBlock& block, int32_t index, float_t level, float_t voxelHeight);
 
-        void UpdateSimulation(Terrain& terrain, float_t dt);
+        /// true - пора тика симуляции
+        SR_NODISCARD bool UpdateSimulation(Terrain& terrain, float_t dt);
         SR_NODISCARD float_t GetSimulationStep() const;
-        /// Тик в рабочем потоке; без потоков - сразу
-        void StartSimulationTick();
+        /// Тик и (или) постройка мешей в рабочем потоке; без потоков - сразу
+        void StartSimulationTick(bool isTick, bool isMeshes);
         SR_NODISCARD bool IsSimulationTickDone() const;
         void WaitSimulationTick() const;
         /// Ждёт тик, если он идёт, и применяет его результат: после этого блоки воды и симуляцию можно менять
-        void FinishSimulationTick(const Terrain& terrain);
+        void FinishSimulationTick(Terrain& terrain);
+        /// Работа рабочего потока: меши, затем тик
+        void RunSimulationJob();
         /// Результат тика: вода изменившихся блоков, уснувшие и разбуженные блоки
         void ApplySimulationTick(const Terrain& terrain);
         bool SimulationWorkerStep();
@@ -181,8 +191,15 @@ namespace SR_CORE_NS {
         /// Сосед блока - в симуляции или с её результатом
         SR_NODISCARD bool IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const;
 
-        void UpdateMeshes(Terrain& terrain, float_t dt);
-        bool BuildMesh(const Terrain& terrain, const WaterBlock& block, SR_UTILS_NS::GameObject& pool);
+        /// Убирает ненужные меши; раз в WATER_MESH_REBUILD_INTERVAL - задания на меши изменившихся блоков и их соседей.
+        /// true - задания есть
+        SR_NODISCARD bool CollectMeshJobs(Terrain& terrain, float_t dt);
+        SR_NODISCARD bool IsMeshNeeded(const WaterBlock* pBlock, const SR_MATH_NS::IVector3& center) const;
+        /// В рабочем потоке: читает блоки воды
+        void BuildMeshJobs();
+        void ApplyMeshJobs(Terrain& terrain);
+        /// Доля пути вершин от прошлого меша к новому - шейдеру
+        void UpdateMeshBlend(float_t dt);
         void DestroyMeshes();
 
         void UpdateSurface(Terrain& terrain);
@@ -301,6 +318,9 @@ namespace SR_CORE_NS {
         mutable std::condition_variable m_simulationCondition;
         /// Тик запущен и его результат ещё не применён
         bool m_isTickInFlight = false;
+        /// Состав запущенной работы рабочего потока
+        bool m_isTickPending = false;
+        bool m_isMeshJobPending = false;
         /// Под m_simulationMutex
         bool m_isTickRequested = false;
         bool m_isTickDone = false;
@@ -329,12 +349,35 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Ref<SR_GTYPES_NS::ProceduralMesh> mesh;
             /// WaterBlock::version, по которой построен меш
             uint64_t version = 0;
-            /// секунд с постройки
-            float_t age = 0.f;
+            /// углы поверхности меша: по ним следующий меш находит прежние положения вершин
+            SR_UTILS_NS::Vector<WaterMeshCorner> corners;
+            /// вершины меша идут от прошлого положения: на следующей постройке ему нужны прошлые, равные новым
+            bool isMoving = false;
+        };
+
+        struct MeshJob {
+            SR_MATH_NS::IVector3 coord;
+            WaterMeshBuilder::Settings settings;
+            uint64_t version = 0;
+            /// углы прошлого меша блока
+            SR_UTILS_NS::Vector<WaterMeshCorner> previous;
+            SR_UTILS_NS::Vector<WaterMeshCorner> corners;
+            SR_UTILS_NS::VertexDataBuffer vertices;
+            SR_UTILS_NS::Vector<uint32_t> indices;
+            bool isMoving = false;
         };
 
         /// Меши воды блоков симуляции
         SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, MeshEntry> m_meshes;
+        /// Задания рабочему потоку: первые m_meshJobsCount, остальные хранят память для следующих
+        SR_UTILS_NS::Vector<MeshJob> m_meshJobs;
+        uint32_t m_meshJobsCount = 0;
+        SR_HTYPES_NS::FlatHashSet<SR_MATH_NS::IVector3> m_meshRebuild;
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_meshChanged;
+        /// Время с прошлого сбора заданий и с подмены мешей
+        float_t m_meshJobTime = 0.f;
+        float_t m_meshBlendTime = 1e6f;
+        /// Используется только работой рабочего потока
         WaterMeshBuilder m_meshBuilder;
 
         SR_UTILS_NS::GameObject::Ptr m_volumeObject;
