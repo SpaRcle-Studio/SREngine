@@ -8,6 +8,7 @@
 #include <Engine/stdInclude.h>
 
 #include <Utils/Types/FlatHashMap.h>
+#include <Utils/Types/Marshal.h>
 
 namespace SR_CORE_NS {
     /// Водоём конечного объёма: его уровень опускается на объём воды, ушедшей из него в симуляцию
@@ -23,6 +24,8 @@ namespace SR_CORE_NS {
         float_t appliedDrop = 0.f;
         /// ложе обмерено: drop следует за removed
         bool isSurveyed = false;
+        /// блок, с которого начат обмер; после загрузки необмеренный водоём обмеряется с него заново
+        SR_MATH_NS::IVector3 seed;
         /// объём (м³) слоёв высотой SR_WATER_LAKE_LAYER от исходного уровня вниз
         SR_UTILS_NS::Vector<double_t> layers;
         /// блоки, которые обмер ещё не запросил, ждёт и уже прошёл
@@ -55,6 +58,11 @@ namespace SR_CORE_NS {
         void AddSurveyCell(WaterLake& lake, float_t groundTop, float_t cellTop, float_t area) const;
         /// Блок пройден; hasWater - в нём есть пустота водоёма ниже исходного уровня, обмер идёт в его соседей
         void FinishSurveyBlock(WaterLake& lake, const SR_MATH_NS::IVector3& coord, bool hasWater);
+
+        /// Ушедший объём, применённое опускание и кривая обмеренных водоёмов; необмеренные обмеряются заново
+        void Save(SR_HTYPES_NS::Marshal& marshal) const;
+        /// false - данные испорчены или обрезаны, водоёмы не меняются
+        bool Load(SR_HTYPES_NS::Marshal& marshal);
 
     private:
         void UpdateDrop(WaterLake& lake) const;

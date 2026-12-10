@@ -7,20 +7,21 @@
 namespace SR_CORE_NS {
     /// Клетка под водой заполнена водой и грунтом не меньше (из 255) - вода опирается на неё, иначе падает
     static constexpr int32_t WATER_MESH_SUPPORT = 230;
-    /// Клетка с таким грунтом (из 255) - твёрдая: вода на ней лежит, грань струи к ней не видна
+    /// Клетка с таким грунтом (из 255) - твёрдая: вода на ней лежит, выше неё - потолок столба
     static constexpr uint8_t WATER_MESH_SOLID_GROUND = 128;
     /// Перепад уровней соседних столбцов (в полувокселях), который сглаживается: вода, стекающая по склону уступами в
     /// клетку, рисуется скатом, а не ступенями
     static constexpr float_t WATER_MESH_SMOOTH_STEP = 2.5f;
-    /// Клетка с водой и грунтом меньше этого (из 255) - воздух под струёй
-    static constexpr int32_t WATER_MESH_AIR = 64;
-    /// Заполненность (из 255), с которой падающая вода рисуется струёй
+    /// Заполненность (из 255) падающей воды, удар которой даёт брызги
     static constexpr uint8_t WATER_MESH_MIN_STREAM_FILL = 3;
-    /// Сторона сечения самой тонкой струи в долях клетки
-    static constexpr float_t WATER_MESH_MIN_STREAM_WIDTH = 0.2f;
-    /// Слоёв вверх и вниз от слоя угла, в которых ищется поверхность соседнего столбца: при наклоне сетки она бывает в
-    /// соседнем слое
-    static constexpr int32_t WATER_MESH_SURFACE_SEARCH = 4;
+    /// Столб воды под струёй глубже этого (клеток) - водоём, в который она бьёт, даже если дна не видно
+    static constexpr int32_t WATER_MESH_POOL_DEPTH = 8;
+    /// Слоёв вверх и вниз от слоя угла, в которых ищется поверхность соседнего столбца: склон горба воды соединяет
+    /// поверхности, далёкие по высоте
+    static constexpr int32_t WATER_MESH_SURFACE_SEARCH = 12;
+    /// Слоёв столба ниже области поиска: осевший уровень считается от грунта, а не от нижнего края блока, иначе у
+    /// соседних по вертикали блоков он разошёлся бы
+    static constexpr int32_t WATER_MESH_COLUMN_DEPTH = 16;
     /// Угол прошлого меша на том же ребре с уровнем ближе этого (в полувокселях) - прежнее положение угла
     static constexpr float_t WATER_MESH_PREVIOUS_MATCH = 4.f;
 
@@ -59,8 +60,16 @@ namespace SR_CORE_NS {
         return SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
     }
 
+    SR_MATH_NS::IVector3 WaterMeshBuilder::GetColumnPoint(int32_t b, int32_t c, int32_t layer) const {
+        SR_MATH_NS::IVector3 point = m_blockOrigin;
+        point.coord[(m_axis + 1) % 3] += b;
+        point.coord[(m_axis + 2) % 3] += c;
+        point.coord[m_axis] += layer;
+        return point;
+    }
+
     SR_MATH_NS::FVector3 WaterMeshBuilder::GetPointAtLevel(const Position& base, float_t level) const {
-        const double_t limit = static_cast<double_t>(m_settings.voxelSize.coord[m_axis]) * 4.0;
+        const double_t limit = static_cast<double_t>(m_settings.voxelSize.coord[m_axis]) * WATER_MESH_SURFACE_SEARCH;
         double_t distance = 0.0;
 
         if (m_settings.isSphere) {
@@ -113,7 +122,7 @@ namespace SR_CORE_NS {
             value = static_cast<double_t>(level);
         }
 
-        if (std::abs(value - layer) > static_cast<double_t>(m_settings.voxelSize.coord[m_axis]) * 4.0) {
+        if (std::abs(value - layer) > static_cast<double_t>(m_settings.voxelSize.coord[m_axis]) * WATER_MESH_SURFACE_SEARCH) {
             value = layer;
         }
 
@@ -138,36 +147,71 @@ namespace SR_CORE_NS {
         return support < WATER_MESH_SUPPORT && secondBelow.ground < WATER_MESH_SOLID_GROUND;
     }
 
-    bool WaterMeshBuilder::IsStream(const SR_MATH_NS::IVector3& point, const WaterMeshCell& cell) const {
-        /// Тонкая струя видна и ниже порога поверхности: она занимает клетку лишь на тик
-        if (cell.fill < WATER_MESH_MIN_STREAM_FILL) {
+    bool WaterMeshBuilder::IsResting(const SR_MATH_NS::IVector3& point) const {
+        if (IsFalling(point)) {
             return false;
         }
 
-        /// Капля над водой (всплеск) - не струя: под ней вода, над ней ничего
-        WaterMeshCell below;
-        WaterMeshCell above;
-        const bool hasAirBelow = (*m_pCells)(point - m_upOffset, below) &&
-            static_cast<int32_t>(below.fill) + static_cast<int32_t>(below.ground) < WATER_MESH_AIR;
-        const bool hasWaterAbove = (*m_pCells)(point + m_upOffset, above) && above.fill > 0;
-        return hasAirBelow || hasWaterAbove;
+        /// Опора - столб воды до грунта: полные клетки над воздухом - падающая порция, а не водоём. Незагруженная клетка -
+        /// опора, как и в IsFalling
+        for (int32_t depth = 1; depth <= WATER_MESH_POOL_DEPTH; ++depth) {
+            WaterMeshCell cell;
+            if (!(*m_pCells)(point - m_upOffset * depth, cell)) {
+                return true;
+            }
+            if (cell.ground >= WATER_MESH_SOLID_GROUND) {
+                return true;
+            }
+            if (static_cast<int32_t>(cell.fill) + static_cast<int32_t>(cell.ground) < WATER_MESH_SUPPORT) {
+                WaterMeshCell under;
+                return !(*m_pCells)(point - m_upOffset * (depth + 1), under) || under.ground >= WATER_MESH_SOLID_GROUND;
+            }
+        }
+
+        return true;
     }
 
-    bool WaterMeshBuilder::IsSurface(const SR_MATH_NS::IVector3& point, WaterMeshCell& cell) const {
-        if (!IsWater(point, cell) || IsFalling(point)) {
-            return false;
-        }
+    void WaterMeshBuilder::CollectSplashes() {
+        const int32_t size = m_settings.blockSize;
 
-        /// Струя, падающая в воду, не закрывает её поверхность
-        WaterMeshCell above;
-        return !IsWater(point + m_upOffset, above) || IsFalling(point + m_upOffset);
+        for (int32_t z = 0; z < size; ++z) {
+            for (int32_t y = 0; y < size; ++y) {
+                for (int32_t x = 0; x < size; ++x) {
+                    const SR_MATH_NS::IVector3 point = m_blockOrigin + SR_MATH_NS::IVector3(x, y, z);
+
+                    WaterMeshCell cell;
+                    if (!(*m_pCells)(point, cell) || cell.fill < WATER_MESH_MIN_STREAM_FILL || !IsFalling(point) || !IsResting(point - m_upOffset)) {
+                        continue;
+                    }
+
+                    /// Вода бьёт в поверхность воды под собой, а над грунтом - в низ своей клетки
+                    const Position position = GetPointPosition(point);
+                    float_t level = static_cast<float_t>(GetHeight(position)) - m_halfVoxel;
+                    WaterMeshCell below;
+                    if (IsWater(point - m_upOffset, below)) {
+                        level = below.level;
+                    }
+
+                    WaterMeshSplash splash;
+                    splash.position = GetPointAtLevel(position, level);
+                    splash.strength = static_cast<float_t>(cell.fill) / 255.f;
+                    m_splashes.emplace_back(splash);
+                }
+            }
+        }
     }
 
     void WaterMeshBuilder::CollectColumnSurfaces() {
         const int32_t size = m_settings.blockSize;
         const int32_t side = size + 2;
-        const int32_t axisB = (m_axis + 1) % 3;
-        const int32_t axisC = (m_axis + 2) % 3;
+        const float_t voxelHeight = m_halfVoxel * 2.f;
+        const float_t minWater = static_cast<float_t>(m_settings.minFill) / 255.f;
+
+        /// Слои столбца снизу вверх по "вверх": от WATER_MESH_COLUMN_DEPTH под областью поиска до её верха
+        const int32_t count = size + 2 * WATER_MESH_SURFACE_SEARCH + WATER_MESH_COLUMN_DEPTH;
+        const int32_t firstLayer = m_upSign > 0
+            ? -WATER_MESH_SURFACE_SEARCH - WATER_MESH_COLUMN_DEPTH
+            : size - 1 + WATER_MESH_SURFACE_SEARCH + WATER_MESH_COLUMN_DEPTH;
 
         m_columnSurfaces.clear();
         m_columnStarts.clear();
@@ -177,20 +221,84 @@ namespace SR_CORE_NS {
             for (int32_t b = -1; b <= size; ++b) {
                 m_columnStarts.emplace_back(static_cast<uint32_t>(m_columnSurfaces.size()));
 
-                for (int32_t layer = -WATER_MESH_SURFACE_SEARCH; layer < size + WATER_MESH_SURFACE_SEARCH; ++layer) {
-                    SR_MATH_NS::IVector3 point = m_blockOrigin;
-                    point.coord[axisB] += b;
-                    point.coord[axisC] += c;
-                    point.coord[m_axis] += layer;
+                /// Отрезок столба между грунтом снизу и потолком: занятая грунтом и водой доля его клеток
+                bool isOpen = false;
+                bool hasSpace = false;
+                bool wasSpace = false;
+                int32_t startLayer = 0;
+                int32_t cellsCount = 0;
+                float_t bottom = 0.f;
+                float_t occupied = 0.f;
+                float_t ground = 0.f;
+                float_t water = 0.f;
+                SR_MATH_NS::FVector3 flow;
+
+                auto&& close = [&](float_t ceiling) {
+                    isOpen = false;
+                    if (!hasSpace) {
+                        return;
+                    }
+
+                    ColumnSurface surface;
+                    surface.isWater = water >= minWater;
+                    surface.level = std::min(bottom + occupied * voxelHeight, ceiling);
+                    surface.bottom = surface.isWater ? std::min(bottom + ground * voxelHeight, surface.level) : surface.level;
+                    surface.flow = surface.isWater ? flow : SR_MATH_NS::FVector3(0.f);
+
+                    /// Уровень на границе клеток - верх нижней: поверхность полной клетки рисуется в ней
+                    const int32_t offset = std::clamp(static_cast<int32_t>(std::floor((surface.level - bottom) / voxelHeight - 1e-3f)), 0, cellsCount - 1);
+                    surface.layer = startLayer + offset * m_upSign;
+                    m_columnSurfaces.emplace_back(surface);
+                };
+
+                for (int32_t k = 0; k < count; ++k) {
+                    const int32_t layer = firstLayer + k * m_upSign;
+                    const SR_MATH_NS::IVector3 point = GetColumnPoint(b, c, layer);
 
                     WaterMeshCell cell;
-                    if (!IsSurface(point, cell)) {
+                    if (!(*m_pCells)(point, cell)) {
+                        if (isOpen) {
+                            close(std::numeric_limits<float_t>::max());
+                        }
+                        wasSpace = false;
                         continue;
                     }
 
-                    /// Давление поднимает уровень над клеткой, видимая поверхность - не выше её верха
-                    const float_t top = static_cast<float_t>(GetHeight(GetPointPosition(point))) + m_halfVoxel;
-                    m_columnSurfaces.emplace_back(ColumnSurface { layer, std::min(cell.level, top), cell.flow });
+                    const bool isSolid = cell.ground >= WATER_MESH_SOLID_GROUND;
+                    const float_t cellBottom = static_cast<float_t>(GetHeight(GetPointPosition(point))) - m_halfVoxel;
+
+                    if (isOpen && isSolid && wasSpace) {
+                        close(cellBottom);
+                    }
+
+                    if (!isOpen) {
+                        isOpen = true;
+                        hasSpace = false;
+                        startLayer = layer;
+                        cellsCount = 0;
+                        bottom = cellBottom;
+                        occupied = 0.f;
+                        ground = 0.f;
+                        water = 0.f;
+                        flow = SR_MATH_NS::FVector3(0.f);
+                    }
+
+                    const float_t groundPart = static_cast<float_t>(cell.ground) / 255.f;
+                    const float_t waterPart = static_cast<float_t>(cell.fill) / 255.f;
+                    occupied += std::min(groundPart + waterPart, 1.f);
+                    ground += groundPart;
+                    water += waterPart;
+                    if (cell.fill >= m_settings.minFill) {
+                        flow = cell.flow;
+                    }
+
+                    ++cellsCount;
+                    hasSpace = hasSpace || !isSolid;
+                    wasSpace = !isSolid;
+                }
+
+                if (isOpen) {
+                    close(std::numeric_limits<float_t>::max());
                 }
             }
         }
@@ -198,37 +306,53 @@ namespace SR_CORE_NS {
         m_columnStarts.emplace_back(static_cast<uint32_t>(m_columnSurfaces.size()));
     }
 
-    bool WaterMeshBuilder::FindSurface(const SR_MATH_NS::IVector3& point, float_t reference, float_t& level, SR_MATH_NS::FVector3& flow) const {
+    const WaterMeshBuilder::ColumnSurface* WaterMeshBuilder::GetColumnBegin(int32_t b, int32_t c) const {
+        const uint64_t column = static_cast<uint64_t>(c + 1) * static_cast<uint64_t>(m_settings.blockSize + 2) + static_cast<uint64_t>(b + 1);
+        return m_columnSurfaces.data() + m_columnStarts[column];
+    }
+
+    const WaterMeshBuilder::ColumnSurface* WaterMeshBuilder::GetColumnEnd(int32_t b, int32_t c) const {
+        const uint64_t column = static_cast<uint64_t>(c + 1) * static_cast<uint64_t>(m_settings.blockSize + 2) + static_cast<uint64_t>(b + 1);
+        return m_columnSurfaces.data() + m_columnStarts[column + 1];
+    }
+
+    const WaterMeshBuilder::ColumnSurface* WaterMeshBuilder::FindSurface(const SR_MATH_NS::IVector3& point, float_t reference) const {
         const int32_t size = m_settings.blockSize;
         const SR_MATH_NS::IVector3 local = point - m_blockOrigin;
         const int32_t b = local.coord[(m_axis + 1) % 3];
         const int32_t c = local.coord[(m_axis + 2) % 3];
         if (b < -1 || c < -1 || b > size || c > size) {
-            return false;
+            return nullptr;
         }
 
-        const uint64_t column = static_cast<uint64_t>(c + 1) * static_cast<uint64_t>(size + 2) + static_cast<uint64_t>(b + 1);
         const int32_t layer = local.coord[m_axis];
-
-        bool isFound = false;
+        const ColumnSurface* pBest = nullptr;
         float_t best = 0.f;
 
-        for (uint32_t i = m_columnStarts[column]; i < m_columnStarts[column + 1]; ++i) {
-            auto&& surface = m_columnSurfaces[i];
-            if (std::abs(surface.layer - layer) > WATER_MESH_SURFACE_SEARCH) {
+        for (const ColumnSurface* pSurface = GetColumnBegin(b, c); pSurface != GetColumnEnd(b, c); ++pSurface) {
+            if (std::abs(pSurface->layer - layer) > WATER_MESH_SURFACE_SEARCH) {
                 continue;
             }
 
-            const float_t distance = std::abs(surface.level - reference);
-            if (!isFound || distance < best) {
-                isFound = true;
+            const float_t distance = std::abs(pSurface->level - reference);
+            if (!pBest || distance < best) {
+                pBest = pSurface;
                 best = distance;
-                level = surface.level;
-                flow = surface.flow;
             }
         }
 
-        return isFound;
+        return pBest;
+    }
+
+    bool WaterMeshBuilder::IsConnected(const ColumnSurface& lower, const ColumnSurface& higher) const {
+        /// Грунт выше воды - берег: вода к нему не тянется
+        if (!higher.isWater) {
+            return false;
+        }
+
+        /// Перепад в пределах шага - шум уровней; вода выше, сплошная вбок до уровня нижней (горб, а не уступ), - склон
+        const float_t tolerance = m_halfVoxel * WATER_MESH_SMOOTH_STEP;
+        return higher.level - lower.level <= tolerance || higher.bottom <= lower.level + tolerance;
     }
 
     void WaterMeshBuilder::FindPrevious(Corner& corner, uint64_t edge, float_t level) const {
@@ -268,8 +392,7 @@ namespace SR_CORE_NS {
         const int32_t edgeC = point.coord[axisC] + (signC > 0 ? 0 : -1);
 
         /// Поверхности четырёх столбцов вокруг ребра по возрастанию уровня
-        std::array<float_t, 4> levels = { };
-        std::array<SR_MATH_NS::FVector3, 4> flows = { };
+        std::array<const ColumnSurface*, 4> surfaces = { };
         uint32_t count = 0;
 
         for (int32_t j = 0; j < 2; ++j) {
@@ -278,25 +401,22 @@ namespace SR_CORE_NS {
                 column.coord[axisB] = edgeB + i;
                 column.coord[axisC] = edgeC + j;
 
-                float_t level = 0.f;
-                SR_MATH_NS::FVector3 flow;
-                if (!FindSurface(column, reference, level, flow)) {
+                const ColumnSurface* pSurface = FindSurface(column, reference);
+                if (!pSurface) {
                     continue;
                 }
 
                 uint32_t k = count;
-                while (k > 0 && levels[k - 1] > level) {
-                    levels[k] = levels[k - 1];
-                    flows[k] = flows[k - 1];
+                while (k > 0 && surfaces[k - 1]->level > pSurface->level) {
+                    surfaces[k] = surfaces[k - 1];
                     --k;
                 }
-                levels[k] = level;
-                flows[k] = flow;
+                surfaces[k] = pSurface;
                 ++count;
             }
         }
 
-        /// Уровень угла - среднее по цепочке уровней с перепадами не больше порога, в которую входит ближайший к уровню
+        /// Уровень угла - среднее по цепочке связанных поверхностей, в которую входит ближайшая к уровню
         /// четырёхугольника. Цепочка одна для всех четырёхугольников с уровнями в ней: их углы совпадают точно
         const float_t tolerance = m_halfVoxel * WATER_MESH_SMOOTH_STEP;
         float_t level = reference;
@@ -304,26 +424,26 @@ namespace SR_CORE_NS {
 
         uint32_t nearest = 0;
         for (uint32_t k = 1; k < count; ++k) {
-            if (std::abs(levels[k] - reference) < std::abs(levels[nearest] - reference)) {
+            if (std::abs(surfaces[k]->level - reference) < std::abs(surfaces[nearest]->level - reference)) {
                 nearest = k;
             }
         }
 
-        if (count > 0 && std::abs(levels[nearest] - reference) <= tolerance) {
+        if (count > 0 && std::abs(surfaces[nearest]->level - reference) <= tolerance) {
             uint32_t first = nearest;
-            while (first > 0 && levels[first] - levels[first - 1] <= tolerance) {
+            while (first > 0 && IsConnected(*surfaces[first - 1], *surfaces[first])) {
                 --first;
             }
 
             uint32_t last = nearest;
-            while (last + 1 < count && levels[last + 1] - levels[last] <= tolerance) {
+            while (last + 1 < count && IsConnected(*surfaces[last], *surfaces[last + 1])) {
                 ++last;
             }
 
             float_t sum = 0.f;
             for (uint32_t k = first; k <= last; ++k) {
-                sum += levels[k];
-                flow += flows[k];
+                sum += surfaces[k]->level;
+                flow += surfaces[k]->flow;
             }
 
             const float_t members = static_cast<float_t>(last - first + 1);
@@ -370,90 +490,6 @@ namespace SR_CORE_NS {
         }, GetUp(GetPointPosition(point)));
     }
 
-    void WaterMeshBuilder::AddFallingColumn(const SR_MATH_NS::IVector3& point, const WaterMeshCell& cell) {
-        const Position position = GetPointPosition(point);
-        const SR_MATH_NS::FVector3 up = GetUp(position);
-        const int32_t axisB = (m_axis + 1) % 3;
-        const int32_t axisC = (m_axis + 2) % 3;
-
-        /// Сечение струи - доля объёма клетки: сторона - корень из неё
-        const float_t width = std::clamp(std::sqrt(static_cast<float_t>(cell.fill) / 255.f), WATER_MESH_MIN_STREAM_WIDTH, 1.f);
-
-        const std::array<int32_t, 4> axes = { axisB, axisB, axisC, axisC };
-        const std::array<int32_t, 4> signs = { 1, -1, 1, -1 };
-        std::array<double_t, 4> extents = { };
-        std::array<bool, 4> isOpen = { };
-
-        for (uint32_t side = 0; side < 4; ++side) {
-            const double_t half = static_cast<double_t>(m_settings.voxelSize.coord[axes[side]]) * 0.5;
-            WaterMeshCell neighbour;
-            const bool hasNeighbour = m_pCells && *m_pCells && (*m_pCells)(point + WaterMeshAxisOffset(axes[side], signs[side]), neighbour);
-            const bool hasWater = hasNeighbour && neighbour.fill > 0;
-
-            /// К воде рядом струя доходит до границы клетки: соседние струи сливаются в один поток
-            extents[side] = hasWater ? half : half * static_cast<double_t>(width);
-            isOpen[side] = !hasWater && !(hasNeighbour && neighbour.ground >= WATER_MESH_SOLID_GROUND);
-        }
-
-        const float_t height = static_cast<float_t>(GetHeight(position));
-        float_t top = height + m_halfVoxel;
-        float_t bottom = height - m_halfVoxel;
-
-        /// Начало струи - не выше воды, которая в неё переливается: её уровень в клетке
-        WaterMeshCell above;
-        if (!(*m_pCells)(point + m_upOffset, above) || above.fill == 0) {
-            top = std::clamp(cell.level, bottom + m_halfVoxel * 0.4f, top);
-        }
-
-        /// Нижняя клетка струи уходит в воду под ней до её поверхности
-        WaterMeshCell below;
-        if (IsWater(point - m_upOffset, below) && !IsFalling(point - m_upOffset)) {
-            bottom = std::max(std::min(bottom, below.level), height - m_halfVoxel * 3.f);
-        }
-
-        auto&& getBase = [&](int32_t signB, int32_t signC) {
-            Position base = position;
-            base.coord[axisB] += signB > 0 ? extents[0] : -extents[1];
-            base.coord[axisC] += signC > 0 ? extents[2] : -extents[3];
-            return base;
-        };
-
-        auto&& makeCorner = [&](const Position& base, float_t level) {
-            Corner corner;
-            corner.position = GetPointAtLevel(base, level);
-            corner.previousPosition = corner.position;
-            return corner;
-        };
-
-        /// Углы грани каждой стороны: знаки по осям B и C
-        const std::array<std::array<int32_t, 4>, 4> faces = { {
-            { 1, -1, 1, 1 },
-            { -1, -1, -1, 1 },
-            { -1, 1, 1, 1 },
-            { -1, -1, 1, -1 }
-        } };
-
-        for (uint32_t side = 0; side < 4; ++side) {
-            if (!isOpen[side]) {
-                continue;
-            }
-
-            /// Нормаль грани - поперёк "вверх", а не по оси сетки: ось бывает наклонена к нему
-            SR_MATH_NS::FVector3 normal = WaterMeshAxisOffset(axes[side], signs[side]).Cast<float_t>();
-            normal = (normal - up * normal.Dot(up)).Normalized();
-
-            const Position first = getBase(faces[side][0], faces[side][1]);
-            const Position second = getBase(faces[side][2], faces[side][3]);
-
-            AddFace({
-                makeCorner(first, bottom),
-                makeCorner(second, bottom),
-                makeCorner(second, top),
-                makeCorner(first, top)
-            }, normal);
-        }
-    }
-
     void WaterMeshBuilder::Build(const Settings& settings, const CellFunction& cells, const SR_UTILS_NS::Vector<WaterMeshCorner>& previous) {
         SR_TRACY_ZONE;
 
@@ -467,8 +503,15 @@ namespace SR_CORE_NS {
         m_previousFlows.clear();
         m_indices.clear();
         m_corners.clear();
+        m_splashes.clear();
         m_surfacePoints.clear();
         m_surfaceLevels.clear();
+
+        if (!cells) {
+            m_pCells = nullptr;
+            m_pPrevious = nullptr;
+            return;
+        }
 
         const int32_t size = std::max(m_settings.blockSize, 1);
         m_settings.blockSize = size;
@@ -496,42 +539,65 @@ namespace SR_CORE_NS {
             return (local.z * size + local.y) * size + local.x;
         };
 
-        for (int32_t z = 0; z < size; ++z) {
-            for (int32_t y = 0; y < size; ++y) {
-                for (int32_t x = 0; x < size; ++x) {
-                    const SR_MATH_NS::IVector3 local(x, y, z);
-                    const SR_MATH_NS::IVector3 point = m_blockOrigin + local;
-
-                    WaterMeshCell cell;
-                    if (cells && cells(point, cell) && cell.fill > 0 && IsFalling(point)) {
-                        if (IsStream(point, cell)) {
-                            AddFallingColumn(point, cell);
-                        }
+        for (int32_t c = 0; c < size; ++c) {
+            for (int32_t b = 0; b < size; ++b) {
+                for (const ColumnSurface* pSurface = GetColumnBegin(b, c); pSurface != GetColumnEnd(b, c); ++pSurface) {
+                    if (!pSurface->isWater || pSurface->layer < 0 || pSurface->layer >= size) {
                         continue;
                     }
 
-                    if (!IsSurface(point, cell)) {
-                        continue;
-                    }
-
-                    /// Давление поднимает уровень над клеткой, видимая поверхность - не выше её верха
-                    const float_t level = std::min(cell.level, static_cast<float_t>(GetHeight(GetPointPosition(point))) + m_halfVoxel);
-
-                    m_hasQuad[getLocalIndex(local)] = 1;
+                    const SR_MATH_NS::IVector3 point = GetColumnPoint(b, c, pSurface->layer);
+                    m_hasQuad[getLocalIndex(point - m_blockOrigin)] = 1;
                     m_surfacePoints.emplace_back(point);
-                    m_surfaceLevels.emplace_back(level);
-                    AddQuad(point, level);
+                    m_surfaceLevels.emplace_back(pSurface->level);
+                    AddQuad(point, pSurface->level);
                 }
             }
         }
 
-        const std::array<SR_MATH_NS::IVector3, 4> sides = {
+        /// Склон горба воды доходит до земли: сухой столбец под ним получает четырёхугольник на своём грунте. Решает сам
+        /// сухой столбец по соседям, поэтому у границы блоков решение одно
+        const float_t tolerance = m_halfVoxel * WATER_MESH_SMOOTH_STEP;
+        const std::array<std::array<int32_t, 2>, 4> sides = { { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } };
+
+        for (int32_t c = 0; c < size; ++c) {
+            for (int32_t b = 0; b < size; ++b) {
+                for (const ColumnSurface* pGround = GetColumnBegin(b, c); pGround != GetColumnEnd(b, c); ++pGround) {
+                    if (pGround->isWater || pGround->layer < 0 || pGround->layer >= size) {
+                        continue;
+                    }
+
+                    const SR_MATH_NS::IVector3 point = GetColumnPoint(b, c, pGround->layer);
+                    const int32_t index = getLocalIndex(point - m_blockOrigin);
+                    if (m_hasQuad[index] != 0) {
+                        continue;
+                    }
+
+                    bool isSlope = false;
+                    for (auto&& offset : sides) {
+                        const int32_t nb = b + offset[0];
+                        const int32_t nc = c + offset[1];
+                        for (const ColumnSurface* pWater = GetColumnBegin(nb, nc); pWater != GetColumnEnd(nb, nc) && !isSlope; ++pWater) {
+                            isSlope = pWater->isWater && std::abs(pWater->layer - pGround->layer) <= WATER_MESH_SURFACE_SEARCH &&
+                                pWater->level > pGround->level + tolerance && IsConnected(*pGround, *pWater);
+                        }
+                    }
+
+                    if (isSlope) {
+                        m_hasQuad[index] = 1;
+                        AddQuad(point, pGround->level);
+                    }
+                }
+            }
+        }
+
+        const std::array<SR_MATH_NS::IVector3, 4> neighbours = {
             WaterMeshAxisOffset((m_axis + 1) % 3, 1), WaterMeshAxisOffset((m_axis + 1) % 3, -1),
             WaterMeshAxisOffset((m_axis + 2) % 3, 1), WaterMeshAxisOffset((m_axis + 2) % 3, -1)
         };
 
         for (uint64_t i = 0; i < m_surfacePoints.size(); ++i) {
-            for (auto&& side : sides) {
+            for (auto&& side : neighbours) {
                 const SR_MATH_NS::IVector3 point = m_surfacePoints[i] + side;
                 const SR_MATH_NS::IVector3 local = point - m_blockOrigin;
                 if (local.x < 0 || local.y < 0 || local.z < 0 || local.x >= size || local.y >= size || local.z >= size) {
@@ -545,9 +611,9 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                /// Продолжение - только к берегу: у воды в воздухе (падающей) оно висело бы рядом с ней
+                /// Продолжение - только к берегу: у воды в воздухе оно висело бы рядом с ней
                 WaterMeshCell below;
-                const bool hasBelow = cells && cells(point - m_upOffset, below);
+                const bool hasBelow = cells(point - m_upOffset, below);
                 if (cell.ground == 0 && (!hasBelow || below.ground < WATER_MESH_SOLID_GROUND)) {
                     continue;
                 }
@@ -556,6 +622,8 @@ namespace SR_CORE_NS {
                 AddQuad(point, m_surfaceLevels[i]);
             }
         }
+
+        CollectSplashes();
 
         std::sort(m_corners.begin(), m_corners.end(), [](const WaterMeshCorner& left, const WaterMeshCorner& right) {
             if (left.edge != right.edge) {

@@ -14,6 +14,8 @@
 #include <Engine/World/WaterMeshes.h>
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterSimulationWorker.h>
+#include <Engine/World/WaterSplashes.h>
+#include <Engine/World/WaterStore.h>
 #include <Engine/World/WaterSurface.h>
 #include <Engine/World/WaterUnderwater.h>
 
@@ -35,6 +37,8 @@ namespace SR_CORE_NS {
     /// заполняется на любом удалении, а яма в стороне сухая.
     /// С simulate правка плотности загруженного блока не заливает его сразу, а включает в нём симуляцию: вода течёт в
     /// выкопанное из водоёма (резервуар постоянного уровня), падает и растекается; затихший блок засыпает с её результатом.
+    /// Уснувший блок симуляции выгружается вместе с остальными, его масса остаётся в WaterStore до новой загрузки.
+    /// Вода симуляции и водоёмы конечного объёма сохраняются и загружаются целиком (SaveState, LoadState).
     /// Тик симуляции идёт в рабочем потоке (WaterSimulationWorker) от конца Update до следующего: пока он идёт, блоки воды и
     /// симуляция не меняются.
     /// С meshMaterial воду блоков симуляции рисует их меш (WaterMeshes), сетка колец в этих блоках отбрасывается.
@@ -49,6 +53,7 @@ namespace SR_CORE_NS {
         ~WaterSystem() override;
 
         void Update(float_t dt) override;
+        void OnEnable() override;
         void OnDisable() override;
         void OnDestroy() override;
 
@@ -69,6 +74,12 @@ namespace SR_CORE_NS {
         /// Камера наблюдателя террейна в воде (по прошлому Update)
         /// @method @evaluate
         SR_NODISCARD bool IsCameraUnderwater() const;
+        /// Скорость течения воды в мировой точке (м/с, мировые оси) по последнему тику симуляции; вне её - ноль
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetFlowAt(const SR_MATH_NS::FVector3& position) const;
+
+        /// Включённая вода, блоки которой знают мировую точку (глубину под водоёмом или воду симуляции). Только поток сцены
+        SR_NODISCARD static WaterSystem* FindAt(const SR_MATH_NS::FVector3& position);
 
         SR_NODISCARD const WaterBlock* FindBlock(const SR_MATH_NS::IVector3& coord) const;
         SR_NODISCARD uint32_t GetBlocksCount() const noexcept { return static_cast<uint32_t>(m_blocks.size()); }
@@ -84,6 +95,21 @@ namespace SR_CORE_NS {
         /// Отладка водоёмов конечного объёма: исходный уровень, ушедший объём, опускание, ход обмера
         /// @method @evaluate
         SR_NODISCARD SR_UTILS_NS::String GetLakesInfo() const;
+        /// Выгруженных блоков с водой симуляции
+        /// @method @evaluate
+        SR_NODISCARD uint32_t GetStoredBlocksCount() const noexcept { return static_cast<uint32_t>(m_store.GetBlocksCount()); }
+
+        /// Вода симуляции (загруженная и выгруженная) и водоёмы конечного объёма; остальная вода считается по террейну
+        void WriteState(SR_HTYPES_NS::Marshal& marshal);
+        /// Заменяет воду симуляции и водоёмы записанными WriteState; блоки воды загружаются заново. false - данные
+        /// испорчены, состояние не меняется
+        bool ReadState(SR_HTYPES_NS::Marshal& marshal);
+        /// WriteState в base64
+        /// @method
+        SR_UTILS_NS::String SaveState();
+        /// ReadState из base64 SaveState
+        /// @method
+        bool LoadState(const SR_UTILS_NS::String& state);
 
     private:
         SR_NODISCARD Terrain* GetTerrain() const;
@@ -95,8 +121,18 @@ namespace SR_CORE_NS {
         void RequestBlocks(Terrain& terrain, const SR_MATH_NS::IVector3& center);
         bool RequestBlock(Terrain& terrain, const SR_MATH_NS::IVector3& coord);
         void ReleaseFarBlocks(const SR_MATH_NS::IVector3& center);
-        /// Блок нужен блокам воды: загружен, рядом с наблюдателем, с правками или с симуляцией
+        /// Блок нужен блокам воды: рядом с наблюдателем, с правками или с активной симуляцией
         SR_NODISCARD bool IsBlockWanted(const SR_MATH_NS::IVector3& coord, const SR_MATH_NS::IVector3& center) const;
+        /// Вода блока при выгрузке идёт в WaterStore: блок симуляции и его сосед с правками и заливкой
+        SR_NODISCARD bool IsStoredWater(const WaterBlock& block) const;
+        void StoreBlock(const WaterBlock& block);
+        /// Масса точек блока в WaterSimulation::UNIT: из симуляции, уснувшая или по заполненности и уровню
+        void GetBlockMass(const WaterBlock& block, WaterStore::Mass& mass) const;
+        /// Водоёмы конечного объёма в блоке с их применённым опусканием
+        void GetBlockLakes(const WaterBlock& block, SR_UTILS_NS::Vector<WaterStoredLake>& lakes) const;
+        /// Только что запрошенный блок получает воду из WaterStore: уснувшим блоком симуляции, а если с сохранения опустился
+        /// его водоём - активным
+        void RestoreStoredBlock(const Terrain& terrain, WaterBlock& block, WaterStore::Mass& mass, const SR_UTILS_NS::Vector<WaterStoredLake>& lakes);
         void ApplyQueryResult(Terrain& terrain, const TerrainDensityQueryResult& result);
         /// Вода точки по глубине, грунту и признакам водоёма: источник, заполненность и уровень (без keepsFlood)
         void UpdatePointWater(WaterBlock& block, int32_t index, float_t voxelHeight, bool keepsFlood) const;
@@ -145,6 +181,7 @@ namespace SR_CORE_NS {
         /// В рабочем потоке после тика: вода изменившихся блоков симуляции в виде блоков воды (m_simulationViews)
         void StageSimulationBlocks();
         void StageSimulationBlock(SimulationView& view) const;
+        void StageBlockWater(SimulationView& view, const WaterSimulationBlock& simulationBlock, const WaterBlock& block) const;
         /// Вода блока из результата симуляции: заполненность, уровни, столбцы поверхности
         void ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const SimulationView& view);
         /// job(i) для i в [0, count) в рабочем потоке и его помощниках; из потока сцены - только пока тика нет
@@ -155,8 +192,9 @@ namespace SR_CORE_NS {
         bool GetSimulationBoundary(const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) const;
         /// Масса воды точки блока в объёмах клетки, с давлением по её уровню
         SR_NODISCARD float_t GetPointMass(const WaterBlock& block, int32_t index) const;
-        /// Сосед блока - в симуляции или с её результатом
+        /// Сосед блока - в симуляции или с её результатом, в том числе выгруженным
         SR_NODISCARD bool IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const;
+        SR_NODISCARD bool IsNearActiveSimulation(const SR_MATH_NS::IVector3& coord) const;
 
         /// Меши, поверхность и толща у камеры по текущим блокам воды; не меняет блоки, поэтому идёт и во время тика
         void UpdateView(Terrain& terrain, const SR_MATH_NS::IVector3& center, float_t dt);
@@ -165,6 +203,11 @@ namespace SR_CORE_NS {
 
         SR_NODISCARD float_t GetLocalDepth(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
         SR_NODISCARD float_t GetLocalFill(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 GetLocalFlow(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
+
+        SR_NODISCARD static SR_UTILS_NS::Vector<WaterSystem*>& GetActiveSystems();
+        void Register();
+        void Unregister();
 
     private:
         /// @property @tooltip(Компьют уровня воды: константы - как у шейдера плотности террейна, в SSBO values на точку - глубина под поверхностью водоёма в метрах или -1e6 и 1 внутри водоёма / 0 вне его)
@@ -183,6 +226,12 @@ namespace SR_CORE_NS {
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
         SR_UTILS_NS::Path m_underwaterMaterial;
+        /// @property @tooltip(Префаб брызг в местах падения струй: ParticleSystem на корне, с моделированием в мировых координатах; частицы рождаются в точках удара, ось Y эмиттера - "вверх")
+        /// @customArgs(pick: enabled, filter name: Prefab, relative: resources)
+        /// @customArg(filter value: prefab)
+        SR_UTILS_NS::Path m_splashPrefab;
+        /// @property @range(0, 1000) @tooltip(Частиц брызг на кубометр упавшей воды)
+        float_t m_splashRate = 10.f;
         /// @property @tooltip(Слой объекта поверхности: полупрозрачный слой рисуется поверх сцены после объёмных эффектов)
         SR_UTILS_NS::StringAtom m_surfaceLayer = "Water";
         /// @property @tooltip(Слой толщи воды у камеры: полупрозрачный, рисуется после слоя поверхности)
@@ -278,10 +327,22 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<SimulationView> m_simulationViews;
         uint32_t m_simulationViewsCount = 0;
 
+        WaterStore m_store;
+        /// Блоки, выгружаемые в этом Update
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_releasedBlocks;
+        /// Масса и водоёмы блока по пути в WaterStore и из него
+        WaterStore::Mass m_storeMass = { };
+        SR_UTILS_NS::Vector<WaterStoredLake> m_storeLakes;
+        /// Блок симуляции вне её, по которому вода восстановленного уснувшего блока считается так же, как после тика
+        SR_UTILS_NS::RawPointerHolder<WaterSimulationBlock> m_pRestoreBlock;
+        SimulationView m_restoreView;
+
         WaterMeshes m_meshes;
+        WaterSplashes m_splashes;
         WaterSurface m_surface;
         WaterUnderwater m_underwater;
         bool m_isCameraUnderwater = false;
+        bool m_isRegistered = false;
 
     };
 }

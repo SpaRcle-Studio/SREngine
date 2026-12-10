@@ -202,6 +202,11 @@ namespace SR_CORE_NS {
         job.indices.assign(builder.GetIndices().begin(), builder.GetIndices().end());
         job.corners.swap(builder.GetCorners());
 
+        job.splashes.assign(builder.GetSplashes().begin(), builder.GetSplashes().end());
+        for (auto&& splash : job.splashes) {
+            splash.position += job.settings.origin;
+        }
+
         job.vertices.SetLayout(layout);
         job.vertices.Allocate(vertices.size());
         for (uint64_t vertex = 0; vertex < vertices.size(); ++vertex) {
@@ -270,6 +275,7 @@ namespace SR_CORE_NS {
             entry.mesh->SetIndices(job.indices.data(), job.indices.size());
             entry.version = job.version;
             entry.corners.swap(job.corners);
+            entry.splashes.swap(job.splashes);
             entry.isMoving = job.isMoving;
         }
 
@@ -282,6 +288,14 @@ namespace SR_CORE_NS {
         m_blendTime = std::min(m_blendTime + dt, WATER_MESH_REBUILD_INTERVAL);
         const float_t blend = m_blendTime / WATER_MESH_REBUILD_INTERVAL;
         SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_MESH_BLEND_NAME, blend, 0.f, 0.f, 0.f);
+    }
+
+    void WaterMeshes::ForEachSplash(const SR_HTYPES_NS::Function<void(WaterMeshSplash& splash)>& callback) {
+        for (auto&& [coord, entry] : m_entries) {
+            for (auto&& splash : entry.splashes) {
+                callback(splash);
+            }
+        }
     }
 
     void WaterMeshes::Destroy() {

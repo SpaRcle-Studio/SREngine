@@ -24,6 +24,7 @@ namespace SR_CORE_NS {
 
         auto&& lake = m_lakes[id];
         lake.id = id;
+        lake.seed = seed;
         lake.surveyQueue.emplace_back(seed);
         lake.surveyVisited.insert(seed);
         return lake;
@@ -101,6 +102,89 @@ namespace SR_CORE_NS {
 
         lake.isSurveyed = true;
         UpdateDrop(lake);
+    }
+
+    void WaterLakes::Save(SR_HTYPES_NS::Marshal& marshal) const {
+        marshal.Write<uint32_t>(static_cast<uint32_t>(m_lakes.size()));
+
+        for (auto&& [id, lake] : m_lakes) {
+            marshal.Write<uint32_t>(lake.id);
+            marshal.Write<double_t>(lake.removed);
+            marshal.Write<float_t>(lake.appliedDrop);
+            marshal.Write<int32_t>(lake.seed.x);
+            marshal.Write<int32_t>(lake.seed.y);
+            marshal.Write<int32_t>(lake.seed.z);
+
+            marshal.Write<uint8_t>(lake.isSurveyed ? 1 : 0);
+            if (!lake.isSurveyed) {
+                continue;
+            }
+
+            marshal.Write<float_t>(lake.level);
+            marshal.Write<uint32_t>(static_cast<uint32_t>(lake.layers.size()));
+            for (auto&& volume : lake.layers) {
+                marshal.Write<double_t>(volume);
+            }
+        }
+    }
+
+    bool WaterLakes::Load(SR_HTYPES_NS::Marshal& marshal) {
+        auto&& hasBytes = [&marshal](uint64_t bytes) {
+            return marshal.GetPosition() <= marshal.Size() && marshal.Size() - marshal.GetPosition() >= bytes;
+        };
+
+        if (!hasBytes(sizeof(uint32_t))) {
+            return false;
+        }
+
+        const uint32_t count = marshal.Read<uint32_t>();
+
+        SR_HTYPES_NS::FlatHashMap<uint32_t, WaterLake> lakes;
+
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!hasBytes(sizeof(uint32_t) + sizeof(double_t) + sizeof(float_t) + sizeof(int32_t) * 3 + sizeof(uint8_t))) {
+                return false;
+            }
+
+            WaterLake lake;
+            lake.id = marshal.Read<uint32_t>();
+            lake.removed = marshal.Read<double_t>();
+            lake.appliedDrop = marshal.Read<float_t>();
+            lake.seed.x = marshal.Read<int32_t>();
+            lake.seed.y = marshal.Read<int32_t>();
+            lake.seed.z = marshal.Read<int32_t>();
+            lake.isSurveyed = marshal.Read<uint8_t>() != 0;
+
+            if (lake.isSurveyed) {
+                if (!hasBytes(sizeof(float_t) + sizeof(uint32_t))) {
+                    return false;
+                }
+
+                lake.level = marshal.Read<float_t>();
+                lake.hasLevel = true;
+
+                const uint32_t layersCount = marshal.Read<uint32_t>();
+                if (layersCount > static_cast<uint32_t>(WATER_LAKE_MAX_LAYERS) || !hasBytes(static_cast<uint64_t>(layersCount) * sizeof(double_t))) {
+                    return false;
+                }
+
+                lake.layers.reserve(layersCount);
+                for (uint32_t layer = 0; layer < layersCount; ++layer) {
+                    lake.layers.emplace_back(marshal.Read<double_t>());
+                }
+
+                UpdateDrop(lake);
+            }
+            else {
+                lake.surveyQueue.emplace_back(lake.seed);
+                lake.surveyVisited.insert(lake.seed);
+            }
+
+            lakes[lake.id] = std::move(lake);
+        }
+
+        m_lakes = std::move(lakes);
+        return true;
     }
 
     void WaterLakes::UpdateDrop(WaterLake& lake) const {

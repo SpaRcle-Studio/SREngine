@@ -35,6 +35,8 @@ namespace SR_CORE_NS {
         void CancelJobs() { m_jobsCount = 0; }
         /// Доля пути вершин от прошлого меша к новому - шейдеру
         void UpdateBlend(float_t dt);
+        /// Места удара струй применённых мешей, в координатах террейна
+        void ForEachSplash(const SR_HTYPES_NS::Function<void(WaterMeshSplash& splash)>& callback);
         void Destroy();
 
     private:
@@ -50,6 +52,7 @@ namespace SR_CORE_NS {
             uint64_t version = 0;
             /// углы поверхности меша: по ним следующий меш находит прежние положения вершин
             SR_UTILS_NS::Vector<WaterMeshCorner> corners;
+            SR_UTILS_NS::Vector<WaterMeshSplash> splashes;
             /// вершины меша идут от прошлого положения: на следующей постройке ему нужны прошлые, равные новым
             bool isMoving = false;
         };
@@ -61,6 +64,7 @@ namespace SR_CORE_NS {
             /// углы прошлого меша блока
             SR_UTILS_NS::Vector<WaterMeshCorner> previous;
             SR_UTILS_NS::Vector<WaterMeshCorner> corners;
+            SR_UTILS_NS::Vector<WaterMeshSplash> splashes;
             SR_UTILS_NS::VertexDataBuffer vertices;
             SR_UTILS_NS::Vector<uint32_t> indices;
             bool isMoving = false;

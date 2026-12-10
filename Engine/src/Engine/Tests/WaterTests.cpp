@@ -6,6 +6,7 @@
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterLakes.h>
 #include <Engine/World/WaterSimulationWorker.h>
+#include <Engine/World/WaterStore.h>
 
 #include <Codegen/WaterTests.generated.hpp>
 
@@ -80,6 +81,7 @@ namespace SR_CORE_NS::Tests {
         isSuccess = TestThinFilm() && isSuccess;
         isSuccess = TestExternalChange() && isSuccess;
         isSuccess = TestParallelOrder() && isSuccess;
+        isSuccess = TestStore() && isSuccess;
 
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
     }
@@ -694,6 +696,82 @@ namespace SR_CORE_NS::Tests {
         WaterTestTick(simulation, 1);
         if (!block.isChanged) {
             SR_ERROR("WaterTest::TestExternalChange() : a block changed outside the tick must be reported as changed after it!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool WaterTest::TestStore() const {
+        WaterStore::Mass mass = { };
+        for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+            const int32_t y = (index / WaterBlock::SIZE) % WaterBlock::SIZE;
+            mass[index] = y < 5 ? WaterSimulation::UNIT + (5 - y) * 1311 : (y == 5 ? index * 7 : 0);
+        }
+
+        const SR_UTILS_NS::Vector<WaterStoredLake> lakes = { WaterStoredLake { 3, 0.25f } };
+        const SR_MATH_NS::IVector3 coord(-7, 1200, 42);
+
+        WaterStore store;
+        store.Store(coord, mass, lakes);
+        store.Store(SR_MATH_NS::IVector3(0), WaterStore::Mass { }, { });
+
+        WaterLakes waterLakes;
+        auto&& lake = waterLakes.Touch(3, coord);
+        lake.level = 100.f;
+        lake.hasLevel = true;
+        lake.surveyQueue.clear();
+        for (uint32_t cell = 0; cell < 100; ++cell) {
+            waterLakes.AddSurveyCell(lake, 98.f, 101.f, 1.f);
+        }
+        waterLakes.FinishSurveyBlock(lake, coord, false);
+        waterLakes.AddExchange(lake, -50.0);
+        lake.appliedDrop = 0.25f;
+        waterLakes.Touch(4, SR_MATH_NS::IVector3(1, 2, 3));
+
+        SR_HTYPES_NS::Marshal marshal;
+        store.Save(marshal);
+        waterLakes.Save(marshal);
+
+        SR_HTYPES_NS::Marshal copy = SR_HTYPES_NS::Marshal::LoadFromMemory(marshal.ToStringView());
+        WaterStore loadedStore;
+        WaterLakes loadedLakes;
+        if (!loadedStore.Load(copy) || !loadedLakes.Load(copy)) {
+            SR_ERROR("WaterTest::TestStore() : saved water must load!");
+            return false;
+        }
+
+        WaterStore::Mass loadedMass = { };
+        SR_UTILS_NS::Vector<WaterStoredLake> loadedBlockLakes;
+        if (!loadedStore.Take(coord, loadedMass, loadedBlockLakes) || loadedMass != mass || loadedBlockLakes.size() != 1 ||
+            loadedBlockLakes[0].id != 3 || !SR_EQUALS(loadedBlockLakes[0].drop, 0.25f)
+        ) {
+            SR_ERROR("WaterTest::TestStore() : a block must keep its exact mass and lakes through the store and saving!");
+            return false;
+        }
+
+        if (loadedStore.Contains(coord) || !loadedStore.Contains(SR_MATH_NS::IVector3(0))) {
+            SR_ERROR("WaterTest::TestStore() : a taken block must leave the store, the others must stay!");
+            return false;
+        }
+
+        const WaterLake* pLake = loadedLakes.Find(3);
+        if (!pLake || !pLake->isSurveyed || std::abs(pLake->drop - 0.5f) > 0.01f || !SR_EQUALS(pLake->appliedDrop, 0.25f)) {
+            SR_ERROR("WaterTest::TestStore() : a surveyed lake must keep its removed volume, curve and applied drop!");
+            return false;
+        }
+
+        const WaterLake* pUnsurveyed = loadedLakes.Find(4);
+        if (!pUnsurveyed || pUnsurveyed->isSurveyed || pUnsurveyed->surveyQueue.size() != 1 || pUnsurveyed->surveyQueue[0] != SR_MATH_NS::IVector3(1, 2, 3)) {
+            SR_ERROR("WaterTest::TestStore() : an unsurveyed lake must start its survey again from its seed!");
+            return false;
+        }
+
+        /// Обрезанные данные не загружаются и не портят загруженное
+        const SR_UTILS_NS::StringView data = marshal.ToStringView();
+        SR_HTYPES_NS::Marshal truncated = SR_HTYPES_NS::Marshal::LoadFromMemory(data.substr(0, data.size() / 2));
+        if (loadedStore.Load(truncated) || !loadedStore.Contains(SR_MATH_NS::IVector3(0))) {
+            SR_ERROR("WaterTest::TestStore() : truncated water must not load!");
             return false;
         }
 

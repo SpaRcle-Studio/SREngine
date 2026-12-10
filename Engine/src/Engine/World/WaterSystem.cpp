@@ -19,6 +19,8 @@ namespace SR_CORE_NS {
     static constexpr float_t WATER_LAKE_MIN_DROP_CHANGE = 0.01f;
     /// Выше поверхности ближе этого (м) камера включает толщу воды: ближняя плоскость может быть под водой
     static constexpr float_t WATER_CAMERA_SURFACE_MARGIN = 0.5f;
+    /// Версия формата WriteState: другая версия не загружается
+    static constexpr uint32_t WATER_STATE_VERSION = 1;
 
     static_assert(WaterSimulationBlock::SIZE == WaterBlock::SIZE);
 
@@ -112,18 +114,62 @@ namespace SR_CORE_NS {
 
     void WaterSystem::UpdateView(Terrain& terrain, const SR_MATH_NS::IVector3& center, float_t dt) {
         m_meshes.UpdateBlend(dt);
+        /// Падающая вода проходит клетку за тик: струя во всю клетку роняет её объём каждый тик
+        const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
+        const float_t fullStreamRate = m_splashRate * voxelSize.x * voxelSize.y * voxelSize.z * std::max(m_simulationRate, 1.f);
+        m_splashes.Update(terrain, m_splashPrefab, fullStreamRate, m_meshes, dt);
         m_surface.Update(terrain, m_surfaceMaterial, m_surfaceLayer, m_surfaceRings, m_surfaceSegments, m_surfaceInnerRadius, m_surfaceDistance);
         m_surface.UpdateBlocks(terrain, m_blocks, center, m_floodRadius, !m_meshMaterial.empty());
         UpdateUnderwater(terrain);
     }
 
+    SR_UTILS_NS::Vector<WaterSystem*>& WaterSystem::GetActiveSystems() {
+        static SR_UTILS_NS::Vector<WaterSystem*> systems;
+        return systems;
+    }
+
+    void WaterSystem::Register() {
+        if (m_isRegistered) {
+            return;
+        }
+        GetActiveSystems().emplace_back(this);
+        m_isRegistered = true;
+    }
+
+    void WaterSystem::Unregister() {
+        if (!m_isRegistered) {
+            return;
+        }
+        GetActiveSystems().erase_if([this](WaterSystem* pSystem) {
+            return pSystem == this;
+        });
+        m_isRegistered = false;
+    }
+
+    WaterSystem* WaterSystem::FindAt(const SR_MATH_NS::FVector3& position) {
+        for (auto&& pSystem : GetActiveSystems()) {
+            if (pSystem->GetDepthAt(position) > SR_WATER_NO_DEPTH * 0.5f) {
+                return pSystem;
+            }
+        }
+        return nullptr;
+    }
+
+    void WaterSystem::OnEnable() {
+        Super::OnEnable();
+        Register();
+    }
+
     void WaterSystem::OnDisable() {
+        Unregister();
         StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
+        m_store.Clear();
         m_lakes.Clear();
         m_surface.UpdateLakes(m_lakes);
         m_meshes.Destroy();
+        m_splashes.Destroy();
         m_blocks.clear();
         m_dirtyBlocks.clear();
         m_editBlocks.clear();
@@ -133,10 +179,12 @@ namespace SR_CORE_NS {
     }
 
     void WaterSystem::OnDestroy() {
+        Unregister();
         StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
         m_meshes.Destroy();
+        m_splashes.Destroy();
         m_surface.Destroy();
         m_underwater.Destroy();
         Super::OnDestroy();
@@ -293,7 +341,16 @@ namespace SR_CORE_NS {
     bool WaterSystem::IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const {
         for (auto&& direction : WaterGrid::DIRECTIONS) {
             const WaterBlock* pNeighbour = FindBlock(coord + direction);
-            if (m_simulation.FindBlock(coord + direction) || (pNeighbour && pNeighbour->isSimulated)) {
+            if (m_simulation.FindBlock(coord + direction) || (pNeighbour && pNeighbour->isSimulated) || m_store.Contains(coord + direction)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool WaterSystem::IsNearActiveSimulation(const SR_MATH_NS::IVector3& coord) const {
+        for (auto&& direction : WaterGrid::DIRECTIONS) {
+            if (m_simulation.FindBlock(coord + direction)) {
                 return true;
             }
         }
@@ -304,17 +361,41 @@ namespace SR_CORE_NS {
         /// С запасом в блок: наблюдатель на границе блоков не перезапрашивает их на каждом шаге
         const int32_t keepRadius = static_cast<int32_t>(m_blocksRadius) + 1;
 
-        /// Вода симуляции нигде больше не хранится: выгрузка блока с ней её бы стёрла. Сосед без своей заливки после
-        /// перезагрузки на время пуст и стал бы для симуляции стоком
-        const WaterBlock* pBlock = FindBlock(coord);
-        return WaterGrid::Chebyshev(coord - center) <= keepRadius || IsNearEditBlock(coord) || (pBlock && pBlock->isSimulated) || IsNearSimulatedBlock(coord);
+        /// Активная симуляция держит массу у себя, а в незагруженный сосед вода не течёт; сосед с правками после
+        /// перезагрузки на время пуст и стал бы для неё стоком
+        return WaterGrid::Chebyshev(coord - center) <= keepRadius || IsNearEditBlock(coord) || m_simulation.FindBlock(coord) || IsNearActiveSimulation(coord);
+    }
+
+    bool WaterSystem::IsStoredWater(const WaterBlock& block) const {
+        /// Сосед симуляции с правками, загруженный заново, сразу симулируется, а без сохранённой массы - пустым
+        return block.isSimulated || (block.isTouched && block.isFlooded && IsNearSimulatedBlock(block.coord));
     }
 
     void WaterSystem::ReleaseFarBlocks(const SR_MATH_NS::IVector3& center) {
-        for (auto pIt = m_blocks.begin(); pIt != m_blocks.end(); ) {
-            const SR_MATH_NS::IVector3 coord = pIt->first;
-            if (IsBlockWanted(coord, center)) {
-                ++pIt;
+        m_releasedBlocks.clear();
+        for (auto&& [coord, pBlock] : m_blocks) {
+            if (!IsBlockWanted(coord, center)) {
+                m_releasedBlocks.emplace_back(coord);
+            }
+        }
+
+        if (m_releasedBlocks.empty()) {
+            return;
+        }
+
+        /// Соседство с симуляцией - пока выгружаемые соседи на месте
+        if (m_simulate) {
+            for (auto&& coord : m_releasedBlocks) {
+                const WaterBlock* pBlock = FindBlock(coord);
+                if (pBlock && IsStoredWater(*pBlock)) {
+                    StoreBlock(*pBlock);
+                }
+            }
+        }
+
+        for (auto&& coord : m_releasedBlocks) {
+            auto&& pIt = m_blocks.find(coord);
+            if (pIt == m_blocks.end()) {
                 continue;
             }
 
@@ -328,8 +409,103 @@ namespace SR_CORE_NS {
                 m_isFloodDirty = true;
             }
 
-            pIt = m_blocks.erase(pIt);
+            m_blocks.erase(pIt);
         }
+    }
+
+    void WaterSystem::StoreBlock(const WaterBlock& block) {
+        GetBlockMass(block, m_storeMass);
+        GetBlockLakes(block, m_storeLakes);
+        m_store.Store(block.coord, m_storeMass, m_storeLakes);
+    }
+
+    void WaterSystem::GetBlockMass(const WaterBlock& block, WaterStore::Mass& mass) const {
+        if (const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(block.coord)) {
+            mass = pSimulationBlock->mass;
+            return;
+        }
+
+        if (auto&& pMass = block.sleepingMass.Get()) {
+            mass = *pMass;
+            return;
+        }
+
+        for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+            mass[index] = static_cast<int32_t>(GetPointMass(block, index) * static_cast<float_t>(WaterSimulation::UNIT));
+        }
+    }
+
+    void WaterSystem::GetBlockLakes(const WaterBlock& block, SR_UTILS_NS::Vector<WaterStoredLake>& lakes) const {
+        lakes.clear();
+        if (!block.hasLakes) {
+            return;
+        }
+
+        for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+            const uint32_t id = block.lake[index];
+            if (id == 0) {
+                continue;
+            }
+
+            auto&& pIt = std::find_if(lakes.begin(), lakes.end(), [id](const WaterStoredLake& lake) {
+                return lake.id == id;
+            });
+            if (pIt == lakes.end()) {
+                lakes.emplace_back(WaterStoredLake { id, GetLakeDrop(id) });
+            }
+        }
+    }
+
+    void WaterSystem::RestoreStoredBlock(const Terrain& terrain, WaterBlock& block, WaterStore::Mass& mass, const SR_UTILS_NS::Vector<WaterStoredLake>& lakes) {
+        SR_TRACY_ZONE;
+
+        const float_t voxelHeight = WaterGrid::GetVoxelHeight(terrain);
+        m_simulation.SetVoxelHeight(WaterGrid::GetVoxelSize(terrain).y);
+        m_jobVoxelHeight = voxelHeight;
+
+        /// Водоём опустился, пока блок был выгружен: вода клеток, переставших быть его водой, ушла с опусканием, как
+        /// в ApplyLakeLevel, а остальное стекает в симуляции
+        bool isLakeChanged = false;
+        for (auto&& storedLake : lakes) {
+            const float_t change = GetLakeDrop(storedLake.id) - storedLake.drop;
+            if (SR_EQUALS(change, 0.f)) {
+                continue;
+            }
+
+            isLakeChanged = true;
+            for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+                if (block.lake[index] != storedLake.id || block.inside[index] == 0 || block.source[index] != 0 || block.depth[index] <= SR_WATER_NO_DEPTH * 0.5f) {
+                    continue;
+                }
+
+                const float_t storedDepth = block.depth[index] + change;
+                if (WaterGrid::CellFill(block.ground[index], storedDepth, voxelHeight) > 0 && WaterGrid::CellFill(block.originalGround[index], storedDepth, voxelHeight) > 0) {
+                    mass[index] = 0;
+                }
+            }
+        }
+
+        block.isSimulated = true;
+        block.isFlooded = true;
+        block.sleepingMass = SR_UTILS_NS::RawPointerHolder<std::array<int32_t, WaterBlock::VOLUME>>(new std::array<int32_t, WaterBlock::VOLUME>(mass));
+
+        const WaterSimulationBlock* pSimulationBlock = nullptr;
+        if (isLakeChanged) {
+            ActivateSimulationBlock(block);
+            pSimulationBlock = m_simulation.FindBlock(block.coord);
+        }
+        else {
+            if (!m_pRestoreBlock) {
+                m_pRestoreBlock = SR_UTILS_NS::RawPointerHolder<WaterSimulationBlock>(new WaterSimulationBlock());
+            }
+            FillSimulationBlock(block, *m_pRestoreBlock, true);
+            pSimulationBlock = m_pRestoreBlock.Get();
+        }
+
+        m_restoreView.coord = block.coord;
+        m_restoreView.isValid = true;
+        StageBlockWater(m_restoreView, *pSimulationBlock, block);
+        ApplySimulationBlock(terrain, block, m_restoreView);
     }
 
     void WaterSystem::ApplyQueryResult(Terrain& terrain, const TerrainDensityQueryResult& result) {
@@ -350,6 +526,7 @@ namespace SR_CORE_NS {
         /// Загруженный блок запрашивается снова после изменения плотности рядом с ним или всего террейна
         const bool isDensityChange = static_cast<bool>(pBlock);
         bool isGroundChanged = false;
+        bool isRestored = false;
         if (pBlock) {
             for (int32_t index = 0; index < WaterBlock::VOLUME && !isGroundChanged; ++index) {
                 const int32_t x = index % WaterBlock::SIZE;
@@ -361,6 +538,7 @@ namespace SR_CORE_NS {
         }
         else {
             pBlock = SR_UTILS_NS::RawPointerHolder<WaterBlock>(new WaterBlock());
+            isRestored = m_simulate && m_store.Take(result.block, m_storeMass, m_storeLakes);
         }
 
         const SR_MATH_NS::IVector3 origin = result.block * WaterBlock::SIZE;
@@ -375,7 +553,7 @@ namespace SR_CORE_NS {
         /// Блок с правками без симуляции держит воду заливки, а она для симуляции - не резервуар. Рядом с симуляцией заливка
         /// разошлась бы с ней: вода туда приходит симуляцией
         const bool isTouchedNearSimulation = pBlock->isTouched && (isDensityChange || IsNearSimulatedBlock(result.block));
-        const bool isSimulated = m_simulate && (pBlock->isSimulated || isGroundChanged || isTouchedNearSimulation);
+        const bool isSimulated = !isRestored && m_simulate && (pBlock->isSimulated || isGroundChanged || isTouchedNearSimulation);
 
         /// Блок с правками до новой заливки держит прежнюю: иначе вода мигает на каждую правку
         const bool keepsFlood = (pBlock->isTouched && wasTouched) || isSimulated;
@@ -428,7 +606,15 @@ namespace SR_CORE_NS {
             }
         }
 
-        if (isSimulated) {
+        if (isRestored) {
+            RestoreStoredBlock(terrain, *pBlock, m_storeMass, m_storeLakes);
+
+            /// Вода блока симуляции - семена заливки соседей с правками
+            if (pBlock->isTouched || IsNearEditBlock(result.block)) {
+                m_isFloodDirty = true;
+            }
+        }
+        else if (isSimulated) {
             pBlock->isSimulated = true;
             pBlock->isFlooded = true;
             ActivateSimulationBlock(*pBlock);
@@ -629,12 +815,12 @@ namespace SR_CORE_NS {
         const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(view.coord);
         const WaterBlock* pBlock = FindBlock(view.coord);
         view.isValid = pSimulationBlock && pBlock;
-        if (!view.isValid) {
-            return;
+        if (view.isValid) {
+            StageBlockWater(view, *pSimulationBlock, *pBlock);
         }
+    }
 
-        const WaterSimulationBlock& simulationBlock = *pSimulationBlock;
-        const WaterBlock& block = *pBlock;
+    void WaterSystem::StageBlockWater(SimulationView& view, const WaterSimulationBlock& simulationBlock, const WaterBlock& block) const {
         const float_t voxelHeight = m_jobVoxelHeight;
 
         view.hasWater = false;
@@ -726,6 +912,7 @@ namespace SR_CORE_NS {
             if (!m_simulation.GetBlocks().empty()) {
                 m_simulation.Clear();
             }
+            m_store.Clear();
             m_simulationTime = 0.f;
 
             /// Вода блоков симуляции считается заново: генерацией и заливкой
@@ -1030,6 +1217,61 @@ namespace SR_CORE_NS {
         return result;
     }
 
+    SR_MATH_NS::FVector3 WaterSystem::GetLocalFlow(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const {
+        auto&& pChunkGenerator = terrain.GetChunkGenerator();
+        if (!pChunkGenerator) {
+            return SR_MATH_NS::FVector3(0.f);
+        }
+
+        const SR_MATH_NS::FVector3 voxelSize = pChunkGenerator->GetVoxelSize();
+        const SR_MATH_NS::FVector3 grid(local.x / voxelSize.x + 0.5f, local.y / voxelSize.y + 0.5f, local.z / voxelSize.z + 0.5f);
+        const SR_MATH_NS::IVector3 base(
+            static_cast<int32_t>(std::floor(grid.x)),
+            static_cast<int32_t>(std::floor(grid.y)),
+            static_cast<int32_t>(std::floor(grid.z))
+        );
+        const SR_MATH_NS::FVector3 t(grid.x - static_cast<float_t>(base.x), grid.y - static_cast<float_t>(base.y), grid.z - static_cast<float_t>(base.z));
+
+        SR_MATH_NS::FVector3 flow(0.f);
+        float_t wetWeight = 0.f;
+
+        for (int32_t corner = 0; corner < 8; ++corner) {
+            const SR_MATH_NS::IVector3 offset(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+            const SR_MATH_NS::IVector3 point = base + offset;
+            const SR_MATH_NS::IVector3 blockCoord = WaterGrid::GetBlockOf(point);
+
+            const WaterBlock* pBlock = FindBlock(blockCoord);
+            if (!pBlock) {
+                continue;
+            }
+
+            const SR_MATH_NS::IVector3 inBlock = point - blockCoord * WaterBlock::SIZE;
+            const int32_t index = WaterGrid::BlockIndex(inBlock.x, inBlock.y, inBlock.z);
+            if (pBlock->fill[index] == 0) {
+                continue;
+            }
+
+            const float_t weight = (offset.x ? t.x : 1.f - t.x) * (offset.y ? t.y : 1.f - t.y) * (offset.z ? t.z : 1.f - t.z);
+            const int8_t* pFlow = &pBlock->flow[static_cast<uint64_t>(index) * 3];
+            flow += SR_MATH_NS::FVector3(pFlow[0], pFlow[1], pFlow[2]) * weight;
+            wetWeight += weight;
+        }
+
+        if (wetWeight < 1e-4f) {
+            return SR_MATH_NS::FVector3(0.f);
+        }
+
+        return flow * (SR_WATER_MAX_FLOW / 127.f / wetWeight);
+    }
+
+    SR_MATH_NS::FVector3 WaterSystem::GetFlowAt(const SR_MATH_NS::FVector3& position) const {
+        Terrain* pTerrain = GetTerrain();
+        if (!pTerrain) {
+            return SR_MATH_NS::FVector3(0.f);
+        }
+        return GetLocalFlow(*pTerrain, pTerrain->ToTerrainSpace(position));
+    }
+
     float_t WaterSystem::GetDepthAt(const SR_MATH_NS::FVector3& position) const {
         Terrain* pTerrain = GetTerrain();
         if (!pTerrain) {
@@ -1082,6 +1324,91 @@ namespace SR_CORE_NS {
         }
 
         return -1.f;
+    }
+
+    /// ------------------------------------------ сохранение ------------------------------------------
+
+    void WaterSystem::WriteState(SR_HTYPES_NS::Marshal& marshal) {
+        SR_TRACY_ZONE;
+
+        /// Обмен тика с водоёмами доходит до них только в его применении
+        if (Terrain* pTerrain = GetTerrain()) {
+            FinishSimulationTick(*pTerrain);
+        }
+
+        WaterStore store = m_store;
+        if (m_simulate) {
+            for (auto&& [coord, pBlock] : m_blocks) {
+                if (IsStoredWater(*pBlock)) {
+                    GetBlockMass(*pBlock, m_storeMass);
+                    GetBlockLakes(*pBlock, m_storeLakes);
+                    store.Store(coord, m_storeMass, m_storeLakes);
+                }
+            }
+        }
+
+        marshal.Write<uint32_t>(WATER_STATE_VERSION);
+        store.Save(marshal);
+        m_lakes.Save(marshal);
+    }
+
+    bool WaterSystem::ReadState(SR_HTYPES_NS::Marshal& marshal) {
+        SR_TRACY_ZONE;
+
+        Terrain* pTerrain = GetTerrain();
+        if (!pTerrain) {
+            SR_ERROR("WaterSystem::ReadState() : terrain is not found!");
+            return false;
+        }
+
+        if (marshal.Size() < marshal.GetPosition() + sizeof(uint32_t)) {
+            SR_ERROR("WaterSystem::ReadState() : state is empty!");
+            return false;
+        }
+
+        const uint32_t version = marshal.Read<uint32_t>();
+        if (version != WATER_STATE_VERSION) {
+            SR_ERROR("WaterSystem::ReadState() : unsupported state version {}, expected {}!", version, WATER_STATE_VERSION);
+            return false;
+        }
+
+        WaterStore store;
+        if (!store.Load(marshal)) {
+            SR_ERROR("WaterSystem::ReadState() : blocks are corrupted!");
+            return false;
+        }
+
+        FinishSimulationTick(*pTerrain);
+
+        if (!m_lakes.Load(marshal)) {
+            SR_ERROR("WaterSystem::ReadState() : lakes are corrupted!");
+            return false;
+        }
+
+        m_store = std::move(store);
+
+        /// Блоки загрузятся заново: блок симуляции - из хранилища, остальные - по террейну
+        m_simulation.Clear();
+        m_blocks.clear();
+        m_dirtyBlocks.clear();
+        m_simulationTime = 0.f;
+        m_lakeApplyTime = 0.f;
+        m_isFloodDirty = true;
+        m_surface.MarkBlocksDirty();
+        m_surface.UpdateLakes(m_lakes);
+
+        return true;
+    }
+
+    SR_UTILS_NS::String WaterSystem::SaveState() {
+        SR_HTYPES_NS::Marshal marshal;
+        WriteState(marshal);
+        return marshal.ToBase64();
+    }
+
+    bool WaterSystem::LoadState(const SR_UTILS_NS::String& state) {
+        auto&& marshal = SR_HTYPES_NS::Marshal::LoadFromBase64(state);
+        return ReadState(marshal);
     }
 
     /// ------------------------------------------ водоёмы конечного объёма ------------------------------------------

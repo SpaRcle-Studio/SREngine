@@ -13,7 +13,7 @@ namespace SR_CORE_NS::Tests {
     /// Симуляция воды на сетке: сохранение массы, падение, сообщающиеся сосуды, наклонная гравитация и грунт с долями клеток,
     /// резервуары и учёт обмена с ними, кривая объёма водоёма, пробуждение соседних блоков и засыпание, в том числе блоками
     /// по очереди и с тонким слоем на ровном грунте; изменение блока вне тика доходит до потребителя; тик не зависит от
-    /// порядка блоков.
+    /// порядка блоков; масса блоков и водоёмы без потерь проходят хранилище и сохранение.
     class WaterTest : public SR_UTILS_NS::ITestController {
         SR_CLASS()
     public:
@@ -32,6 +32,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestThinFilm() const;
         SR_NODISCARD bool TestExternalChange() const;
         SR_NODISCARD bool TestParallelOrder() const;
+        SR_NODISCARD bool TestStore() const;
 
     };
 }
