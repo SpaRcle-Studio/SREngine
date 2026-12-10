@@ -37,6 +37,8 @@ namespace SR_CORE_NS {
         void UpdateBlend(float_t dt);
         /// Места удара струй применённых мешей, в координатах террейна
         void ForEachSplash(const SR_HTYPES_NS::Function<void(WaterMeshSplash& splash)>& callback);
+        /// Отладка: углы меша блока - число, наименьший и наибольший уровень, версия блока, по которой он построен
+        SR_NODISCARD SR_UTILS_NS::String GetInfo(const SR_MATH_NS::IVector3& coord) const;
         void Destroy();
 
     private:

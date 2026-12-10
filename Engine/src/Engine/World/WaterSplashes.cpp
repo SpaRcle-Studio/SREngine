@@ -94,6 +94,13 @@ namespace SR_CORE_NS {
         });
     }
 
+    void WaterSplashes::Burst(const Terrain& terrain, const SR_MATH_NS::FVector3& position, uint32_t count) {
+        if (!m_particles || !m_object || m_object->IsDestroyed() || count == 0) {
+            return;
+        }
+        m_particles->EmitAt(position + terrain.GetTerrainOrigin(), SR_MATH_NS::FVector3(0.f), count);
+    }
+
     void WaterSplashes::Destroy() {
         if (m_object && !m_object->IsDestroyed()) {
             m_object->Destroy();

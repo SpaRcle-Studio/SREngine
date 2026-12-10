@@ -135,9 +135,15 @@ namespace SR_CORE_NS {
     }
 
     bool WaterMeshBuilder::IsFalling(const SR_MATH_NS::IVector3& point) const {
+        WaterMeshCell cell;
         WaterMeshCell below;
         WaterMeshCell secondBelow;
-        if (!m_pCells || !*m_pCells || !(*m_pCells)(point - m_upOffset, below) || !(*m_pCells)(point - m_upOffset * 2, secondBelow)) {
+        if (!m_pCells || !*m_pCells || !(*m_pCells)(point, cell) || !(*m_pCells)(point - m_upOffset, below) || !(*m_pCells)(point - m_upOffset * 2, secondBelow)) {
+            return false;
+        }
+
+        /// Клетки наклонной сетки перекрываются по "вверх": в покое неполными бывают две клетки столба с одним уровнем
+        if (below.fill > 0 && cell.level <= below.level + m_halfVoxel) {
             return false;
         }
 
@@ -221,19 +227,26 @@ namespace SR_CORE_NS {
             for (int32_t b = -1; b <= size; ++b) {
                 m_columnStarts.emplace_back(static_cast<uint32_t>(m_columnSurfaces.size()));
 
-                /// Отрезок столба между грунтом снизу и потолком: занятая грунтом и водой доля его клеток
+                /// Отрезок столба между грунтом снизу и потолком. Вода клетки считается, пока все клетки под ней от низа
+                /// отрезка полны водой и грунтом: вода над неполной клеткой падает (струя, поток с высоты) и не встаёт
+                /// столбом от земли. Поверхность - в верхней учтённой клетке с грунтом или водой, уровень - как у
+                /// симуляции: низ клетки по "вверх" + занятая доля вокселя. Сумма клеток вдоль оси сетки с ним
+                /// расходится: у наклонной сетки клетка поднимает уровень меньше вокселя, а заполненность считается по
+                /// "вверх", и меш вставал бы выше или ниже воды колец
                 bool isOpen = false;
                 bool hasSpace = false;
                 bool wasSpace = false;
+                bool isSupported = true;
+                bool hasTop = false;
                 int32_t startLayer = 0;
-                int32_t cellsCount = 0;
-                float_t bottom = 0.f;
-                float_t occupied = 0.f;
-                float_t ground = 0.f;
+                int32_t topLayer = 0;
+                float_t topLevel = 0.f;
+                float_t groundLevel = 0.f;
+                bool hasGround = false;
                 float_t water = 0.f;
                 SR_MATH_NS::FVector3 flow;
 
-                auto&& close = [&](float_t ceiling) {
+                auto&& close = [&]() {
                     isOpen = false;
                     if (!hasSpace) {
                         return;
@@ -241,13 +254,18 @@ namespace SR_CORE_NS {
 
                     ColumnSurface surface;
                     surface.isWater = water >= minWater;
-                    surface.level = std::min(bottom + occupied * voxelHeight, ceiling);
-                    surface.bottom = surface.isWater ? std::min(bottom + ground * voxelHeight, surface.level) : surface.level;
+                    surface.level = hasTop ? topLevel : groundLevel;
+                    surface.bottom = surface.isWater && hasGround ? std::min(groundLevel, surface.level) : surface.level;
                     surface.flow = surface.isWater ? flow : SR_MATH_NS::FVector3(0.f);
+                    surface.layer = hasTop ? topLayer : startLayer;
 
-                    /// Уровень на границе клеток - верх нижней: поверхность полной клетки рисуется в ней
-                    const int32_t offset = std::clamp(static_cast<int32_t>(std::floor((surface.level - bottom) / voxelHeight - 1e-3f)), 0, cellsCount - 1);
-                    surface.layer = startLayer + offset * m_upSign;
+                    /// Клетка, через которую проходит уровень на оси столбца: по ней же шейдер колец решает, чей блок рисует
+                    /// воду, и иначе у края блока осталась бы щель или двойная вода
+                    const SR_MATH_NS::FVector3 crossing = GetPointAtLevel(GetPointPosition(GetColumnPoint(b, c, surface.layer)), surface.level);
+                    const double_t axisCoord = static_cast<double_t>(crossing.coord[m_axis]) + m_origin.coord[m_axis];
+                    const int32_t cellPoint = static_cast<int32_t>(std::floor(axisCoord / static_cast<double_t>(m_settings.voxelSize.coord[m_axis]))) + 1;
+                    surface.layer = cellPoint - m_blockOrigin.coord[m_axis];
+
                     m_columnSurfaces.emplace_back(surface);
                 };
 
@@ -258,47 +276,62 @@ namespace SR_CORE_NS {
                     WaterMeshCell cell;
                     if (!(*m_pCells)(point, cell)) {
                         if (isOpen) {
-                            close(std::numeric_limits<float_t>::max());
+                            close();
                         }
                         wasSpace = false;
                         continue;
                     }
 
                     const bool isSolid = cell.ground >= WATER_MESH_SOLID_GROUND;
-                    const float_t cellBottom = static_cast<float_t>(GetHeight(GetPointPosition(point))) - m_halfVoxel;
 
                     if (isOpen && isSolid && wasSpace) {
-                        close(cellBottom);
+                        close();
                     }
 
                     if (!isOpen) {
                         isOpen = true;
                         hasSpace = false;
+                        hasTop = false;
+                        hasGround = false;
                         startLayer = layer;
-                        cellsCount = 0;
-                        bottom = cellBottom;
-                        occupied = 0.f;
-                        ground = 0.f;
+                        topLevel = 0.f;
+                        groundLevel = static_cast<float_t>(GetHeight(GetPointPosition(point))) - m_halfVoxel;
                         water = 0.f;
                         flow = SR_MATH_NS::FVector3(0.f);
+                        isSupported = true;
                     }
 
-                    const float_t groundPart = static_cast<float_t>(cell.ground) / 255.f;
-                    const float_t waterPart = static_cast<float_t>(cell.fill) / 255.f;
-                    occupied += std::min(groundPart + waterPart, 1.f);
-                    ground += groundPart;
-                    water += waterPart;
-                    if (cell.fill >= m_settings.minFill) {
-                        flow = cell.flow;
-                    }
+                    const bool isCounted = isSupported;
+                    if (isCounted) {
+                        const float_t groundPart = static_cast<float_t>(cell.ground) / 255.f;
+                        const float_t waterPart = static_cast<float_t>(cell.fill) / 255.f;
+                        const float_t cellBottom = static_cast<float_t>(GetHeight(GetPointPosition(point))) - m_halfVoxel;
 
-                    ++cellsCount;
+                        if (cell.ground > 0) {
+                            hasGround = true;
+                            groundLevel = cellBottom + groundPart * voxelHeight;
+                        }
+                        /// Клетки наклонной сетки перекрываются по "вверх": крупица воды в клетке выше не опускает уровень
+                        const float_t level = cellBottom + std::min(groundPart + waterPart, 1.f) * voxelHeight;
+                        if ((cell.ground > 0 || cell.fill > 0) && (!hasTop || level >= topLevel)) {
+                            topLayer = layer;
+                            topLevel = level;
+                            hasTop = true;
+                        }
+
+                        water += waterPart;
+                        if (cell.fill >= m_settings.minFill) {
+                            flow = cell.flow;
+                        }
+                    }
+                    isSupported = isCounted && static_cast<int32_t>(cell.ground) + static_cast<int32_t>(cell.fill) >= WATER_MESH_SUPPORT;
+
                     hasSpace = hasSpace || !isSolid;
                     wasSpace = !isSolid;
                 }
 
                 if (isOpen) {
-                    close(std::numeric_limits<float_t>::max());
+                    close();
                 }
             }
         }
@@ -632,8 +665,10 @@ namespace SR_CORE_NS {
             return left.level < right.level;
         });
 
+        /// Допуск SR_EQUALS относителен и на радиусе планеты - десятки сантиметров: разные углы ребра слились бы, и вершина
+        /// без своего прежнего угла двигалась бы на каждой постройке
         auto&& pEnd = std::unique(m_corners.begin(), m_corners.end(), [](const WaterMeshCorner& left, const WaterMeshCorner& right) {
-            return left.edge == right.edge && SR_EQUALS(left.level, right.level);
+            return left.edge == right.edge && SR_EQUALS_T(left.level, right.level, 1e-4f);
         });
         m_corners.erase(pEnd, m_corners.end());
 

@@ -364,8 +364,10 @@ namespace SR_CORE_NS {
                 const WaterBlock& block = *candidates[i];
                 auto&& words = block.surfaceWords;
 
+                /// Блок с мешем шейдер узнаёт по оси + 4: кольца в нём отбрасываются по клетке самой поверхности, как у меша
+                const int32_t axisCode = block.surfaceAxis + ((hasMeshes && block.isSimulated) ? 4 : 0);
                 globals.SetArrayElement(WATER_SURFACE_BLOCKS_NAME, i,
-                    static_cast<float_t>(block.coord.x), static_cast<float_t>(block.coord.y), static_cast<float_t>(block.coord.z), static_cast<float_t>(block.surfaceAxis));
+                    static_cast<float_t>(block.coord.x), static_cast<float_t>(block.coord.y), static_cast<float_t>(block.coord.z), static_cast<float_t>(axisCode));
                 for (uint32_t part = 0; part < 4; ++part) {
                     globals.SetArrayElement(WATER_SURFACE_COLUMNS_NAMES[part], i,
                         words[part * 4], words[part * 4 + 1], words[part * 4 + 2], words[part * 4 + 3]);

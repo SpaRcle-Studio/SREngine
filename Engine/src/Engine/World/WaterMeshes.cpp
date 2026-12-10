@@ -298,6 +298,23 @@ namespace SR_CORE_NS {
         }
     }
 
+    SR_UTILS_NS::String WaterMeshes::GetInfo(const SR_MATH_NS::IVector3& coord) const {
+        auto&& pIt = m_entries.find(coord);
+        if (pIt == m_entries.end()) {
+            return "no mesh";
+        }
+
+        float_t minLevel = std::numeric_limits<float_t>::max();
+        float_t maxLevel = std::numeric_limits<float_t>::lowest();
+        for (auto&& corner : pIt->second.corners) {
+            minLevel = std::min(minLevel, corner.level);
+            maxLevel = std::max(maxLevel, corner.level);
+        }
+
+        return SR_FORMAT("mesh corners {} level {}..{} version {} moving {}", pIt->second.corners.size(), minLevel, maxLevel,
+            pIt->second.version, pIt->second.isMoving);
+    }
+
     void WaterMeshes::Destroy() {
         for (auto&& [coord, entry] : m_entries) {
             if (entry.object && !entry.object->IsDestroyed()) {

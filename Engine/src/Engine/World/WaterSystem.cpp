@@ -7,6 +7,8 @@
 
 #include <Graphics/Render/ShaderGlobals.h>
 
+#include <Physics/GravityField.h>
+
 #include <Codegen/WaterSystem.generated.hpp>
 
 namespace SR_CORE_NS {
@@ -19,8 +21,16 @@ namespace SR_CORE_NS {
     static constexpr float_t WATER_LAKE_MIN_DROP_CHANGE = 0.01f;
     /// Выше поверхности ближе этого (м) камера включает толщу воды: ближняя плоскость может быть под водой
     static constexpr float_t WATER_CAMERA_SURFACE_MARGIN = 0.5f;
-    /// Версия формата WriteState: другая версия не загружается
-    static constexpr uint32_t WATER_STATE_VERSION = 1;
+    /// Версия формата WriteState: новее не загружается
+    static constexpr uint32_t WATER_STATE_VERSION = 2;
+    /// Частиц брызг от упавшей массы воды не больше
+    static constexpr float_t WATER_SPLASH_BURST_MAX = 400.f;
+    /// Оторвавшаяся часть воды меньше (м³) падает в сетке, а не каплей
+    static constexpr float_t WATER_PROJECTILE_MIN_VOLUME = 0.02f;
+    /// Ускорение капли вне полей тяготения (м/с^2)
+    static constexpr float_t WATER_PROJECTILE_GRAVITY = 9.81f;
+    /// Клетка с таким грунтом или водой (из 255) - опора, о которую разбивается капля
+    static constexpr uint8_t WATER_PROJECTILE_HIT = 128;
 
     static_assert(WaterSimulationBlock::SIZE == WaterBlock::SIZE);
 
@@ -70,6 +80,9 @@ namespace SR_CORE_NS {
 
         const SR_MATH_NS::IVector3 center = WaterGrid::GetBlockOf(WaterGrid::GetNearestPoint(*pTerrain, pTerrain->GetObserver().position));
 
+        /// Капли только читают блоки воды: летят и во время тика, а упавшие ждут его конца
+        FlyProjectiles(*pTerrain, dt);
+
         if (m_isTickInFlight) {
             if (!m_worker.IsDone()) {
                 /// Тик ещё читает блоки воды: в этом кадре они только рисуются
@@ -102,6 +115,7 @@ namespace SR_CORE_NS {
         UpdateLakes(*pTerrain, dt);
 
         UpdateFlood(*pTerrain);
+        LandProjectiles(*pTerrain);
 
         const bool isTick = UpdateSimulation(*pTerrain, dt);
         const bool isMeshes = m_meshes.Collect(*pTerrain, m_blocks, m_meshMaterial, m_floodRadius, dt);
@@ -118,6 +132,8 @@ namespace SR_CORE_NS {
         const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
         const float_t fullStreamRate = m_splashRate * voxelSize.x * voxelSize.y * voxelSize.z * std::max(m_simulationRate, 1.f);
         m_splashes.Update(terrain, m_splashPrefab, fullStreamRate, m_meshes, dt);
+
+        m_drops.Update(terrain, m_dropMaterial.empty() ? m_meshMaterial : m_dropMaterial, m_surfaceLayer, m_projectiles.GetProjectiles(), voxelSize.x * voxelSize.y * voxelSize.z, dt);
         m_surface.Update(terrain, m_surfaceMaterial, m_surfaceLayer, m_surfaceRings, m_surfaceSegments, m_surfaceInnerRadius, m_surfaceDistance);
         m_surface.UpdateBlocks(terrain, m_blocks, center, m_floodRadius, !m_meshMaterial.empty());
         UpdateUnderwater(terrain);
@@ -165,10 +181,13 @@ namespace SR_CORE_NS {
         StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
+        m_projectiles.Clear();
+        m_landedProjectiles.clear();
         m_store.Clear();
         m_lakes.Clear();
         m_surface.UpdateLakes(m_lakes);
         m_meshes.Destroy();
+        m_drops.Destroy();
         m_splashes.Destroy();
         m_blocks.clear();
         m_dirtyBlocks.clear();
@@ -183,7 +202,10 @@ namespace SR_CORE_NS {
         StopSimulationWorker();
         m_queries.Shutdown();
         m_simulation.Clear();
+        m_projectiles.Clear();
+        m_landedProjectiles.clear();
         m_meshes.Destroy();
+        m_drops.Destroy();
         m_splashes.Destroy();
         m_surface.Destroy();
         m_underwater.Destroy();
@@ -336,6 +358,19 @@ namespace SR_CORE_NS {
                 }
             }
         }
+
+        /// Капля ждёт незагруженные блоки на своём пути
+        for (auto&& coord : m_projectileBlocks) {
+            for (int32_t z = -1; z <= 1; ++z) {
+                for (int32_t y = -1; y <= 1; ++y) {
+                    for (int32_t x = -1; x <= 1; ++x) {
+                        if (!RequestBlock(terrain, coord + SR_MATH_NS::IVector3(x, y, z))) {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     bool WaterSystem::IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const {
@@ -363,7 +398,17 @@ namespace SR_CORE_NS {
 
         /// Активная симуляция держит массу у себя, а в незагруженный сосед вода не течёт; сосед с правками после
         /// перезагрузки на время пуст и стал бы для неё стоком
-        return WaterGrid::Chebyshev(coord - center) <= keepRadius || IsNearEditBlock(coord) || m_simulation.FindBlock(coord) || IsNearActiveSimulation(coord);
+        if (WaterGrid::Chebyshev(coord - center) <= keepRadius || IsNearEditBlock(coord) || m_simulation.FindBlock(coord) || IsNearActiveSimulation(coord)) {
+            return true;
+        }
+
+        /// Капля вернёт массу в блоки вокруг себя
+        for (auto&& projectileBlock : m_projectileBlocks) {
+            if (WaterGrid::Chebyshev(coord - projectileBlock) <= 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool WaterSystem::IsStoredWater(const WaterBlock& block) const {
@@ -913,6 +958,8 @@ namespace SR_CORE_NS {
                 m_simulation.Clear();
             }
             m_store.Clear();
+            m_projectiles.Clear();
+            m_landedProjectiles.clear();
             m_simulationTime = 0.f;
 
             /// Вода блоков симуляции считается заново: генерацией и заливкой
@@ -933,6 +980,12 @@ namespace SR_CORE_NS {
 
         m_simulation.SetVoxelHeight(WaterGrid::GetVoxelSize(terrain).y);
         m_jobVoxelHeight = WaterGrid::GetVoxelHeight(terrain);
+
+        const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
+        const float_t cellVolume = std::max(voxelSize.x * voxelSize.y * voxelSize.z, 1e-6f);
+        m_jobProjectileSettings.voxelSize = voxelSize;
+        m_jobProjectileSettings.minPointMass = WaterSimulation::UNIT * static_cast<int32_t>(SR_WATER_SURFACE_MIN_FILL) / 255;
+        m_jobProjectileSettings.minDetachMass = static_cast<int64_t>(WATER_PROJECTILE_MIN_VOLUME / cellVolume * static_cast<float_t>(WaterSimulation::UNIT));
 
         /// Тиков за Update не больше одного: при низкой частоте кадров симуляция замедляется, а не отнимает кадр
         const float_t step = GetSimulationStep();
@@ -991,6 +1044,8 @@ namespace SR_CORE_NS {
                 SR_TRACY_ZONE_N("Water simulation tick");
                 m_simulation.Tick(m_simulationBoundary, m_simulationParallel);
             }
+            /// Оторвавшаяся вода уходит из сетки до того, как вода блоков считается для потока сцены
+            m_projectiles.Detach(m_simulation, m_simulationBoundary, m_jobProjectileSettings);
             StageSimulationBlocks();
         }
     }
@@ -1022,6 +1077,8 @@ namespace SR_CORE_NS {
 
     void WaterSystem::ApplySimulationTick(const Terrain& terrain) {
         SR_TRACY_ZONE;
+
+        m_projectiles.AdoptDetached();
 
         if (!m_simulation.GetReservoirExchange().empty()) {
             const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
@@ -1217,6 +1274,34 @@ namespace SR_CORE_NS {
         return result;
     }
 
+    bool WaterSystem::FindSurfaceBelow(const Terrain& terrain, const SR_MATH_NS::FVector3& local, float_t distance, float_t& surface) const {
+        const float_t voxelHeight = WaterGrid::GetVoxelHeight(terrain);
+        const SR_MATH_NS::FVector3 up = terrain.GetLocalUpDirection(local);
+
+        /// Шаг в полвокселя не пропускает клетку столба; первая мокрая сверху - верхняя
+        for (float_t offset = 0.f; offset <= distance + voxelHeight; offset += voxelHeight * 0.5f) {
+            const SR_MATH_NS::IVector3 point = WaterGrid::GetNearestPoint(terrain, local - up * offset);
+            const SR_MATH_NS::IVector3 blockCoord = WaterGrid::GetBlockOf(point);
+            const WaterBlock* pBlock = FindBlock(blockCoord);
+            if (!pBlock) {
+                continue;
+            }
+
+            const SR_MATH_NS::IVector3 inBlock = point - blockCoord * WaterBlock::SIZE;
+            const int32_t index = WaterGrid::BlockIndex(inBlock.x, inBlock.y, inBlock.z);
+            if (pBlock->fill[index] == 0) {
+                continue;
+            }
+
+            /// Уровень по заполненности, а не потенциал: под давлением потенциал выше поверхности
+            surface = WaterGrid::GroundTop(pBlock->ground[index], pBlock->height[index], voxelHeight) +
+                static_cast<float_t>(pBlock->fill[index]) / 255.f * voxelHeight;
+            return true;
+        }
+
+        return false;
+    }
+
     SR_MATH_NS::FVector3 WaterSystem::GetLocalFlow(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const {
         auto&& pChunkGenerator = terrain.GetChunkGenerator();
         if (!pChunkGenerator) {
@@ -1326,14 +1411,177 @@ namespace SR_CORE_NS {
         return -1.f;
     }
 
+    /// ------------------------------------------ летящая вода ------------------------------------------
+
+    SR_MATH_NS::FVector3 WaterSystem::GetProjectileGravity(const Terrain& terrain, const SR_MATH_NS::FVector3& position) const {
+        const SR_MATH_NS::FVector3 gravity = SR_PTYPES_NS::GravityField::Sample(position + terrain.GetTerrainOrigin());
+        if (gravity.Length() > 1e-4f) {
+            return gravity;
+        }
+        return terrain.GetLocalUpDirection(position) * -WATER_PROJECTILE_GRAVITY;
+    }
+
+    bool WaterSystem::CollideProjectile(const Terrain& terrain, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, SR_MATH_NS::FVector3& hit, bool& isWaiting) const {
+        const float_t step = std::max(WaterGrid::GetVoxelHeight(terrain) * 0.5f, 0.05f);
+        const SR_MATH_NS::FVector3 path = to - from;
+        const int32_t count = std::max(static_cast<int32_t>(std::ceil(path.Length() / step)), 1);
+
+        for (int32_t i = 0; i <= count; ++i) {
+            const SR_MATH_NS::FVector3 point = from + path * (static_cast<float_t>(i) / static_cast<float_t>(count));
+            const SR_MATH_NS::IVector3 gridPoint = WaterGrid::GetNearestPoint(terrain, point);
+            const SR_MATH_NS::IVector3 coord = WaterGrid::GetBlockOf(gridPoint);
+
+            const WaterBlock* pBlock = FindBlock(coord);
+            if (!pBlock) {
+                /// Вне оболочки террейна грунта нет, а незагруженный блок в ней - неизвестность: капля ждёт его
+                if (WaterGrid::IsBlockInTerrain(terrain, coord)) {
+                    isWaiting = true;
+                    return false;
+                }
+                continue;
+            }
+
+            const SR_MATH_NS::IVector3 inBlock = gridPoint - coord * WaterBlock::SIZE;
+            const int32_t index = WaterGrid::BlockIndex(inBlock.x, inBlock.y, inBlock.z);
+            if (pBlock->ground[index] >= WATER_PROJECTILE_HIT || pBlock->fill[index] >= WATER_PROJECTILE_HIT) {
+                hit = point;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void WaterSystem::FlyProjectiles(const Terrain& terrain, float_t dt) {
+        m_projectileBlocks.clear();
+        if (m_projectiles.GetProjectiles().empty()) {
+            return;
+        }
+
+        const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
+        const WaterProjectiles::GravityFunction gravity = [this, &terrain](const SR_MATH_NS::FVector3& position) {
+            return GetProjectileGravity(terrain, position);
+        };
+        const WaterProjectiles::CollisionFunction collision = [this, &terrain](const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, SR_MATH_NS::FVector3& hit, bool& isWaiting) {
+            return CollideProjectile(terrain, from, to, hit, isWaiting);
+        };
+
+        m_projectiles.Fly(dt, voxelSize.x * voxelSize.y * voxelSize.z, gravity, collision, m_landedProjectiles);
+
+        for (auto&& projectile : m_projectiles.GetProjectiles()) {
+            m_projectileBlocks.emplace_back(WaterGrid::GetBlockOf(WaterGrid::GetNearestPoint(terrain, projectile.position)));
+        }
+        for (auto&& projectile : m_landedProjectiles) {
+            m_projectileBlocks.emplace_back(WaterGrid::GetBlockOf(WaterGrid::GetNearestPoint(terrain, projectile.position)));
+        }
+    }
+
+    bool WaterSystem::InsertProjectile(const Terrain& terrain, const WaterProjectile& projectile) {
+        const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
+        const float_t radius = WaterProjectiles::GetRadius(projectile.mass, voxelSize.x * voxelSize.y * voxelSize.z);
+        const float_t voxel = std::max(std::min({ voxelSize.x, voxelSize.y, voxelSize.z }), 1e-3f);
+
+        /// Масса встаёт в клетки шара, лежащего на месте удара: в одной клетке она сжалась бы давлением и ударила фонтаном
+        const SR_MATH_NS::FVector3 up = terrain.GetLocalUpDirection(projectile.position);
+        const SR_MATH_NS::FVector3 center = projectile.position + up * radius;
+        const SR_MATH_NS::IVector3 centerPoint = WaterGrid::GetNearestPoint(terrain, center);
+        const int32_t reach = static_cast<int32_t>(std::ceil(radius / voxel)) + 1;
+
+        auto&& isFree = [this](const SR_MATH_NS::IVector3& point) {
+            const SR_MATH_NS::IVector3 coord = WaterGrid::GetBlockOf(point);
+            const WaterBlock* pBlock = FindBlock(coord);
+            if (!pBlock) {
+                return false;
+            }
+            const SR_MATH_NS::IVector3 inBlock = point - coord * WaterBlock::SIZE;
+            return pBlock->ground[WaterGrid::BlockIndex(inBlock.x, inBlock.y, inBlock.z)] < WATER_PROJECTILE_HIT;
+        };
+
+        m_landingPoints.clear();
+        for (int32_t z = -reach; z <= reach; ++z) {
+            for (int32_t y = -reach; y <= reach; ++y) {
+                for (int32_t x = -reach; x <= reach; ++x) {
+                    const SR_MATH_NS::IVector3 point = centerPoint + SR_MATH_NS::IVector3(x, y, z);
+                    if ((WaterGrid::GetPointPosition(terrain, point) - center).Length() <= radius + voxel * 0.5f && isFree(point)) {
+                        m_landingPoints.emplace_back(point);
+                    }
+                }
+            }
+        }
+
+        if (m_landingPoints.empty()) {
+            const SR_MATH_NS::IVector3 point = WaterGrid::GetNearestPoint(terrain, projectile.position + up * (voxel * 0.5f));
+            if (isFree(point)) {
+                m_landingPoints.emplace_back(point);
+            }
+        }
+
+        if (m_landingPoints.empty()) {
+            return false;
+        }
+
+        const int64_t count = static_cast<int64_t>(m_landingPoints.size());
+        const int64_t share = projectile.mass / count;
+        const int64_t remainder = projectile.mass - share * count;
+
+        for (uint64_t i = 0; i < m_landingPoints.size(); ++i) {
+            const SR_MATH_NS::IVector3 point = m_landingPoints[i];
+            const SR_MATH_NS::IVector3 coord = WaterGrid::GetBlockOf(point);
+            WaterBlock* pBlock = FindMutableBlock(coord);
+
+            if (!m_simulation.FindBlock(coord)) {
+                pBlock->isSimulated = true;
+                pBlock->isFlooded = true;
+                ActivateSimulationBlock(*pBlock);
+            }
+
+            auto&& simulationBlock = m_simulation.Activate(coord);
+            const SR_MATH_NS::IVector3 inBlock = point - coord * WaterBlock::SIZE;
+            simulationBlock.mass[WaterGrid::BlockIndex(inBlock.x, inBlock.y, inBlock.z)] += static_cast<int32_t>(share + (i == 0 ? remainder : 0));
+            m_simulation.WakeAround(coord);
+        }
+
+        return true;
+    }
+
+    void WaterSystem::LandProjectiles(const Terrain& terrain) {
+        if (m_landedProjectiles.empty()) {
+            return;
+        }
+
+        if (!m_simulate) {
+            m_landedProjectiles.clear();
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        const SR_MATH_NS::FVector3 voxelSize = WaterGrid::GetVoxelSize(terrain);
+        const double_t cellVolume = static_cast<double_t>(voxelSize.x) * voxelSize.y * voxelSize.z;
+
+        for (auto&& projectile : m_landedProjectiles) {
+            if (!InsertProjectile(terrain, projectile)) {
+                m_projectiles.Return(projectile);
+                continue;
+            }
+
+            const double_t volume = static_cast<double_t>(projectile.mass) / static_cast<double_t>(WaterSimulation::UNIT) * cellVolume;
+            const float_t count = std::min(static_cast<float_t>(volume) * m_splashRate, WATER_SPLASH_BURST_MAX);
+            m_splashes.Burst(terrain, projectile.position, static_cast<uint32_t>(count));
+        }
+
+        m_landedProjectiles.clear();
+    }
+
     /// ------------------------------------------ сохранение ------------------------------------------
 
     void WaterSystem::WriteState(SR_HTYPES_NS::Marshal& marshal) {
         SR_TRACY_ZONE;
 
-        /// Обмен тика с водоёмами доходит до них только в его применении
+        /// Обмен тика с водоёмами доходит до них только в его применении, а масса упавших капель - в сетку
         if (Terrain* pTerrain = GetTerrain()) {
             FinishSimulationTick(*pTerrain);
+            LandProjectiles(*pTerrain);
         }
 
         WaterStore store = m_store;
@@ -1350,6 +1598,7 @@ namespace SR_CORE_NS {
         marshal.Write<uint32_t>(WATER_STATE_VERSION);
         store.Save(marshal);
         m_lakes.Save(marshal);
+        m_projectiles.Save(marshal);
     }
 
     bool WaterSystem::ReadState(SR_HTYPES_NS::Marshal& marshal) {
@@ -1366,9 +1615,10 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        /// Версия 1 - без летящей воды
         const uint32_t version = marshal.Read<uint32_t>();
-        if (version != WATER_STATE_VERSION) {
-            SR_ERROR("WaterSystem::ReadState() : unsupported state version {}, expected {}!", version, WATER_STATE_VERSION);
+        if (version < 1 || version > WATER_STATE_VERSION) {
+            SR_ERROR("WaterSystem::ReadState() : unsupported state version {}, expected 1..{}!", version, WATER_STATE_VERSION);
             return false;
         }
 
@@ -1382,6 +1632,15 @@ namespace SR_CORE_NS {
 
         if (!m_lakes.Load(marshal)) {
             SR_ERROR("WaterSystem::ReadState() : lakes are corrupted!");
+            return false;
+        }
+
+        m_landedProjectiles.clear();
+        if (version < 2) {
+            m_projectiles.Clear();
+        }
+        else if (!m_projectiles.Load(marshal)) {
+            SR_ERROR("WaterSystem::ReadState() : flying water is corrupted!");
             return false;
         }
 
@@ -1442,6 +1701,41 @@ namespace SR_CORE_NS {
                 id, lake.level, lake.removed, lake.drop, lake.appliedDrop, lake.isSurveyed ? "done" : "running",
                 lake.surveyVisited.size(), lake.surveyQueue.size(), lake.surveyRequested.size(), volume, lake.layers.size());
         }
+        return info;
+    }
+
+    SR_UTILS_NS::String WaterSystem::GetBlockInfo(const SR_MATH_NS::FVector3& position) const {
+        Terrain* pTerrain = GetTerrain();
+        if (!pTerrain) {
+            return "no terrain";
+        }
+
+        const SR_MATH_NS::IVector3 coord = WaterGrid::GetBlockOf(WaterGrid::GetNearestPoint(*pTerrain, pTerrain->ToTerrainSpace(position)));
+        const WaterBlock* pBlock = FindBlock(coord);
+        if (!pBlock) {
+            return SR_FORMAT("block {} {} {}: not loaded", coord.x, coord.y, coord.z);
+        }
+
+        const SR_MATH_NS::IVector3 neighbours[] = {
+            coord, coord + SR_MATH_NS::IVector3(1, 0, 0), coord - SR_MATH_NS::IVector3(1, 0, 0), coord + SR_MATH_NS::IVector3(0, 1, 0),
+            coord - SR_MATH_NS::IVector3(0, 1, 0), coord + SR_MATH_NS::IVector3(0, 0, 1), coord - SR_MATH_NS::IVector3(0, 0, 1)
+        };
+
+        SR_UTILS_NS::String info;
+        for (auto&& neighbour : neighbours) {
+            const WaterBlock* pNeighbour = FindBlock(neighbour);
+            if (!pNeighbour) {
+                SR_UTILS_NS::FormatTo(info, "block {} {} {}: not loaded\n", neighbour.x, neighbour.y, neighbour.z);
+                continue;
+            }
+
+            SR_UTILS_NS::FormatTo(info, "block {} {} {}: touched {} simulated {} active {} flooded {} surface {} water {} zone {} lakes {} level {} version {}\n",
+                neighbour.x, neighbour.y, neighbour.z, pNeighbour->isTouched, pNeighbour->isSimulated, m_simulation.FindBlock(neighbour) != nullptr,
+                pNeighbour->isFlooded, pNeighbour->hasSurface, pNeighbour->hasWater, pNeighbour->hasZoneWater, pNeighbour->hasLakes,
+                pNeighbour->surfaceLevel, pNeighbour->version);
+            SR_UTILS_NS::FormatTo(info, "    {}\n", m_meshes.GetInfo(neighbour));
+        }
+        SR_UTILS_NS::FormatTo(info, "flood dirty {} ready {}\n", m_isFloodDirty, IsFloodReady(*pTerrain));
         return info;
     }
 
@@ -1745,17 +2039,18 @@ namespace SR_CORE_NS {
         const float_t depth = GetLocalDepth(terrain, observer);
         const bool isUnderwater = depth > 0.f && GetLocalFill(terrain, observer) > 0.f;
 
-        /// Камера над самой поверхностью: ближняя плоскость уже под водой, линию раздела рисует шейдер толщи
+        /// Камера над самой поверхностью: ближняя плоскость уже под водой, линию раздела рисует шейдер толщи. Глубина
+        /// камеры - от воды под ней: у сухой точки она считается от уровня блока или водоёма этого места, и над водой
+        /// симуляции линия раздела легла бы на чужой высоте
         bool isNearSurface = isUnderwater;
-        if (!isUnderwater && depth > -WATER_CAMERA_SURFACE_MARGIN) {
-            const SR_MATH_NS::FVector3 up = terrain.GetShape() == TerrainShape::Sphere
-                ? (observer - terrain.GetSphereCenter()).Normalized()
-                : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
-            const SR_MATH_NS::FVector3 below = observer - up * WATER_CAMERA_SURFACE_MARGIN;
-            isNearSurface = GetLocalDepth(terrain, below) > 0.f && GetLocalFill(terrain, below) > 0.f;
+        float_t cameraDepth = depth;
+        float_t surface = 0.f;
+        if (!isUnderwater && FindSurfaceBelow(terrain, observer, WATER_CAMERA_SURFACE_MARGIN, surface)) {
+            cameraDepth = std::min(surface - WaterGrid::Height(terrain, observer), 0.f);
+            isNearSurface = cameraDepth > -WATER_CAMERA_SURFACE_MARGIN;
         }
 
-        SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_CAMERA_NAME, isNearSurface ? 1.f : 0.f, isNearSurface ? depth : 0.f, 0.f, 0.f);
+        SR_GRAPH_NS::ShaderGlobals::Instance().SetVector(WATER_CAMERA_NAME, isNearSurface ? 1.f : 0.f, isNearSurface ? cameraDepth : 0.f, 0.f, 0.f);
 
         m_isCameraUnderwater = isUnderwater;
         m_underwater.Update(terrain, m_underwaterMaterial, m_underwaterLayer, observer, isNearSurface);

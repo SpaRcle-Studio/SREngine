@@ -7,6 +7,7 @@
 #include <Engine/World/WaterLakes.h>
 #include <Engine/World/WaterSimulationWorker.h>
 #include <Engine/World/WaterStore.h>
+#include <Engine/World/WaterProjectiles.h>
 
 #include <Codegen/WaterTests.generated.hpp>
 
@@ -82,6 +83,7 @@ namespace SR_CORE_NS::Tests {
         isSuccess = TestExternalChange() && isSuccess;
         isSuccess = TestParallelOrder() && isSuccess;
         isSuccess = TestStore() && isSuccess;
+        isSuccess = TestProjectileDetach() && isSuccess;
 
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
     }
@@ -772,6 +774,61 @@ namespace SR_CORE_NS::Tests {
         SR_HTYPES_NS::Marshal truncated = SR_HTYPES_NS::Marshal::LoadFromMemory(data.substr(0, data.size() / 2));
         if (loadedStore.Load(truncated) || !loadedStore.Contains(SR_MATH_NS::IVector3(0))) {
             SR_ERROR("WaterTest::TestStore() : truncated water must not load!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool WaterTest::TestProjectileDetach() const {
+        WaterSimulation simulation;
+        auto&& block = simulation.Activate(SR_MATH_NS::IVector3(0));
+        WaterTestSetup(block, SR_MATH_NS::FVector3(0.f, 1.f, 0.f), [](const SR_MATH_NS::IVector3& point) {
+            return point.y <= 0;
+        });
+
+        /// Лужа на дне и капля 3x3x3 в воздухе над ней
+        for (int32_t z = 4; z <= 8; ++z) {
+            for (int32_t x = 4; x <= 8; ++x) {
+                block.mass[WaterSimulation::GetIndex(x, 1, z)] = WaterSimulation::UNIT;
+            }
+        }
+        for (int32_t z = 5; z <= 7; ++z) {
+            for (int32_t y = 10; y <= 12; ++y) {
+                for (int32_t x = 5; x <= 7; ++x) {
+                    block.mass[WaterSimulation::GetIndex(x, y, z)] = WaterSimulation::UNIT;
+                }
+            }
+        }
+
+        const int64_t before = simulation.GetTotalMass();
+
+        WaterProjectiles projectiles;
+        WaterProjectiles::Settings settings;
+        settings.minPointMass = WaterSimulation::UNIT / 40;
+        settings.minDetachMass = WaterSimulation::UNIT / 100;
+        projectiles.Detach(simulation, WaterSimulation::BoundaryFunction(), settings);
+
+        if (simulation.GetTotalMass() + projectiles.GetTotalMass() != before) {
+            SR_ERROR("WaterTest::TestProjectileDetach() : mass is not conserved! Before: {}, grid: {}, drops: {}", before, simulation.GetTotalMass(), projectiles.GetTotalMass());
+            return false;
+        }
+
+        auto&& detached = projectiles.GetDetached();
+        if (detached.size() != 1 || detached[0].mass != 27 * static_cast<int64_t>(WaterSimulation::UNIT)) {
+            SR_ERROR("WaterTest::TestProjectileDetach() : the water in the air must leave the grid as one drop! Drops: {}", detached.size());
+            return false;
+        }
+
+        if (block.mass[WaterSimulation::GetIndex(6, 1, 6)] != WaterSimulation::UNIT || block.mass[WaterSimulation::GetIndex(6, 11, 6)] != 0) {
+            SR_ERROR("WaterTest::TestProjectileDetach() : the puddle must stay in the grid and the drop must leave it!");
+            return false;
+        }
+
+        /// Точка d лежит на (d - 0.5) * voxel
+        if (!detached[0].position.IsEquals(SR_MATH_NS::FVector3(5.5f, 10.5f, 5.5f), 1e-3f)) {
+            SR_ERROR("WaterTest::TestProjectileDetach() : the drop must be at the centre of mass of its water! Position: {} {} {}",
+                detached[0].position.x, detached[0].position.y, detached[0].position.z);
             return false;
         }
 

@@ -182,6 +182,23 @@ namespace SR_CORE_NS::AutomationCommands {
         });
 
         automation.RegisterCommand(AutomationCommand {
+            "input.system",
+            "Keyboard and mouse of the OS (off with --no-system-input): on - the user drives the window after clicking it, "
+            "virtual input still adds to it",
+            "enabled: bool - default true",
+            [](AutomationCall& call, Engine&) {
+                auto&& input = SR_UTILS_NS::Input::Instance();
+                const bool wasEnabled = input.IsSystemInputEnabled();
+                input.SetSystemInputEnabled(call.GetBool("enabled", true));
+
+                auto&& result = AutomationJson::MakeObject();
+                result.Set("enabled", AutomationJson::MakeBool(input.IsSystemInputEnabled()));
+                result.Set("was", AutomationJson::MakeBool(wasEnabled));
+                call.Succeed(std::move(result));
+            }
+        });
+
+        automation.RegisterCommand(AutomationCommand {
             "input.release",
             "Releases all virtual keys and buttons of all connections",
             "",

@@ -9,9 +9,11 @@
 #include <Engine/World/TerrainChunkDataMarchingCubesGenerator.h>
 #include <Engine/World/TerrainDensityQueries.h>
 #include <Engine/World/WaterBlock.h>
+#include <Engine/World/WaterDrops.h>
 #include <Engine/World/WaterFlood.h>
 #include <Engine/World/WaterLakes.h>
 #include <Engine/World/WaterMeshes.h>
+#include <Engine/World/WaterProjectiles.h>
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterSimulationWorker.h>
 #include <Engine/World/WaterSplashes.h>
@@ -37,6 +39,8 @@ namespace SR_CORE_NS {
     /// заполняется на любом удалении, а яма в стороне сухая.
     /// С simulate правка плотности загруженного блока не заливает его сразу, а включает в нём симуляцию: вода течёт в
     /// выкопанное из водоёма (резервуар постоянного уровня), падает и растекается; затихший блок засыпает с её результатом.
+    /// Оторвавшаяся от опоры вода уходит из сетки и летит каплей (WaterProjectiles, шары - WaterDrops), а упав,
+    /// возвращается в клетки у места удара.
     /// Уснувший блок симуляции выгружается вместе с остальными, его масса остаётся в WaterStore до новой загрузки.
     /// Вода симуляции и водоёмы конечного объёма сохраняются и загружаются целиком (SaveState, LoadState).
     /// Тик симуляции идёт в рабочем потоке (WaterSimulationWorker) от конца Update до следующего: пока он идёт, блоки воды и
@@ -95,9 +99,15 @@ namespace SR_CORE_NS {
         /// Отладка водоёмов конечного объёма: исходный уровень, ушедший объём, опускание, ход обмера
         /// @method @evaluate
         SR_NODISCARD SR_UTILS_NS::String GetLakesInfo() const;
+        /// Отладка блока воды у мировой точки: признаки, уровень поверхности для шейдера колец, версия
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::String GetBlockInfo(const SR_MATH_NS::FVector3& position) const;
         /// Выгруженных блоков с водой симуляции
         /// @method @evaluate
         SR_NODISCARD uint32_t GetStoredBlocksCount() const noexcept { return static_cast<uint32_t>(m_store.GetBlocksCount()); }
+        /// Летящих капель
+        /// @method @evaluate
+        SR_NODISCARD uint32_t GetProjectilesCount() const noexcept { return static_cast<uint32_t>(m_projectiles.GetProjectiles().size()); }
 
         /// Вода симуляции (загруженная и выгруженная) и водоёмы конечного объёма; остальная вода считается по террейну
         void WriteState(SR_HTYPES_NS::Marshal& marshal);
@@ -196,6 +206,16 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool IsNearSimulatedBlock(const SR_MATH_NS::IVector3& coord) const;
         SR_NODISCARD bool IsNearActiveSimulation(const SR_MATH_NS::IVector3& coord) const;
 
+        /// Полёт капель: только читает блоки воды, поэтому идёт и во время тика; упавшие копятся в m_landedProjectiles
+        void FlyProjectiles(const Terrain& terrain, float_t dt);
+        /// Масса упавших капель - в сетку; между тиками
+        void LandProjectiles(const Terrain& terrain);
+        /// Масса капли - в клетки шара её объёма, лежащего на месте удара; false - свободных загруженных клеток нет
+        bool InsertProjectile(const Terrain& terrain, const WaterProjectile& projectile);
+        SR_NODISCARD SR_MATH_NS::FVector3 GetProjectileGravity(const Terrain& terrain, const SR_MATH_NS::FVector3& position) const;
+        /// WaterProjectiles::CollisionFunction по блокам воды: опора - грунт или вода в клетке
+        bool CollideProjectile(const Terrain& terrain, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, SR_MATH_NS::FVector3& hit, bool& isWaiting) const;
+
         /// Меши, поверхность и толща у камеры по текущим блокам воды; не меняет блоки, поэтому идёт и во время тика
         void UpdateView(Terrain& terrain, const SR_MATH_NS::IVector3& center, float_t dt);
         /// Камера в воде: признак для игры и толща у камеры
@@ -203,6 +223,8 @@ namespace SR_CORE_NS {
 
         SR_NODISCARD float_t GetLocalDepth(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
         SR_NODISCARD float_t GetLocalFill(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
+        /// Высота (как у Height) верха воды верхней мокрой клетки не дальше distance под точкой; false - воды там нет
+        SR_NODISCARD bool FindSurfaceBelow(const Terrain& terrain, const SR_MATH_NS::FVector3& local, float_t distance, float_t& surface) const;
         SR_NODISCARD SR_MATH_NS::FVector3 GetLocalFlow(const Terrain& terrain, const SR_MATH_NS::FVector3& local) const;
 
         SR_NODISCARD static SR_UTILS_NS::Vector<WaterSystem*>& GetActiveSystems();
@@ -222,6 +244,10 @@ namespace SR_CORE_NS {
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
         SR_UTILS_NS::Path m_meshMaterial;
+        /// @property @tooltip(Материал летящих капель воды: шейдер на основе Engine/Shaders/Water/water-surface.srsl с meshMode = 2; без него капли рисуются материалом меша)
+        /// @customArgs(pick: enabled, filter name: Material, relative: resources)
+        /// @customArg(filter value: mat)
+        SR_UTILS_NS::Path m_dropMaterial;
         /// @property @tooltip(Материал толщи воды вокруг камеры под водой: шейдер на основе Engine/Shaders/Water/water-underwater.srsl)
         /// @customArgs(pick: enabled, filter name: Material, relative: resources)
         /// @customArg(filter value: mat)
@@ -327,6 +353,15 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<SimulationView> m_simulationViews;
         uint32_t m_simulationViewsCount = 0;
 
+        WaterProjectiles m_projectiles;
+        /// Капли, упавшие во время тика: их масса ждёт его конца
+        SR_UTILS_NS::Vector<WaterProjectile> m_landedProjectiles;
+        /// Блоки капель: они и соседи загружаются и не выгружаются
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_projectileBlocks;
+        SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_landingPoints;
+        /// Отрыв капель в рабочем потоке: размер клетки ставит поток сцены
+        WaterProjectiles::Settings m_jobProjectileSettings;
+
         WaterStore m_store;
         /// Блоки, выгружаемые в этом Update
         SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_releasedBlocks;
@@ -338,6 +373,7 @@ namespace SR_CORE_NS {
         SimulationView m_restoreView;
 
         WaterMeshes m_meshes;
+        WaterDrops m_drops;
         WaterSplashes m_splashes;
         WaterSurface m_surface;
         WaterUnderwater m_underwater;

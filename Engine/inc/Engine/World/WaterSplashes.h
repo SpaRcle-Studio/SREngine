@@ -22,6 +22,8 @@ namespace SR_CORE_NS {
     public:
         /// rate - частиц в секунду у струи сечением во всю клетку
         void Update(Terrain& terrain, const SR_UTILS_NS::Path& prefab, float_t rate, WaterMeshes& meshes, float_t dt);
+        /// count частиц сразу в точке position (координаты террейна); после Update этого кадра
+        void Burst(const Terrain& terrain, const SR_MATH_NS::FVector3& position, uint32_t count);
         void Destroy();
 
     private:
