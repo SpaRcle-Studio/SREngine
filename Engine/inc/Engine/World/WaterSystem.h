@@ -109,6 +109,11 @@ namespace SR_CORE_NS {
         void SurveyQueryResult(const Terrain& terrain, const TerrainDensityQueryResult& result);
         /// Опускание уровня водоёма в блоки воды и симуляцию
         void ApplyLakeLevel(const Terrain& terrain, WaterLake& lake);
+        struct LakeJob;
+        /// Задание ApplyLakeLevel: глубина и вода точек одного блока
+        void ApplyLakeLevelToBlock(LakeJob& job, uint32_t lakeId, float_t delta, float_t voxelHeight) const;
+        /// Задание ApplyLakeLevel: резервуары и масса блока симуляции
+        void ApplyLakeLevelToSimulation(LakeJob& job, uint32_t lakeId) const;
         /// Опускание уровня водоёма, применённое к блокам (м)
         SR_NODISCARD float_t GetLakeDrop(uint32_t id) const;
 
@@ -134,8 +139,18 @@ namespace SR_CORE_NS {
         void StopSimulationWorker();
         /// Включает блок в симуляцию; уже активный только обновляет грунт и резервуары, его вода остаётся
         void ActivateSimulationBlock(WaterBlock& block);
+        /// Грунт и резервуары блока симуляции из блока воды; isNew - и масса
+        void FillSimulationBlock(const WaterBlock& block, WaterSimulationBlock& simulationBlock, bool isNew) const;
+        struct SimulationView;
+        /// В рабочем потоке после тика: вода изменившихся блоков симуляции в виде блоков воды (m_simulationViews)
+        void StageSimulationBlocks();
+        void StageSimulationBlock(SimulationView& view) const;
         /// Вода блока из результата симуляции: заполненность, уровни, столбцы поверхности
-        void ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const WaterSimulationBlock& simulationBlock);
+        void ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const SimulationView& view);
+        /// job(i) для i в [0, count) в рабочем потоке и его помощниках; из потока сцены - только пока тика нет
+        void RunParallel(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job);
+        /// Функции границы, заданий и работы рабочего потока
+        void EnsureSimulationFunctions();
         /// Клетка сетки вне симуляции для WaterSimulation: вода водоёма и неуснувшей заливки - резервуар
         bool GetSimulationBoundary(const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) const;
         /// Масса воды точки блока в объёмах клетки, с давлением по её уровню
@@ -213,10 +228,22 @@ namespace SR_CORE_NS {
         WaterLakes m_lakes;
         /// Время с прошлого применения уровней водоёмов
         float_t m_lakeApplyTime = 0.f;
-        /// Точки блока, переставшие быть водой водоёма при смене его уровня
-        SR_UTILS_NS::Vector<int32_t> m_lostSources;
-        /// Точки водоёма у его поверхности, вода которых меняется со сменой уровня
-        SR_UTILS_NS::Vector<int32_t> m_lakePoints;
+
+        struct LakeJob {
+            WaterBlock* pBlock = nullptr;
+            /// блок в симуляции, если он в ней и у него есть точки водоёма
+            WaterSimulationBlock* pSimulationBlock = nullptr;
+            /// точки водоёма у его поверхности, вода которых меняется со сменой уровня
+            SR_UTILS_NS::Vector<int32_t> points;
+            /// точки, переставшие быть водой водоёма
+            SR_UTILS_NS::Vector<int32_t> lostSources;
+            bool hasLakePoints = false;
+            /// блок спал: в симуляцию он идёт целиком, со своей массой
+            bool isNewSimulation = false;
+        };
+        /// Задания ApplyLakeLevel: первые m_lakeJobsCount, остальные хранят память
+        SR_UTILS_NS::Vector<LakeJob> m_lakeJobs;
+        uint32_t m_lakeJobsCount = 0;
 
         WaterSimulation m_simulation;
         WaterSimulation::BoundaryFunction m_simulationBoundary;
@@ -230,8 +257,26 @@ namespace SR_CORE_NS {
         /// Состав запущенной работы рабочего потока
         bool m_isTickPending = false;
         bool m_isMeshJobPending = false;
-        /// Высоты поверхности в неполных клетках блока симуляции (ApplySimulationBlock)
-        SR_UTILS_NS::Vector<float_t> m_surfaceLevelSamples;
+        /// Размер вокселя и частота тиков для работы рабочего потока: свойства компонента меняются в потоке сцены
+        float_t m_jobVoxelHeight = 1.f;
+        float_t m_jobSimulationRate = 20.f;
+
+        /// Вода блока симуляции после тика, посчитанная в рабочем потоке; поток сцены только переносит её в блок воды
+        struct SimulationView {
+            SR_MATH_NS::IVector3 coord;
+            std::array<uint8_t, WaterBlock::VOLUME> fill = { };
+            std::array<float_t, WaterBlock::VOLUME> level = { };
+            std::array<int8_t, WaterBlock::VOLUME * 3> flow = { };
+            float_t surfaceLevel = 0.f;
+            bool hasWater = false;
+            /// блок воды и блок симуляции были на месте
+            bool isValid = false;
+            /// высоты поверхности в неполных клетках
+            SR_UTILS_NS::Vector<float_t> surfaceLevelSamples;
+        };
+        /// Первые m_simulationViewsCount - результат последнего тика
+        SR_UTILS_NS::Vector<SimulationView> m_simulationViews;
+        uint32_t m_simulationViewsCount = 0;
 
         WaterMeshes m_meshes;
         WaterSurface m_surface;

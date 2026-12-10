@@ -553,8 +553,13 @@ namespace SR_CORE_NS {
 
     void WaterSystem::ActivateSimulationBlock(WaterBlock& block) {
         const bool isNew = !m_simulation.FindBlock(block.coord);
-        auto&& simulationBlock = m_simulation.Activate(block.coord);
+        FillSimulationBlock(block, m_simulation.Activate(block.coord), isNew);
 
+        /// Пока блок в симуляции, его масса - там
+        block.sleepingMass.Reset();
+    }
+
+    void WaterSystem::FillSimulationBlock(const WaterBlock& block, WaterSimulationBlock& simulationBlock, bool isNew) const {
         for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
             simulationBlock.height[index] = block.height[index];
             simulationBlock.ground[index] = static_cast<float_t>(block.ground[index]) / 255.f;
@@ -573,9 +578,6 @@ namespace SR_CORE_NS {
                 simulationBlock.mass[index] = static_cast<int32_t>(GetPointMass(block, index) * static_cast<float_t>(WaterSimulation::UNIT));
             }
         }
-
-        /// Пока блок в симуляции, его масса - там
-        block.sleepingMass.Reset();
     }
 
     bool WaterSystem::GetSimulationBoundary(const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) const {
@@ -602,60 +604,91 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    void WaterSystem::ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const WaterSimulationBlock& simulationBlock) {
-        const float_t voxelHeight = WaterGrid::GetVoxelHeight(terrain);
+    void WaterSystem::StageSimulationBlocks() {
+        SR_TRACY_ZONE;
 
-        block.hasWater = false;
-        block.surfaceLevel = 0.f;
-        block.flow.fill(0);
-        m_surfaceLevelSamples.clear();
+        m_simulationViewsCount = 0;
+        for (auto&& [coord, pSimulationBlock] : m_simulation.GetBlocks()) {
+            if (!pSimulationBlock->isChanged) {
+                continue;
+            }
+
+            if (m_simulationViewsCount >= m_simulationViews.size()) {
+                m_simulationViews.emplace_back();
+            }
+            m_simulationViews[m_simulationViewsCount++].coord = coord;
+        }
+
+        const SR_HTYPES_NS::Function<void(uint32_t)> stage = [this](uint32_t i) {
+            StageSimulationBlock(m_simulationViews[i]);
+        };
+        RunParallel(m_simulationViewsCount, stage);
+    }
+
+    void WaterSystem::StageSimulationBlock(SimulationView& view) const {
+        const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(view.coord);
+        const WaterBlock* pBlock = FindBlock(view.coord);
+        view.isValid = pSimulationBlock && pBlock;
+        if (!view.isValid) {
+            return;
+        }
+
+        const WaterSimulationBlock& simulationBlock = *pSimulationBlock;
+        const WaterBlock& block = *pBlock;
+        const float_t voxelHeight = m_jobVoxelHeight;
+
+        view.hasWater = false;
+        view.flow.fill(0);
+        view.surfaceLevelSamples.clear();
 
         float_t highest = 0.f;
 
         /// Растекание за тик в долях объёма клетки - в скорость слоя воды клетки
-        const float_t flowScale = voxelHeight * std::max(m_simulationRate, 1.f) * 127.f / SR_WATER_MAX_FLOW;
+        const float_t flowScale = voxelHeight * std::max(m_jobSimulationRate, 1.f) * 127.f / SR_WATER_MAX_FLOW;
 
         for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
             const uint8_t fill = static_cast<uint8_t>(WaterSimulation::GetFill(simulationBlock, index) * 255.f + 0.5f);
-            block.fill[index] = fill;
+            view.fill[index] = fill;
             if (fill == 0) {
+                view.level[index] = block.level[index];
                 continue;
             }
 
-            block.level[index] = m_simulation.GetPotential(simulationBlock, index);
-            block.hasWater = true;
+            view.level[index] = m_simulation.GetPotential(simulationBlock, index);
+            view.hasWater = true;
 
             /// Тонкий слой разгонялся бы делением на свою толщину до бесконечности
             const float_t* pFlux = &simulationBlock.flux[static_cast<uint64_t>(index) * 6];
             const float_t scale = flowScale / std::max(static_cast<float_t>(fill) / 255.f, 0.25f);
             for (int32_t axis = 0; axis < 3; ++axis) {
                 const float_t value = (pFlux[axis * 2] - pFlux[axis * 2 + 1]) * scale;
-                block.flow[static_cast<uint64_t>(index) * 3 + axis] = static_cast<int8_t>(std::clamp(value, -127.f, 127.f));
+                view.flow[static_cast<uint64_t>(index) * 3 + axis] = static_cast<int8_t>(std::clamp(value, -127.f, 127.f));
             }
 
             /// Давление поднимает потенциал выше клетки, а видимая поверхность - не выше её верха
-            const float_t surface = std::min(block.level[index], block.height[index] + voxelHeight * 0.5f);
+            const float_t surface = std::min(view.level[index], block.height[index] + voxelHeight * 0.5f);
             highest = std::max(highest, surface);
 
             /// Поверхность воды проходит через неполные клетки
             if (fill >= SR_WATER_SURFACE_MIN_FILL && fill < 255) {
-                m_surfaceLevelSamples.emplace_back(surface);
+                view.surfaceLevelSamples.emplace_back(surface);
             }
         }
 
         /// Шейдер поверхности знает один уровень на блок: берётся уровень большинства клеток с поверхностью, иначе
         /// падающая вода и всплески давления поднимали бы его над водой блока и она пропадала
-        block.surfaceLevel = highest;
-        if (!m_surfaceLevelSamples.empty()) {
-            std::sort(m_surfaceLevelSamples.begin(), m_surfaceLevelSamples.end());
+        view.surfaceLevel = highest;
+        auto&& samples = view.surfaceLevelSamples;
+        if (!samples.empty()) {
+            std::sort(samples.begin(), samples.end());
 
             const float_t window = voxelHeight * 0.25f;
             uint64_t bestStart = 0;
             uint64_t bestCount = 0;
             uint64_t end = 0;
 
-            for (uint64_t start = 0; start < m_surfaceLevelSamples.size(); ++start) {
-                while (end < m_surfaceLevelSamples.size() && m_surfaceLevelSamples[end] - m_surfaceLevelSamples[start] <= window) {
+            for (uint64_t start = 0; start < samples.size(); ++start) {
+                while (end < samples.size() && samples[end] - samples[start] <= window) {
                     ++end;
                 }
                 if (end - start > bestCount) {
@@ -664,9 +697,16 @@ namespace SR_CORE_NS {
                 }
             }
 
-            block.surfaceLevel = m_surfaceLevelSamples[bestStart + bestCount / 2];
+            view.surfaceLevel = samples[bestStart + bestCount / 2];
         }
+    }
 
+    void WaterSystem::ApplySimulationBlock(const Terrain& terrain, WaterBlock& block, const SimulationView& view) {
+        block.fill = view.fill;
+        block.level = view.level;
+        block.flow = view.flow;
+        block.hasWater = view.hasWater;
+        block.surfaceLevel = view.surfaceLevel;
         block.version = ++m_nextVersion;
 
         /// Воду блока рисует его меш: сетка колец в нём отбрасывается целиком
@@ -705,6 +745,7 @@ namespace SR_CORE_NS {
         }
 
         m_simulation.SetVoxelHeight(WaterGrid::GetVoxelSize(terrain).y);
+        m_jobVoxelHeight = WaterGrid::GetVoxelHeight(terrain);
 
         /// Тиков за Update не больше одного: при низкой частоте кадров симуляция замедляется, а не отнимает кадр
         const float_t step = GetSimulationStep();
@@ -721,22 +762,34 @@ namespace SR_CORE_NS {
         return 1.f / std::max(m_simulationRate, 1.f);
     }
 
-    void WaterSystem::StartSimulationTick(bool isTick, bool isMeshes) {
-        if (!m_simulationBoundary) {
-            m_simulationBoundary = [this](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
-                return GetSimulationBoundary(point, cell);
-            };
-            m_simulationParallel = [this](uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job) {
-                m_worker.ParallelFor(count, job);
-            };
-            m_worker.SetJob([this]() {
-                RunSimulationJob();
-            });
+    void WaterSystem::EnsureSimulationFunctions() {
+        if (m_simulationBoundary) {
+            return;
         }
+
+        m_simulationBoundary = [this](const SR_MATH_NS::IVector3& point, WaterSimulationBoundaryCell& cell) {
+            return GetSimulationBoundary(point, cell);
+        };
+        m_simulationParallel = [this](uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job) {
+            m_worker.ParallelFor(count, job);
+        };
+        m_worker.SetJob([this]() {
+            RunSimulationJob();
+        });
+    }
+
+    void WaterSystem::RunParallel(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job) {
+        EnsureSimulationFunctions();
+        m_simulationParallel(count, job);
+    }
+
+    void WaterSystem::StartSimulationTick(bool isTick, bool isMeshes) {
+        EnsureSimulationFunctions();
 
         m_isTickInFlight = true;
         m_isTickPending = isTick;
         m_isMeshJobPending = isMeshes;
+        m_jobSimulationRate = m_simulationRate;
 
         m_worker.Request();
     }
@@ -747,8 +800,11 @@ namespace SR_CORE_NS {
         }
 
         if (m_isTickPending) {
-            SR_TRACY_ZONE_N("Water simulation tick");
-            m_simulation.Tick(m_simulationBoundary, m_simulationParallel);
+            {
+                SR_TRACY_ZONE_N("Water simulation tick");
+                m_simulation.Tick(m_simulationBoundary, m_simulationParallel);
+            }
+            StageSimulationBlocks();
         }
     }
 
@@ -790,14 +846,16 @@ namespace SR_CORE_NS {
             }
         }
 
-        for (auto&& [coord, pSimulationBlock] : m_simulation.GetBlocks()) {
-            if (!pSimulationBlock->isChanged) {
+        for (uint32_t i = 0; i < m_simulationViewsCount; ++i) {
+            auto&& view = m_simulationViews[i];
+            if (!view.isValid) {
                 continue;
             }
-            if (WaterBlock* pBlock = FindMutableBlock(coord)) {
-                ApplySimulationBlock(terrain, *pBlock, *pSimulationBlock);
+            if (WaterBlock* pBlock = FindMutableBlock(view.coord)) {
+                ApplySimulationBlock(terrain, *pBlock, view);
             }
         }
+        m_simulationViewsCount = 0;
 
         for (auto&& coord : m_simulation.GetCalmBlocks()) {
             const WaterSimulationBlock* pSimulationBlock = m_simulation.FindBlock(coord);
@@ -831,6 +889,7 @@ namespace SR_CORE_NS {
         m_isTickPending = false;
         m_isMeshJobPending = false;
         m_meshes.CancelJobs();
+        m_simulationViewsCount = 0;
     }
 
     bool WaterSystem::AddWater(const SR_MATH_NS::FVector3& position, float_t volume) {
@@ -1203,99 +1262,153 @@ namespace SR_CORE_NS {
         lake.appliedDrop = lake.drop;
 
         const float_t voxelHeight = WaterGrid::GetVoxelHeight(terrain);
-        const float_t halfVoxel = voxelHeight * 0.5f;
+        const uint32_t lakeId = lake.id;
 
+        m_lakeJobsCount = 0;
         for (auto&& [coord, pBlock] : m_blocks) {
-            WaterBlock& block = *pBlock;
-            if (!block.hasLakes) {
+            if (!pBlock->hasLakes) {
                 continue;
             }
 
-            /// Воду блока с правками считает заливка, блока симуляции - симуляция: у них меняются только источники
-            const bool keepsFlood = block.isTouched || block.isSimulated;
-
-            /// Заполненность и источник зависят от глубины только у поверхности: глубже полувокселя клетка залита
-            /// целиком, выше его - сухая
-            m_lakePoints.clear();
-            bool hasLakePoints = false;
-            for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
-                if (block.lake[index] != lake.id || block.depth[index] <= SR_WATER_NO_DEPTH * 0.5f) {
-                    continue;
-                }
-
-                const float_t depth = block.depth[index] - delta;
-                if (depth < halfVoxel && block.depth[index] > -halfVoxel) {
-                    m_lakePoints.emplace_back(index);
-                }
-
-                block.depth[index] = depth;
-                if (!keepsFlood) {
-                    block.level[index] = block.height[index] + depth;
-                }
-                hasLakePoints = true;
+            if (m_lakeJobsCount >= m_lakeJobs.size()) {
+                m_lakeJobs.emplace_back();
             }
 
-            if (!hasLakePoints) {
+            auto&& job = m_lakeJobs[m_lakeJobsCount++];
+            job.pBlock = pBlock.Get();
+            job.pSimulationBlock = nullptr;
+            job.isNewSimulation = false;
+        }
+
+        /// Блоки независимы: их точки считают помощники рабочего потока, а симуляцию и номера версий - по порядку
+        const SR_HTYPES_NS::Function<void(uint32_t)> applyToBlock = [this, lakeId, delta, voxelHeight](uint32_t i) {
+            ApplyLakeLevelToBlock(m_lakeJobs[i], lakeId, delta, voxelHeight);
+        };
+        RunParallel(m_lakeJobsCount, applyToBlock);
+
+        for (uint32_t i = 0; i < m_lakeJobsCount; ++i) {
+            auto&& job = m_lakeJobs[i];
+            if (!job.hasLakePoints) {
                 continue;
             }
 
-            const bool hadWater = block.hasWater;
-            const bool hadZoneWater = block.hasZoneWater;
-            if (!keepsFlood) {
-                block.hasWater = false;
-            }
-            block.hasZoneWater = false;
-
-            m_lostSources.clear();
-            for (auto&& index : m_lakePoints) {
-                const bool wasSource = block.source[index] != 0;
-                UpdatePointWater(block, index, voxelHeight, keepsFlood);
-                if (wasSource && block.source[index] == 0) {
-                    m_lostSources.emplace_back(index);
-                }
-            }
-
-            /// Точки вне полосы у поверхности не изменились: вода и пустота водоёма, не найденные в полосе, остались у них
-            if (!block.hasZoneWater && hadZoneWater) {
-                for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasZoneWater; ++index) {
-                    block.hasZoneWater = block.inside[index] != 0 && WaterGrid::CellFill(block.ground[index], block.depth[index], voxelHeight) > 0;
-                }
-            }
-            if (!keepsFlood && !block.hasWater && hadWater) {
-                for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasWater; ++index) {
-                    block.hasWater = block.fill[index] > 0;
-                }
-            }
-
+            WaterBlock& block = *job.pBlock;
             block.version = ++m_nextVersion;
 
             if (block.isSimulated) {
-                if (m_simulation.FindBlock(coord)) {
-                    /// У активного блока меняются только уровни резервуаров: грунт и масса остаются в симуляции
-                    auto&& simulationBlock = m_simulation.Activate(coord);
-                    for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
-                        if (block.lake[index] == lake.id) {
-                            simulationBlock.reservoirLevel[index] = block.source[index] != 0 ? block.height[index] + block.depth[index] : WaterSimulation::NO_RESERVOIR;
-                        }
-                    }
-                }
-                else {
-                    ActivateSimulationBlock(block);
-                }
-
-                /// Вода водоёма выше его нового уровня ушла вместе с объёмом, который его опустил
-                auto&& simulationBlock = *m_simulation.FindBlock(coord);
-                for (auto&& index : m_lostSources) {
-                    simulationBlock.mass[index] = 0;
-                }
-                m_simulation.WakeAround(coord);
+                job.isNewSimulation = !m_simulation.FindBlock(block.coord);
+                job.pSimulationBlock = &m_simulation.Activate(block.coord);
             }
             else if (block.isTouched) {
                 m_isFloodDirty = true;
             }
         }
 
+        const SR_HTYPES_NS::Function<void(uint32_t)> applyToSimulation = [this, lakeId](uint32_t i) {
+            if (m_lakeJobs[i].pSimulationBlock) {
+                ApplyLakeLevelToSimulation(m_lakeJobs[i], lakeId);
+            }
+        };
+        RunParallel(m_lakeJobsCount, applyToSimulation);
+
+        for (uint32_t i = 0; i < m_lakeJobsCount; ++i) {
+            auto&& job = m_lakeJobs[i];
+            if (!job.pSimulationBlock) {
+                continue;
+            }
+
+            /// Пока блок в симуляции, его масса - там
+            if (job.isNewSimulation) {
+                job.pBlock->sleepingMass.Reset();
+            }
+            m_simulation.WakeAround(job.pBlock->coord);
+        }
+
         m_surface.MarkBlocksDirty();
+    }
+
+    void WaterSystem::ApplyLakeLevelToBlock(LakeJob& job, uint32_t lakeId, float_t delta, float_t voxelHeight) const {
+        WaterBlock& block = *job.pBlock;
+        const float_t halfVoxel = voxelHeight * 0.5f;
+
+        job.points.clear();
+        job.lostSources.clear();
+        job.hasLakePoints = false;
+
+        /// Воду блока с правками считает заливка, блока симуляции - симуляция: у них меняются только источники
+        const bool keepsFlood = block.isTouched || block.isSimulated;
+
+        /// Заполненность и источник зависят от глубины только у поверхности: глубже полувокселя клетка залита
+        /// целиком, выше его - сухая
+        for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+            if (block.lake[index] != lakeId || block.depth[index] <= SR_WATER_NO_DEPTH * 0.5f) {
+                continue;
+            }
+
+            const float_t depth = block.depth[index] - delta;
+            if (depth < halfVoxel && block.depth[index] > -halfVoxel) {
+                job.points.emplace_back(index);
+            }
+
+            block.depth[index] = depth;
+            if (!keepsFlood) {
+                block.level[index] = block.height[index] + depth;
+            }
+            job.hasLakePoints = true;
+        }
+
+        if (!job.hasLakePoints) {
+            return;
+        }
+
+        const bool hadWater = block.hasWater;
+        const bool hadZoneWater = block.hasZoneWater;
+        if (!keepsFlood) {
+            block.hasWater = false;
+        }
+        block.hasZoneWater = false;
+
+        for (auto&& index : job.points) {
+            const bool wasSource = block.source[index] != 0;
+            UpdatePointWater(block, index, voxelHeight, keepsFlood);
+            if (wasSource && block.source[index] == 0) {
+                job.lostSources.emplace_back(index);
+            }
+        }
+
+        /// Точки вне полосы у поверхности не изменились: вода и пустота водоёма, не найденные в полосе, остались у них
+        if (!block.hasZoneWater && hadZoneWater) {
+            for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasZoneWater; ++index) {
+                block.hasZoneWater = block.inside[index] != 0 && WaterGrid::CellFill(block.ground[index], block.depth[index], voxelHeight) > 0;
+            }
+        }
+        if (!keepsFlood && !block.hasWater && hadWater) {
+            for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasWater; ++index) {
+                block.hasWater = block.fill[index] > 0;
+            }
+        }
+    }
+
+    void WaterSystem::ApplyLakeLevelToSimulation(LakeJob& job, uint32_t lakeId) const {
+        const WaterBlock& block = *job.pBlock;
+        auto&& simulationBlock = *job.pSimulationBlock;
+
+        if (job.isNewSimulation) {
+            FillSimulationBlock(block, simulationBlock, true);
+        }
+        else {
+            /// У активного блока меняются только уровни резервуаров: грунт и масса остаются в симуляции
+            for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+                if (block.lake[index] == lakeId) {
+                    simulationBlock.reservoirLevel[index] = block.source[index] != 0 ? block.height[index] + block.depth[index] : WaterSimulation::NO_RESERVOIR;
+                }
+            }
+        }
+
+        /// Вода водоёма выше его нового уровня ушла вместе с объёмом, который его опустил
+        for (auto&& index : job.lostSources) {
+            simulationBlock.mass[index] = 0;
+        }
     }
 
     /// ------------------------------------------ под водой ------------------------------------------
