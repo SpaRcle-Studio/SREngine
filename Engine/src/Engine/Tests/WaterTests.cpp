@@ -4,6 +4,7 @@
 
 #include <Engine/Tests/WaterTests.h>
 #include <Engine/World/WaterSimulation.h>
+#include <Engine/World/WaterLakes.h>
 
 #include <Codegen/WaterTests.generated.hpp>
 
@@ -72,6 +73,7 @@ namespace SR_CORE_NS::Tests {
         isSuccess = TestCommunicatingVessels() && isSuccess;
         isSuccess = TestTiltedGravity() && isSuccess;
         isSuccess = TestReservoir() && isSuccess;
+        isSuccess = TestReservoirExchange() && isSuccess;
         isSuccess = TestWakeRequest() && isSuccess;
         isSuccess = TestSleep() && isSuccess;
 
@@ -412,6 +414,65 @@ namespace SR_CORE_NS::Tests {
         const uint32_t calmTick = WaterTestCalmTick(simulation, 3000);
         if (calmTick == 0) {
             SR_ERROR("WaterTest::TestReservoir() : water filled from a reservoir must become calm!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool WaterTest::TestReservoirExchange() const {
+        constexpr uint32_t lakeId = 7;
+
+        WaterSimulation simulation;
+        auto&& block = simulation.Activate(SR_MATH_NS::IVector3(0));
+        WaterTestSetup(block, SR_MATH_NS::FVector3(0.f, 1.f, 0.f), WaterTestIsBoxWall);
+
+        for (int32_t z = 1; z < WaterSimulationBlock::SIZE - 1; ++z) {
+            for (int32_t y = 1; y < WaterSimulationBlock::SIZE - 1; ++y) {
+                const int32_t index = WaterSimulation::GetIndex(1, y, z);
+                block.reservoirLevel[index] = WATER_TEST_BASE_HEIGHT + 6.f;
+                block.reservoirId[index] = lakeId;
+            }
+        }
+
+        /// Вся вода блока, кроме резервуара, пришла из него: масса равна ушедшему из водоёма
+        int64_t exchanged = 0;
+        for (uint32_t tick = 0; tick < 600; ++tick) {
+            simulation.Tick(WaterSimulation::BoundaryFunction());
+            auto&& exchange = simulation.GetReservoirExchange();
+            auto&& pIt = exchange.find(lakeId);
+            if (pIt != exchange.end()) {
+                exchanged += pIt->second.mass;
+            }
+        }
+
+        const int64_t total = simulation.GetTotalMass();
+        if (total <= 0 || total != -exchanged) {
+            SR_ERROR("WaterTest::TestReservoirExchange() : the exchange must match the water taken from the reservoir! Mass: {}, exchange: {}", total, exchanged);
+            return false;
+        }
+
+        /// Плоское дно на 2 м ниже уровня, 100 клеток по 1 м²: 50 м³ опускают уровень на 0.5 м
+        WaterLakes lakes;
+        auto&& lake = lakes.Touch(lakeId, SR_MATH_NS::IVector3(0));
+        lake.level = 100.f;
+        lake.hasLevel = true;
+        lake.surveyQueue.clear();
+        for (uint32_t cell = 0; cell < 100; ++cell) {
+            lakes.AddSurveyCell(lake, 98.f, 101.f, 1.f);
+        }
+        lakes.FinishSurveyBlock(lake, SR_MATH_NS::IVector3(0), false);
+        lakes.AddExchange(lake, -50.0);
+
+        if (!lake.isSurveyed || std::abs(lake.drop - 0.5f) > 0.01f) {
+            SR_ERROR("WaterTest::TestReservoirExchange() : a flat lake bed must drop by volume / area! Surveyed: {}, drop: {}", lake.isSurveyed, lake.drop);
+            return false;
+        }
+
+        /// Вернувшаяся вода поднимает уровень, но не выше исходного
+        lakes.AddExchange(lake, 80.0);
+        if (lake.drop > 0.001f || lake.removed > 0.0) {
+            SR_ERROR("WaterTest::TestReservoirExchange() : a lake must not rise above its original level! Drop: {}, removed: {}", lake.drop, lake.removed);
             return false;
         }
 

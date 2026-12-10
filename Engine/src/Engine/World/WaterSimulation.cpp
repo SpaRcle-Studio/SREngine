@@ -253,6 +253,19 @@ namespace SR_CORE_NS {
         }
     }
 
+    void WaterSimulation::AddReservoirExchange(uint32_t id, int64_t mass, const SR_MATH_NS::IVector3& point) {
+        if (id == 0 || mass == 0) {
+            return;
+        }
+
+        auto&& pIt = m_reservoirExchange.find(id);
+        if (pIt != m_reservoirExchange.end()) {
+            pIt->second.mass += mass;
+            return;
+        }
+        m_reservoirExchange[id] = WaterSimulationReservoirExchange { mass, point };
+    }
+
     void WaterSimulation::ResetReservoirs(Block& block) const {
         for (int32_t index = 0; index < Block::VOLUME; ++index) {
             const float_t level = block.reservoirLevel[index];
@@ -278,6 +291,8 @@ namespace SR_CORE_NS {
         std::array<float_t, 6> spreading = { };
         std::array<Block*, 6> targets = { };
         std::array<int32_t, 6> targetIndices = { };
+        /// водоём резервуара за границей блоков по направлению
+        std::array<uint32_t, 6> boundaryReservoirs = { };
         float_t totalFalling = 0.f;
         float_t totalSpreading = 0.f;
 
@@ -342,7 +357,10 @@ namespace SR_CORE_NS {
                     const int32_t units = static_cast<int32_t>(inflow * static_cast<float_t>(UNIT));
                     block.next[index] += units;
                     block.maxFlow = std::max(block.maxFlow, units);
+                    AddReservoirExchange(boundaryCell.reservoirId, -static_cast<int64_t>(units), point);
                 }
+
+                boundaryReservoirs[direction] = boundaryCell.reservoirId;
             }
 
             float_t fallingNow = 0.f;
@@ -406,6 +424,10 @@ namespace SR_CORE_NS {
                 pTarget->next[targetIndices[direction]] += units;
                 pTarget->maxFlow = std::max(pTarget->maxFlow, units);
             }
+            else {
+                const SR_MATH_NS::IVector3& offset = WATER_SIMULATION_DIRECTIONS[direction];
+                AddReservoirExchange(boundaryReservoirs[direction], units, block.coord * Block::SIZE + SR_MATH_NS::IVector3(x, y, z) + offset);
+            }
         }
     }
 
@@ -414,6 +436,7 @@ namespace SR_CORE_NS {
 
         m_wakeRequests.clear();
         m_calmBlocks.clear();
+        m_reservoirExchange.clear();
 
         for (auto&& [coord, pBlock] : m_blocks) {
             ResetReservoirs(*pBlock);
@@ -462,6 +485,14 @@ namespace SR_CORE_NS {
 
                 pBlock->changed[index] = (isMassChanged || hasFlux) ? 1 : 0;
                 pBlock->isChanged = pBlock->isChanged || isMassChanged;
+
+                /// Клетка резервуара после тика возвращается к его уровню: разность - обмен с водоёмом
+                if (isMassChanged && pBlock->reservoirLevel[index] > NO_RESERVOIR * 0.5f) {
+                    const int32_t x = index % Block::SIZE;
+                    const int32_t y = (index / Block::SIZE) % Block::SIZE;
+                    const int32_t z = index / (Block::SIZE * Block::SIZE);
+                    AddReservoirExchange(pBlock->reservoirId[index], static_cast<int64_t>(pBlock->next[index]) - pBlock->mass[index], coord * Block::SIZE + SR_MATH_NS::IVector3(x, y, z));
+                }
             }
 
             pBlock->mass = pBlock->next;

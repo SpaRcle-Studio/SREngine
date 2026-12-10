@@ -1,9 +1,11 @@
 // Поверхность воды (WaterSystem): сетка колец вокруг наблюдателя, вершины ставятся на уровень водоёма.
 // Водоёмы задаёт игра - до #include этого файла объявляет функцию от точки position
 // (worldProceduralPosition: на сфере - относительно центра планеты, в плоском мире - абсолютная):
-//     vec2 waterSurface(vec3 position) - x: радиус поверхности воды (сфера) или её высота Y (плоский мир), y: > 0, где
-//         водоём есть. Уровень нужен и там, где воды нет: поверхность там не видна, но остаётся гладкой.
+//     vec3 waterSurface(vec3 position) - x: радиус поверхности воды (сфера) или её высота Y (плоский мир), y: > 0, где
+//         водоём есть, z: номер водоёма конечного объёма, как у waterShader WaterSystem (0 - уровень постоянный).
+//         Уровень нужен и там, где воды нет: поверхность там не видна, но остаётся гладкой.
 //         Вызывается на каждую вершину и пиксель - дорогое считать только внутри водоёмов.
+// Обмелевшие водоёмы WaterSystem опускает таблицей waterLakes.
 // Где заливка WaterSystem разошлась с водоёмом (выкопанное), уровень берётся по блокам с правками, а вода у поверхности -
 // по их столбцам (waterSurfaceBlocks/Columns/Levels, только сфера).
 // В полупрозрачном проходе (SR_DEFINE_TRANSPARENT_PASS) перекрытие сценой и толщину воды до дна шейдер берёт из G-buffer.
@@ -81,6 +83,9 @@ DepthTest true;
 [[uniform(SHARED)]] vec4[64] waterSurfaceColumns3;
 // Радиус поверхности воды блока i - компонента i % 4 элемента i / 4; 0 - уровень водоёма из waterSurface
 [[uniform(SHARED)]] vec4[16] waterSurfaceLevels;
+// Обмелевшие водоёмы: x - номер, y - на сколько опущен уровень (м); waterLakesInfo.x - их число
+[[uniform(SHARED)]] vec4[16] waterLakes;
+[[uniform(SHARED)]] vec4 waterLakesInfo;
 
 [[shared]] vec3 waterWorldPosition;
 [[shared]] vec3 waterPosition;
@@ -88,6 +93,25 @@ DepthTest true;
 [[shared]] vec3 waterFaceNormal;
 // Скорость течения (м/с) в мировых осях
 [[shared]] vec3 waterFlow;
+
+// Уровень и граница водоёма из хука с опусканием обмелевшего: x - уровень, y - граница
+vec2 waterSurfaceLake(vec3 position) {
+    vec3 surface = waterSurface(position);
+    int count = int(waterLakesInfo.x + 0.5);
+    if (surface.z < 0.5 || count <= 0) {
+        return surface.xy;
+    }
+
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) {
+            break;
+        }
+        if (abs(waterLakes[i].x - surface.z) < 0.5) {
+            return vec2(surface.x - waterLakes[i].y, surface.y);
+        }
+    }
+    return surface.xy;
+}
 
 float waterSurfaceBlockLevel(int block) {
     vec4 levels = waterSurfaceLevels[block / 4];
@@ -211,7 +235,7 @@ void vertex() {
     vec3 position = worldProceduralPosition(worldPosition);
 
     if (meshMode < 0.5) {
-        vec2 surface = waterSurface(position);
+        vec2 surface = waterSurfaceLake(position);
         float level = waterSurfaceLevel(position, surface.x, surface.y);
 
         if (worldIsSphere()) {
@@ -341,7 +365,7 @@ void fragment() {
     vec3 viewDir = -toCamera / waterDistance;
 
     if (meshMode < 0.5) {
-        vec2 surface = waterSurface(position);
+        vec2 surface = waterSurfaceLake(position);
 
         float mask = surface.y;
         float level = surface.x;

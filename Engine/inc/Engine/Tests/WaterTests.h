@@ -11,7 +11,8 @@
 
 namespace SR_CORE_NS::Tests {
     /// Симуляция воды на сетке: сохранение массы, падение, сообщающиеся сосуды, наклонная гравитация и грунт с долями клеток,
-    /// резервуары, пробуждение соседних блоков и засыпание, в том числе блоками по очереди.
+    /// резервуары и учёт обмена с ними, кривая объёма водоёма, пробуждение соседних блоков и засыпание, в том числе блоками
+    /// по очереди.
     class WaterTest : public SR_UTILS_NS::ITestController {
         SR_CLASS()
     public:
@@ -24,6 +25,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestDeepTiltedBowl() const;
         SR_NODISCARD bool TestSleepingBlocks() const;
         SR_NODISCARD bool TestReservoir() const;
+        SR_NODISCARD bool TestReservoirExchange() const;
         SR_NODISCARD bool TestWakeRequest() const;
         SR_NODISCARD bool TestSleep() const;
 

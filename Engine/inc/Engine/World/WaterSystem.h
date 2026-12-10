@@ -10,6 +10,7 @@
 #include <Engine/World/TerrainDensityQueries.h>
 #include <Engine/World/WaterSimulation.h>
 #include <Engine/World/WaterMeshBuilder.h>
+#include <Engine/World/WaterLakes.h>
 
 #include <Utils/Common/Vertices.h>
 #include <Utils/ECS/Component.h>
@@ -53,6 +54,12 @@ namespace SR_CORE_NS {
         std::array<uint16_t, VOLUME> floodGroup = { };
         /// течение в точке блока симуляции по последнему тику, оси сетки: x, y, z подряд, 127 - SR_WATER_MAX_FLOW м/с
         std::array<int8_t, VOLUME * 3> flow = { };
+        /// водоём конечного объёма, уровень которого у точки (WaterLakes); 0 - уровень постоянный или водоёма нет
+        std::array<uint32_t, VOLUME> lake = { };
+        /// 1 - точка внутри водоёма (второе значение waterShader)
+        std::array<uint8_t, VOLUME> inside = { };
+        /// водоём конечного объёма, точки которого есть в блоке; 0 - таких нет
+        uint32_t lakeId = 0;
         /// растёт при каждом изменении блока
         uint64_t version = 0;
         /// Terrain::GetDensityRevision плотности, по которой посчитан блок
@@ -80,10 +87,12 @@ namespace SR_CORE_NS {
     };
 
     /// Вода на террейне (компонент на объекте с Terrain). Водоёмы задаёт игра двумя функциями:
-    /// - компьют waterShader (те же константы, что у шейдера плотности) пишет на точку в SSBO values два float: глубину под
-    ///   поверхностью водоёма в метрах (SR_WATER_NO_DEPTH - у точки нет уровня водоёма) и 1, если точка внутри водоёма
-    ///   без правок плотности (0 - вне его: вода сюда только заливается);
-    /// - хук шейдера поверхности (Water/water-surface.srsl) с тем же уровнем и границей водоёма.
+    /// - компьют waterShader (те же константы, что у шейдера плотности) пишет на точку в SSBO values три float: глубину под
+    ///   поверхностью водоёма в метрах (SR_WATER_NO_DEPTH - у точки нет уровня водоёма), 1, если точка внутри водоёма
+    ///   без правок плотности (0 - вне его: вода сюда только заливается), и номер водоёма конечного объёма (целое, 0 -
+    ///   уровень постоянный, как у океана);
+    /// - хук шейдера поверхности (Water/water-surface.srsl) с тем же уровнем, границей и номером водоёма.
+    /// Водоём конечного объёма мелеет: вода, ушедшая из него в симуляцию, опускает его уровень по кривой объёма (WaterLakes).
     /// Вокруг наблюдателя блоки воды считаются запросами плотности (TerrainDensityQueries) и пересчитываются после правок.
     /// В блоке без правок вода стоит в пустых точках водоёма ниже уровня. В блоке с правками - в пустых точках, связанных
     /// пустыми точками с водой водоёма, ниже уровня этого водоёма (заливка), поэтому канава от берега заполняется на любом
@@ -137,6 +146,9 @@ namespace SR_CORE_NS {
         /// Отладка симуляции: активные блоки и клетка с наибольшим потоком в каждом, с соседями
         /// @method @evaluate
         SR_NODISCARD SR_UTILS_NS::String GetSimulationInfo() const;
+        /// Отладка водоёмов конечного объёма: исходный уровень, ушедший объём, опускание, ход обмера
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::String GetLakesInfo() const;
 
     private:
         SR_NODISCARD Terrain* GetTerrain() const;
@@ -148,7 +160,23 @@ namespace SR_CORE_NS {
         void RequestBlocks(Terrain& terrain, const SR_MATH_NS::IVector3& center);
         bool RequestBlock(Terrain& terrain, const SR_MATH_NS::IVector3& coord);
         void ReleaseFarBlocks(const SR_MATH_NS::IVector3& center);
+        /// Блок нужен блокам воды: загружен, рядом с наблюдателем, с правками или с симуляцией
+        SR_NODISCARD bool IsBlockWanted(const SR_MATH_NS::IVector3& coord, const SR_MATH_NS::IVector3& center) const;
         void ApplyQueryResult(Terrain& terrain, const TerrainDensityQueryResult& result);
+        /// Вода точки по глубине, грунту и признакам водоёма: источник, заполненность и уровень (без keepsFlood)
+        void UpdatePointWater(WaterBlock& block, int32_t index, float_t voxelHeight, bool keepsFlood) const;
+
+        /// Обмер ложа водоёмов и их уровни у блоков воды
+        void UpdateLakes(Terrain& terrain, float_t dt);
+        void SurveyLakes(Terrain& terrain);
+        /// Блок воды или результат запроса в обмер водоёма
+        void SurveyLoadedBlock(const Terrain& terrain, WaterLake& lake, const WaterBlock& block);
+        void SurveyQueryResult(const Terrain& terrain, const TerrainDensityQueryResult& result);
+        /// Опускание уровня водоёма в блоки воды и симуляцию
+        void ApplyLakeLevel(const Terrain& terrain, WaterLake& lake);
+        void UpdateLakeShaderGlobals();
+        /// Опускание уровня водоёма, применённое к блокам (м)
+        SR_NODISCARD float_t GetLakeDrop(uint32_t id) const;
 
         void UpdateFlood(const Terrain& terrain);
         /// Загружены блоки с правками и все их соседи, через которые может прийти вода
@@ -310,6 +338,11 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<TerrainDensityParameter> m_appliedParameters;
         TerrainDensityQueries m_queries;
         WaterSimulation m_simulation;
+        WaterLakes m_lakes;
+        /// Время с прошлого применения уровней водоёмов
+        float_t m_lakeApplyTime = 0.f;
+        /// Точки блока, переставшие быть водой водоёма при смене его уровня
+        SR_UTILS_NS::Vector<int32_t> m_lostSources;
         /// Накопленное время до следующего тика симуляции
         float_t m_simulationTime = 0.f;
         WaterSimulation::BoundaryFunction m_simulationBoundary;

@@ -23,6 +23,16 @@ namespace SR_CORE_NS {
         /// вода с постоянным уровнем reservoirLevel: отдаёт и принимает сколько угодно
         bool isReservoir = false;
         float_t reservoirLevel = 0.f;
+        /// водоём резервуара для учёта обмена с ним (WaterSimulation::GetReservoirExchange); 0 - без учёта
+        uint32_t reservoirId = 0;
+    };
+
+    /// Обмен симуляции с резервуарами одного водоёма за тик
+    struct WaterSimulationReservoirExchange {
+        /// масса, ушедшая в резервуары, в WaterSimulation::UNIT; отрицательная - пришедшая из них
+        int64_t mass = 0;
+        /// одна из клеток резервуара
+        SR_MATH_NS::IVector3 point;
     };
 
     /// Активный блок воды: SIZE^3 клеток, индекс (z * SIZE + y) * SIZE + x
@@ -38,6 +48,8 @@ namespace SR_CORE_NS {
         std::array<float_t, VOLUME> ground = { };
         /// уровень воды-резервуара в клетке; WaterSimulation::NO_RESERVOIR - обычная клетка
         std::array<float_t, VOLUME> reservoirLevel = { };
+        /// водоём резервуара клетки (WaterSimulationBoundaryCell::reservoirId)
+        std::array<uint32_t, VOLUME> reservoirId = { };
         /// масса после тика: потоки считаются от mass прошлого тика
         std::array<int32_t, VOLUME> next = { };
         /// растекание из клетки через грань на прошлом тике в долях объёма клетки, индекс index * 6 + направление
@@ -99,6 +111,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::IVector3>& GetWakeRequests() const noexcept { return m_wakeRequests; }
         /// Блоки, затихшие на последнем тике
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::IVector3>& GetCalmBlocks() const noexcept { return m_calmBlocks; }
+        /// Обмен с резервуарами за последний тик по водоёмам (reservoirId), кроме нулевого
+        SR_NODISCARD const SR_HTYPES_NS::FlatHashMap<uint32_t, WaterSimulationReservoirExchange>& GetReservoirExchange() const noexcept { return m_reservoirExchange; }
 
         /// Высота поверхности воды в клетке (у переполненной - с давлением); у клетки без воды - дно её пустоты
         SR_NODISCARD float_t GetPotential(const Block& block, int32_t index) const;
@@ -131,11 +145,13 @@ namespace SR_CORE_NS {
         SR_NODISCARD static bool IsAwake(const Block& block, int32_t x, int32_t y, int32_t z, const std::array<Block*, 6>& neighbours);
         void ResetReservoirs(Block& block) const;
         void AddWakeRequest(const SR_MATH_NS::IVector3& coord);
+        void AddReservoirExchange(uint32_t id, int64_t mass, const SR_MATH_NS::IVector3& point);
 
     private:
         SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<Block>> m_blocks;
         SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_wakeRequests;
         SR_UTILS_NS::Vector<SR_MATH_NS::IVector3> m_calmBlocks;
+        SR_HTYPES_NS::FlatHashMap<uint32_t, WaterSimulationReservoirExchange> m_reservoirExchange;
 
         float_t m_voxelHeight = 1.f;
         /// доля, на которую сжимается вода в клетке под столбом воды высотой в клетку
