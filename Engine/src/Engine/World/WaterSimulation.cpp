@@ -302,13 +302,17 @@ namespace SR_CORE_NS {
         block.tick.exchanges.emplace_back(Block::TickExchange { id, mass, point });
     }
 
-    void WaterSimulation::ResetReservoirs(Block& block) const {
+    bool WaterSimulation::ResetReservoirs(Block& block) const {
         auto&& state = block.tick;
+        bool isChanged = false;
         for (auto&& index : state.reservoirCells) {
             const float_t mass = GetMassForLevel(block.height[index], block.ground[index], block.reservoirLevel[index]);
-            block.mass[index] = static_cast<int32_t>(mass * static_cast<float_t>(UNIT));
-            state.next[index] = block.mass[index];
+            const int32_t units = static_cast<int32_t>(mass * static_cast<float_t>(UNIT));
+            isChanged = isChanged || block.mass[index] != units;
+            block.mass[index] = units;
+            state.next[index] = units;
         }
+        return isChanged;
     }
 
     void WaterSimulation::TickCell(Block& block, int32_t x, int32_t y, int32_t z, const BoundaryFunction& boundary) {
@@ -628,9 +632,9 @@ namespace SR_CORE_NS {
 
         ResetReservoirs(block);
 
-        /// Масса и резервуары, изменённые вне тика (активация, пробуждение, смена уровня резервуара), тоже должны дойти до
-        /// потребителя: иначе их видно только после следующего потока в блоке
-        block.isChanged = block.isAllAwake || isMassChanged;
+        /// Масса, изменённая вне тика (активация, смена уровня резервуара), тоже должна дойти до потребителя: иначе её видно
+        /// только после следующего потока в блоке
+        block.isChanged = state.isExternallyChanged || isMassChanged;
         block.isAllAwake = false;
 
         if (block.maxFlow > WATER_SIMULATION_CALM_FLOW) {
@@ -668,7 +672,10 @@ namespace SR_CORE_NS {
                 state.neighbours[direction] = FindBlock(pBlock->coord + WATER_SIMULATION_DIRECTIONS[direction]);
             }
 
+            /// Между тиками next равна массе прошлого тика: расхождение - масса, изменённая снаружи
+            state.isExternallyChanged = false;
             if (pBlock->isAllAwake) {
+                state.isExternallyChanged = state.next != pBlock->mass;
                 state.next = pBlock->mass;
                 state.reservoirCells.clear();
                 for (int32_t index = 0; index < Block::VOLUME; ++index) {
@@ -678,7 +685,9 @@ namespace SR_CORE_NS {
                 }
             }
 
-            ResetReservoirs(*pBlock);
+            if (ResetReservoirs(*pBlock)) {
+                state.isExternallyChanged = true;
+            }
         }
 
         const uint32_t count = static_cast<uint32_t>(m_order.size());

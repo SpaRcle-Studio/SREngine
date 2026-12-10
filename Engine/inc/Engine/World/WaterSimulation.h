@@ -63,7 +63,7 @@ namespace SR_CORE_NS {
         uint32_t calmTicks = 0;
         /// наибольший поток через грань клетки блока за прошлый тик, в UNIT
         int32_t maxFlow = 0;
-        /// масса блока менялась на прошлом тике или до него, вместе с WakeAround (активация, смена резервуаров и грунта)
+        /// масса блока менялась на прошлом тике или до него снаружи (активация, смена уровня резервуаров)
         bool isChanged = true;
 
         struct TickExchange {
@@ -91,6 +91,8 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::Vector<TickExchange> exchanges;
             /// активные соседи по направлениям на этом тике
             std::array<WaterSimulationBlock*, 6> neighbours = { };
+            /// масса блока изменилась вне тика: до него или сбросом резервуаров к их уровню
+            bool isExternallyChanged = false;
             bool isCalm = false;
         };
         TickState tick;
@@ -182,7 +184,8 @@ namespace SR_CORE_NS {
         void TickCell(Block& block, int32_t x, int32_t y, int32_t z, const BoundaryFunction& boundary);
         /// Клетка или её сосед менялись на прошлом тике
         SR_NODISCARD static bool IsAwake(const Block& block, int32_t x, int32_t y, int32_t z);
-        void ResetReservoirs(Block& block) const;
+        /// Масса клеток-резервуаров - по уровню резервуара; true - она изменилась
+        bool ResetReservoirs(Block& block) const;
         static void AddTickWakeRequest(Block& block, const SR_MATH_NS::IVector3& coord);
         static void AddTickExchange(Block& block, uint32_t id, int64_t mass, const SR_MATH_NS::IVector3& point);
         void AddWakeRequest(const SR_MATH_NS::IVector3& coord);

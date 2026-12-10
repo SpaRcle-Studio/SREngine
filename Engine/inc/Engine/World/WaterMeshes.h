@@ -27,8 +27,9 @@ namespace SR_CORE_NS {
         /// в радиусе radius от блока наблюдателя. true - задания есть
         SR_NODISCARD bool Collect(Terrain& terrain, const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks,
             const SR_UTILS_NS::Path& material, uint32_t radius, float_t dt);
-        /// В рабочем потоке: читает блоки воды
-        void Build(const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks);
+        /// В рабочем потоке: читает блоки воды. Задания - заданиями parallel(count, job) в любом порядке и потоках
+        void Build(const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks,
+            const SR_HTYPES_NS::Function<void(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job)>& parallel);
         void Apply(Terrain& terrain, const SR_UTILS_NS::Path& material, SR_UTILS_NS::StringAtom layer);
         /// Задания, не применённые после остановки рабочего потока
         void CancelJobs() { m_jobsCount = 0; }
@@ -38,6 +39,8 @@ namespace SR_CORE_NS {
 
     private:
         SR_NODISCARD static bool IsNeeded(const WaterBlock* pBlock, const SR_MATH_NS::IVector3& center, uint32_t radius);
+        struct Job;
+        static void BuildJob(Job& job, const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks);
 
     private:
         struct Entry {
@@ -61,6 +64,8 @@ namespace SR_CORE_NS {
             SR_UTILS_NS::VertexDataBuffer vertices;
             SR_UTILS_NS::Vector<uint32_t> indices;
             bool isMoving = false;
+            /// своя постройка на задание: задания идут в разных потоках
+            WaterMeshBuilder builder;
         };
 
         SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, Entry> m_entries;
@@ -72,8 +77,6 @@ namespace SR_CORE_NS {
         /// Время с прошлого сбора заданий и с подмены мешей
         float_t m_jobTime = 0.f;
         float_t m_blendTime = 1e6f;
-        /// Используется только работой рабочего потока
-        WaterMeshBuilder m_builder;
 
     };
 }

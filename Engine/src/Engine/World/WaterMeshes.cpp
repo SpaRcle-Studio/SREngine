@@ -133,9 +133,26 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    void WaterMeshes::Build(const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks) {
+    void WaterMeshes::Build(const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks,
+        const SR_HTYPES_NS::Function<void(uint32_t count, const SR_HTYPES_NS::Function<void(uint32_t)>& job)>& parallel
+    ) {
         SR_TRACY_ZONE;
 
+        const SR_HTYPES_NS::Function<void(uint32_t)> build = [this, &blocks](uint32_t i) {
+            BuildJob(m_jobs[i], blocks);
+        };
+
+        if (parallel && m_jobsCount > 1) {
+            parallel(m_jobsCount, build);
+            return;
+        }
+
+        for (uint32_t i = 0; i < m_jobsCount; ++i) {
+            build(i);
+        }
+    }
+
+    void WaterMeshes::BuildJob(Job& job, const SR_HTYPES_NS::FlatHashMap<SR_MATH_NS::IVector3, SR_UTILS_NS::RawPointerHolder<WaterBlock>>& blocks) {
         const WaterBlock* pCached = nullptr;
         SR_MATH_NS::IVector3 cachedCoord;
         bool hasCached = false;
@@ -172,32 +189,30 @@ namespace SR_CORE_NS {
             .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom0, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
             .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom1, SR_UTILS_NS::VertexAttributeFormat::Float32, 3);
 
-        for (uint32_t i = 0; i < m_jobsCount; ++i) {
-            auto&& job = m_jobs[i];
-            m_builder.Build(job.settings, cells, job.previous);
+        auto&& builder = job.builder;
+        builder.Build(job.settings, cells, job.previous);
 
-            auto&& vertices = m_builder.GetVertices();
-            auto&& previousVertices = m_builder.GetPreviousVertices();
-            auto&& normals = m_builder.GetNormals();
-            auto&& flows = m_builder.GetFlows();
-            auto&& previousFlows = m_builder.GetPreviousFlows();
+        auto&& vertices = builder.GetVertices();
+        auto&& previousVertices = builder.GetPreviousVertices();
+        auto&& normals = builder.GetNormals();
+        auto&& flows = builder.GetFlows();
+        auto&& previousFlows = builder.GetPreviousFlows();
 
-            job.isMoving = false;
-            job.indices.assign(m_builder.GetIndices().begin(), m_builder.GetIndices().end());
-            job.corners.swap(m_builder.GetCorners());
+        job.isMoving = false;
+        job.indices.assign(builder.GetIndices().begin(), builder.GetIndices().end());
+        job.corners.swap(builder.GetCorners());
 
-            job.vertices.SetLayout(layout);
-            job.vertices.Allocate(vertices.size());
-            for (uint64_t vertex = 0; vertex < vertices.size(); ++vertex) {
-                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position, vertices[vertex]);
-                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Normal, normals[vertex]);
-                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position1, previousVertices[vertex]);
-                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom0, flows[vertex]);
-                job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom1, previousFlows[vertex]);
+        job.vertices.SetLayout(layout);
+        job.vertices.Allocate(vertices.size());
+        for (uint64_t vertex = 0; vertex < vertices.size(); ++vertex) {
+            job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position, vertices[vertex]);
+            job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Normal, normals[vertex]);
+            job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Position1, previousVertices[vertex]);
+            job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom0, flows[vertex]);
+            job.vertices.SetVertexT(vertex, SR_UTILS_NS::VertexAttribute::Custom1, previousFlows[vertex]);
 
-                if (!job.isMoving && (!vertices[vertex].IsEquals(previousVertices[vertex], 1e-5f) || !flows[vertex].IsEquals(previousFlows[vertex], 1e-5f))) {
-                    job.isMoving = true;
-                }
+            if (!job.isMoving && (!vertices[vertex].IsEquals(previousVertices[vertex], 1e-5f) || !flows[vertex].IsEquals(previousFlows[vertex], 1e-5f))) {
+                job.isMoving = true;
             }
         }
     }

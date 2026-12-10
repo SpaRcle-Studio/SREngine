@@ -743,7 +743,7 @@ namespace SR_CORE_NS {
 
     void WaterSystem::RunSimulationJob() {
         if (m_isMeshJobPending) {
-            m_meshes.Build(m_blocks);
+            m_meshes.Build(m_blocks, m_simulationParallel);
         }
 
         if (m_isTickPending) {
@@ -1203,6 +1203,7 @@ namespace SR_CORE_NS {
         lake.appliedDrop = lake.drop;
 
         const float_t voxelHeight = WaterGrid::GetVoxelHeight(terrain);
+        const float_t halfVoxel = voxelHeight * 0.5f;
 
         for (auto&& [coord, pBlock] : m_blocks) {
             WaterBlock& block = *pBlock;
@@ -1210,27 +1211,43 @@ namespace SR_CORE_NS {
                 continue;
             }
 
+            /// Воду блока с правками считает заливка, блока симуляции - симуляция: у них меняются только источники
+            const bool keepsFlood = block.isTouched || block.isSimulated;
+
+            /// Заполненность и источник зависят от глубины только у поверхности: глубже полувокселя клетка залита
+            /// целиком, выше его - сухая
+            m_lakePoints.clear();
             bool hasLakePoints = false;
             for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
-                if (block.lake[index] == lake.id && block.depth[index] > SR_WATER_NO_DEPTH * 0.5f) {
-                    block.depth[index] -= delta;
-                    hasLakePoints = true;
+                if (block.lake[index] != lake.id || block.depth[index] <= SR_WATER_NO_DEPTH * 0.5f) {
+                    continue;
                 }
+
+                const float_t depth = block.depth[index] - delta;
+                if (depth < halfVoxel && block.depth[index] > -halfVoxel) {
+                    m_lakePoints.emplace_back(index);
+                }
+
+                block.depth[index] = depth;
+                if (!keepsFlood) {
+                    block.level[index] = block.height[index] + depth;
+                }
+                hasLakePoints = true;
             }
 
             if (!hasLakePoints) {
                 continue;
             }
 
-            /// Воду блока с правками считает заливка, блока симуляции - симуляция: у них меняются только источники
-            const bool keepsFlood = block.isTouched || block.isSimulated;
+            const bool hadWater = block.hasWater;
+            const bool hadZoneWater = block.hasZoneWater;
             if (!keepsFlood) {
                 block.hasWater = false;
             }
             block.hasZoneWater = false;
 
             m_lostSources.clear();
-            for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+            for (auto&& index : m_lakePoints) {
                 const bool wasSource = block.source[index] != 0;
                 UpdatePointWater(block, index, voxelHeight, keepsFlood);
                 if (wasSource && block.source[index] == 0) {
@@ -1238,16 +1255,38 @@ namespace SR_CORE_NS {
                 }
             }
 
+            /// Точки вне полосы у поверхности не изменились: вода и пустота водоёма, не найденные в полосе, остались у них
+            if (!block.hasZoneWater && hadZoneWater) {
+                for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasZoneWater; ++index) {
+                    block.hasZoneWater = block.inside[index] != 0 && WaterGrid::CellFill(block.ground[index], block.depth[index], voxelHeight) > 0;
+                }
+            }
+            if (!keepsFlood && !block.hasWater && hadWater) {
+                for (int32_t index = 0; index < WaterBlock::VOLUME && !block.hasWater; ++index) {
+                    block.hasWater = block.fill[index] > 0;
+                }
+            }
+
             block.version = ++m_nextVersion;
 
             if (block.isSimulated) {
-                ActivateSimulationBlock(block);
-                if (auto&& pSimulationBlock = m_simulation.FindBlock(coord)) {
-                    /// Вода водоёма выше его нового уровня ушла вместе с объёмом, который его опустил
-                    for (auto&& index : m_lostSources) {
-                        pSimulationBlock->mass[index] = 0;
+                if (m_simulation.FindBlock(coord)) {
+                    /// У активного блока меняются только уровни резервуаров: грунт и масса остаются в симуляции
+                    auto&& simulationBlock = m_simulation.Activate(coord);
+                    for (int32_t index = 0; index < WaterBlock::VOLUME; ++index) {
+                        if (block.lake[index] == lake.id) {
+                            simulationBlock.reservoirLevel[index] = block.source[index] != 0 ? block.height[index] + block.depth[index] : WaterSimulation::NO_RESERVOIR;
+                        }
                     }
-                    pSimulationBlock->isAllAwake = true;
+                }
+                else {
+                    ActivateSimulationBlock(block);
+                }
+
+                /// Вода водоёма выше его нового уровня ушла вместе с объёмом, который его опустил
+                auto&& simulationBlock = *m_simulation.FindBlock(coord);
+                for (auto&& index : m_lostSources) {
+                    simulationBlock.mass[index] = 0;
                 }
                 m_simulation.WakeAround(coord);
             }

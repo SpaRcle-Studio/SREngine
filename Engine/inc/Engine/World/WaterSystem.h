@@ -215,6 +215,8 @@ namespace SR_CORE_NS {
         float_t m_lakeApplyTime = 0.f;
         /// Точки блока, переставшие быть водой водоёма при смене его уровня
         SR_UTILS_NS::Vector<int32_t> m_lostSources;
+        /// Точки водоёма у его поверхности, вода которых меняется со сменой уровня
+        SR_UTILS_NS::Vector<int32_t> m_lakePoints;
 
         WaterSimulation m_simulation;
         WaterSimulation::BoundaryFunction m_simulationBoundary;
