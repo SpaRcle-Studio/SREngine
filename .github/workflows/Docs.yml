@@ -26,6 +26,8 @@ jobs:
 
       - name: Install dependencies
         run: |
+          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt update.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           sudo apt update
           pip install mkdocs mkdocs-material mkdocs-minify-plugin mkdoxy pymdown-extensions mike
           pip install "mkdocs-material[imaging]"

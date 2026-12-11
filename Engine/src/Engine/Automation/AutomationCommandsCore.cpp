@@ -20,6 +20,7 @@ namespace SR_CORE_NS::AutomationCommands {
         RegisterCapture(automation);
         RegisterScene(automation);
         RegisterInput(automation);
+        RegisterAudio(automation);
         RegisterEditor(automation);
     }
 

@@ -47,6 +47,8 @@ jobs:
           Acquire::https::Timeout "30";
           APT::Update::Error-Mode "any";
           EOF
+          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
 
       - name: Installing dependencies.
         timeout-minutes: 30
@@ -64,7 +66,7 @@ jobs:
           bash CI/retry.sh sudo apt-get update
           
           echo "===== APT SOURCES ====="
-          grep -r ^deb /etc/apt/
+          grep -rE '^(deb|URIs:)' /etc/apt/ || true
           echo "======================="
 
           echo "Installing build-essential..."

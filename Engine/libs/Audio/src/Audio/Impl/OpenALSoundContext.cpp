@@ -17,6 +17,16 @@ namespace SR_AUDIO_NS {
         SR_AL_CALL(alSourcePause, *static_cast<ALuint*>(pSource));
     }
 
+    void OpenALSoundContext::SetOutputGain(float_t gain) {
+        SR_AL_CALL(alListenerf, AL_GAIN, gain);
+    }
+
+    float_t OpenALSoundContext::GetOutputGain() const {
+        float_t gain = 0.f;
+        SR_AL_CALL(alGetListenerf, AL_GAIN, &gain);
+        return gain;
+    }
+
     bool OpenALSoundContext::Seek(SoundSource pSource, float_t seconds) {
         SR_TRACY_ZONE;
         return SR_AL_CALL(alSourcef, *static_cast<ALuint*>(pSource), AL_SEC_OFFSET, seconds);

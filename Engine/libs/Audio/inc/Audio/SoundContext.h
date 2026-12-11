@@ -32,6 +32,10 @@ namespace SR_AUDIO_NS {
 
         SR_NODISCARD virtual bool MakeContextCurrent() = 0;
 
+        /// Громкость всего контекста; ее же задает SoundListener, если он есть
+        virtual void SetOutputGain(float_t gain) = 0;
+        SR_NODISCARD virtual float_t GetOutputGain() const = 0;
+
         SR_NODISCARD virtual SoundListener* AllocateListener();
 
         /// buffer == nullptr: источник для очереди буферов

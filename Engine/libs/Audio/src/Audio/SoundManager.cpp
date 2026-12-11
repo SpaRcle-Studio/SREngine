@@ -809,6 +809,7 @@ namespace SR_AUDIO_NS {
             return nullptr;
         }
 
+        pContext->SetOutputGain(GetEffectiveGlobalGain());
         m_contexts[library][pDevice->GetName()] = pContext;
 
         return pContext;
@@ -968,6 +969,8 @@ namespace SR_AUDIO_NS {
                             SR_ERROR("SoundManager::DestroyListenerContext() : failed to erase listener!");
                             return false;
                         }
+                        /// громкость удаленного слушателя остается в контексте
+                        m_appliedGlobalGain = -1.f;
                         return true;
                     }
                     SR_ERROR("SoundManager::DestroyListenerContext() : failed to free listener!");
@@ -994,7 +997,79 @@ namespace SR_AUDIO_NS {
         });
     }
 
+    SR_UTILS_NS::Vector<SoundSnapshot> SoundManager::GetSnapshots() const {
+        SR_TRACY_ZONE;
+
+        SR_UTILS_NS::Vector<SoundSnapshot> result;
+
+        if (!m_thread) {
+            return result;
+        }
+
+        m_thread->Execute([this, &result]() {
+            for (auto&& pPlayData : m_playStack) {
+                result.emplace_back(MakeSnapshot(pPlayData));
+            }
+            return true;
+        });
+
+        return result;
+    }
+
+    SoundSnapshot SoundManager::MakeSnapshot(const PlayData* pPlayData) const {
+        auto&& params = pPlayData->params;
+
+        SoundSnapshot snapshot;
+        snapshot.path = pPlayData->pSound->GetResourcePath().ToStringView();
+        snapshot.pHandle = pPlayData->pHandle;
+        snapshot.isStarted = pPlayData->isPlaying;
+        snapshot.isPaused = pPlayData->isPaused;
+        snapshot.isLooped = IsLooped(pPlayData);
+        snapshot.gain = params.gain.has_value() ? params.gain.value() : 1.f;
+        snapshot.pitch = params.pitch.has_value() ? params.pitch.value() : 1.f;
+        snapshot.position = params.position.has_value() ? params.position.value() : SR_MATH_NS::FVector3::Zero();
+        snapshot.playbackPosition = pPlayData->offset;
+        snapshot.audibleGain = snapshot.gain;
+
+        if (!pPlayData->pSound->CanBeUsed()) {
+            return snapshot;
+        }
+
+        snapshot.duration = pPlayData->pSound->GetDuration();
+        snapshot.isStreaming = pPlayData->pSound->IsStreaming();
+
+        if (pPlayData->pSource) {
+            snapshot.playbackPosition = pPlayData->pStream ? GetStreamPosition(pPlayData)
+                : pPlayData->pData->pContext->GetPlaybackPosition(pPlayData->pSource);
+        }
+
+        /// AL_AUTO_SOFT размещает в пространстве только одноканальные звуки
+        const SpatializeMode mode = params.spatialize.has_value() ? params.spatialize.value() : SpatializeMode::Auto;
+        const bool isRelative = params.relative.has_value() && params.relative.value() > 0.f;
+        snapshot.isSpatial = !isRelative && (mode == SpatializeMode::On || (mode == SpatializeMode::Auto && pPlayData->pSound->GetChannels() == 1));
+
+        if (!snapshot.isSpatial || m_listeners.empty()) {
+            return snapshot;
+        }
+
+        const SoundListener* pListener = *m_listeners.begin();
+        snapshot.distance = (snapshot.position - pListener->GetPosition()).Length();
+        snapshot.audibleGain *= SoundSnapshot::GetDistanceGain(
+            pListener->GetDistanceModel(),
+            snapshot.distance,
+            params.referenceDistance.has_value() ? params.referenceDistance.value() : 1.f,
+            params.maxDistance.has_value() ? params.maxDistance.value() : std::numeric_limits<float_t>::max(),
+            params.rolloffFactor.has_value() ? params.rolloffFactor.value() : 1.f
+        );
+
+        return snapshot;
+    }
+
     float_t SoundManager::GetEffectiveGlobalGain() const noexcept {
+        if (m_isMuted.load()) {
+            return 0.f;
+        }
+
         const bool focused = m_applicationFocused.load();
         return focused || m_playInBackground.load() ? m_globalGain.load() : 0.f;
     }
@@ -1017,5 +1092,31 @@ namespace SR_AUDIO_NS {
         for (auto&& pListener : m_listeners) {
             pListener->SetGlobalGain(gain);
         }
+
+        /// в сцене без слушателя звуки тоже играют
+        if (m_listeners.empty()) {
+            for (auto&& [libraryType, contexts] : m_contexts) {
+                for (auto&& [deviceName, pSoundContext] : contexts) {
+                    pSoundContext->SetOutputGain(gain);
+                }
+            }
+        }
+    }
+
+    float_t SoundManager::GetOutputGain() const {
+        SR_TRACY_ZONE;
+
+        float_t gain = 0.f;
+        if (m_thread) {
+            m_thread->Execute([this, &gain]() {
+                for (auto&& [libraryType, contexts] : m_contexts) {
+                    for (auto&& [deviceName, pSoundContext] : contexts) {
+                        gain = std::max(gain, pSoundContext->GetOutputGain());
+                    }
+                }
+                return true;
+            });
+        }
+        return gain;
     }
 }

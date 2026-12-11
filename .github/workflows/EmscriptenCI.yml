@@ -81,6 +81,8 @@ jobs:
         working-directory: CI/browser
         run: |
           npm install --ignore-scripts
+          # Preinstalled Microsoft repositories sporadically return 403, which fails apt-get update run by playwright.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           npx playwright install --with-deps chromium
 
       - name: Run Emscripten tests

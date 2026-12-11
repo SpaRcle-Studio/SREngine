@@ -10,7 +10,7 @@ Automation позволяет внешней программе управлят
 Движок запускается с опцией `--automation-port <порт>`, `0` — любой свободный порт:
 
 ```
-SREngine.exe Game/.srproject --run-scene Game/Scenes/Main.scene --automation-port 0 --no-system-input
+SREngine.exe Game/.srproject --run-scene Game/Scenes/Main.scene --automation-port 0 --no-system-input --mute
 ```
 
 | Опция | Что делает |
@@ -18,6 +18,7 @@ SREngine.exe Game/.srproject --run-scene Game/Scenes/Main.scene --automation-por
 | `--automation-port <порт>` | Включает сервер на `127.0.0.1` |
 | `--automation-file <путь>` | Куда записать файл обнаружения (по умолчанию `<временная папка>/SREngine-Automation/<pid>.json`) |
 | `--no-system-input` | Окно не забирает фокус, клавиатура, мышь и колесо ОС не читаются, курсор не захватывается: движком управляет только виртуальный ввод, пользователь может работать в других окнах |
+| `--mute` | Вывод звука беззвучный. Сами звуки играют как обычно, их видно в `audio.sources` |
 
 Временная папка — `TEMP`, `TMP`, `TMPDIR` или `/tmp`, она одна в любом режиме (редактор, собранная игра). Файл:
 
@@ -99,6 +100,8 @@ Content-Length: 61\r\n
 | `input.mouse {button, action, frames, seconds}` | Кнопка мыши: `left`, `right`, `middle` |
 | `input.drag {dx, dy, frames}`, `input.scroll {dy}` | Сдвиг мыши (обзор камерой), колесо |
 | `input.text {text}`, `input.release` | Набранный текст; отпустить все виртуальные клавиши |
+| `audio.sources {minAudible}` | Что сейчас играет: файл, объект с `AudioSource`, состояние, громкость `gain` и она же с учетом расстояния `audible`, время и длительность. `outputGain` — громкость, с которой звук идет на устройство: 0 без фокуса и при `--mute` |
+| `audio.mute {muted}` | Выключить или вернуть вывод звука этого процесса |
 | `editor.state`, `editor.play {gameMode}`, `editor.stop`, `editor.open {path, save}` | Play-режим редактора и открытие сцены |
 
 В режиме `--headless` отрисовки нет, `capture.screenshot` возвращает ошибку.
@@ -174,8 +177,8 @@ with Engine.Launch(project="C:/Work/Game/.srproject", scene="Game/Scenes/Main.sc
 ```
 
 - `Engine.Launch(...)` запускает новейший собранный `SREngine*.exe` (или `$SRENGINE_EXE`, параметр `executable`/`build`)
-  со своим файлом обнаружения (`--automation-file`) и без системного ввода (`systemInput=True` — с ним), ждет файла
-  и подключается; если подключиться не удалось, процесс завершается. `commands` — команды запуска игры (`+команда`).
+  со своим файлом обнаружения (`--automation-file`) без системного ввода (`systemInput=True` — с ним)
+  и без звука (`sound=True` — со звуком), ждет файла и подключается; если подключиться не удалось, процесс завершается. `commands` — команды запуска игры (`+команда`).
 - `Engine.Attach(pid=None, mode=None)` — подключиться к уже запущенному движку (например, к редактору пользователя).
 - `ExpectNoErrors()` проверяет, что не появилось ошибок, assert и ошибок скриптов: у запущенного движка — с запуска
   процесса, у подключенного — с подключения.
@@ -185,6 +188,7 @@ with Engine.Launch(project="C:/Work/Game/.srproject", scene="Game/Scenes/Main.sc
 - Сцена: `Find(name, component)`, `Tree(...)`, `Object(target)`, `Properties`, `GetProperty`/`SetProperty`, `Invoke`;
   `target` — id (строка из `Find`/`Tree` или число) или путь.
 - Ввод: `Key("W", seconds=1.5)`, `Mouse("left", seconds=2)`, `Drag(dx, dy, frames)`, `Scroll`, `Text`, `ReleaseInput`.
+- Звук: `Sounds(minAudible)` — что играет, `Mute(muted)`.
 - Время и редактор: `Pause`, `Resume`, `Step(steps)`, `EditorPlay`, `EditorStop`, `EditorOpen`, `EditorState`.
 - Любая команда — `engine.Call("method", {...})`; события — `engine.Subscribe(...)`, `engine.client.WaitEvent(...)`.
 
@@ -238,7 +242,7 @@ python CI/Automation/run_scenarios.py <файлы или папки> [--filter �
 
 `.claude/mcp/srengine_automation_mcp.py` — MCP-сервер (stdio) на том же клиенте, подключен в `.mcp.json`
 репозитория. Инструменты: `engine_launch`, `engine_attach`, `engine_instances`, `engine_call`, `engine_console`,
-`engine_wait`, `engine_screenshot` (возвращает изображение), `engine_log`, `engine_events`, `engine_stop`.
+`engine_wait`, `engine_screenshot` (возвращает изображение), `engine_sounds`, `engine_log`, `engine_events`, `engine_stop`.
 Экземпляры именуются (`main`, `host`, `client1`…), что позволяет вести сетевые сценарии. Вызовы выполняются
 параллельно. `engine_stop` и завершение сервера закрывают только запущенные им движки; от подключенных
 (`engine_attach`) сервер отключается, не закрывая их.

@@ -51,6 +51,9 @@ namespace SR_AUDIO_NS
         /// @method @evaluate
         bool HasFinished() const;
 
+        /// Воспроизведение в SoundManager, nullptr - звук не запущен
+        SR_NODISCARD void* GetHandle() const noexcept { return m_handle; }
+
     public:
         void OnMatrixDirty() override;
 

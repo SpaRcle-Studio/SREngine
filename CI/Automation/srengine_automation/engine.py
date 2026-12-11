@@ -48,12 +48,13 @@ class Engine:
 
     @staticmethod
     def Launch(project=None, scene=None, headless=False, windowRect=None, commands=None, arguments=None,
-               executable=None, build=None, logDirectory=None, startTimeout=120.0, output=None, systemInput=False):
+               executable=None, build=None, logDirectory=None, startTimeout=120.0, output=None, systemInput=False, sound=False):
         """Starts the engine with --automation-port 0 and connects once it writes its discovery file.
         commands - launch commands of the game ("host 27015"), arguments - other engine arguments,
         output - where the engine console goes (subprocess.DEVNULL to drop it; the log file is written anyway).
         Without systemInput the window does not take focus and ignores the user's keyboard and mouse
-        (--no-system-input): only virtual input drives it. ExpectNoErrors then counts errors from the process start"""
+        (--no-system-input): only virtual input drives it. Without sound the output is silent (--mute), Sounds still lists
+        what plays. ExpectNoErrors then counts errors from the process start"""
         executable = executable or FindExecutable(build)
         os.makedirs(GetDiscoveryDirectory(), exist_ok=True)
         discoveryFile = os.path.join(GetDiscoveryDirectory(), f"launch-{uuid.uuid4().hex}.json")
@@ -68,6 +69,8 @@ class Engine:
             command.append("--headless")
         if not systemInput:
             command.append("--no-system-input")
+        if not sound:
+            command.append("--mute")
         if windowRect:
             command += ["--window-rect", ",".join(str(int(value)) for value in windowRect)]
         if logDirectory:
@@ -287,6 +290,13 @@ class Engine:
 
     def ReleaseInput(self):
         self.Call("input.release")
+
+    def Sounds(self, minAudible=0.0):
+        """Sounds that play now: sound, object, state, gain, audible (gain with the distance), time, duration, loop"""
+        return self.Call("audio.sources", {"minAudible": minAudible})["sounds"]
+
+    def Mute(self, muted=True):
+        self.Call("audio.mute", {"muted": muted})
 
     def EditorState(self):
         return self.Call("editor.state")

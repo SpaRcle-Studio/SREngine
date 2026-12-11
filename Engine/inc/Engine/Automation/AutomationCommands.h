@@ -25,6 +25,7 @@ namespace SR_CORE_NS::AutomationCommands {
     /// scene.*, object.*, property.*, method.*
     void RegisterScene(Automation& automation);
     void RegisterInput(Automation& automation);
+    void RegisterAudio(Automation& automation);
     void RegisterEditor(Automation& automation);
 }
 

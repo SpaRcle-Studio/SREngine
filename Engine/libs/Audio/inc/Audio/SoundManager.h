@@ -7,6 +7,7 @@
 
 #include <Audio/ListenerData.h>
 #include <Audio/PlayParams.h>
+#include <Audio/SoundSnapshot.h>
 #include <Audio/Decoders/IWaveDataProvider.h>
 
 #include <Utils/Common/Singleton.h>
@@ -91,6 +92,14 @@ namespace SR_AUDIO_NS {
         void SetApplicationFocused(bool focused) noexcept { m_applicationFocused.store(focused); }
         void SetPlayInBackground(bool enabled) noexcept { m_playInBackground.store(enabled); }
         SR_NODISCARD bool IsPlayInBackground() const noexcept { return m_playInBackground.load(); }
+        /// Звуки играют как обычно, но вывод беззвучный при любых громкости и фокусе
+        void SetMuted(bool muted) noexcept { m_isMuted.store(muted); }
+        SR_NODISCARD bool IsMuted() const noexcept { return m_isMuted.load(); }
+        /// Громкость, с которой звук на самом деле идет на устройство: с учетом фокуса, SetMuted и слушателя; 0 - устройство не открыто
+        SR_NODISCARD float_t GetOutputGain() const;
+
+        /// Все звуки, которые играют, стоят на паузе или загружаются
+        SR_NODISCARD SR_UTILS_NS::Vector<SoundSnapshot> GetSnapshots() const;
 
         SR_NODISCARD const SR_UTILS_NS::Set<SoundListener*>& GetListeners() const noexcept { return m_listeners; }
         SR_NODISCARD const SR_UTILS_NS::Vector<PlayData*>& GetPlayStack() const noexcept { return m_playStack; }
@@ -130,6 +139,7 @@ namespace SR_AUDIO_NS {
 
     private:
         void Sleep();
+        SR_NODISCARD SoundSnapshot MakeSnapshot(const PlayData* pPlayData) const;
         SR_NODISCARD float_t GetEffectiveGlobalGain() const noexcept;
         void UpdateGlobalGain();
         void UpdateDevices();
@@ -139,6 +149,7 @@ namespace SR_AUDIO_NS {
         std::atomic<float_t> m_globalGain = 1.f;
         std::atomic<bool> m_applicationFocused = false;
         std::atomic<bool> m_playInBackground = false;
+        std::atomic<bool> m_isMuted = false;
         float_t m_appliedGlobalGain = -1.f;
         std::atomic<SR_HTYPES_NS::Thread::ThreadId> m_threadId = SR_HTYPES_NS::Thread::EmptyThreadId();
         SR_UTILS_NS::Set<SoundListener*> m_listeners;

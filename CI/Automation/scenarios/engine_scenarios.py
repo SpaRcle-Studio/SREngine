@@ -19,6 +19,10 @@ def RuntimeSceneQueries(session):
     names = [node["name"] for node in engine.Tree(depth=0, components=False)]
     session.Expect("Cube" in names and "Camera" in names, f"unexpected root objects {names}")
 
+    session.Step("the output is silent")
+    audio = engine.Call("audio.sources")
+    session.Expect(audio["muted"] and audio["outputGain"] == 0.0, f"the user hears the test: {audio}")
+
     light = engine.Find(name="Directional light")[0]["id"]
     position = engine.Object(light)["position"]
 

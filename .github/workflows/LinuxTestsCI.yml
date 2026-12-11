@@ -29,6 +29,8 @@ jobs:
           Acquire::https::Timeout "30";
           APT::Update::Error-Mode "any";
           EOF
+          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y libtbb-dev
 
@@ -109,6 +111,8 @@ jobs:
           Acquire::https::Timeout "30";
           APT::Update::Error-Mode "any";
           EOF
+          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           bash CI/retry.sh sudo apt-get update
 
           bash CI/retry.sh sudo apt-get install -y software-properties-common libtbb-dev

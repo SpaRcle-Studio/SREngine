@@ -18,6 +18,8 @@
 
 #include <Physics/LibraryImpl.h>
 
+#include <Audio/SoundManager.h>
+
 #include <Scripting/Base/ScriptSystem.h>
 
 #include <Utils/CommandManager/CmdManager.h>
@@ -55,6 +57,10 @@ namespace SR_CORE_NS {
 
         if (SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::NoSystemInput)) {
             SR_UTILS_NS::Input::Instance().SetSystemInputEnabled(false);
+        }
+
+        if (SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::Mute)) {
+            SR_AUDIO_NS::SoundManager::Instance().SetMuted(true);
         }
 
         SR_INFO("Engine::Create() : creating main window...");

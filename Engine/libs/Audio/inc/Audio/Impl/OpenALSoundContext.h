@@ -31,6 +31,9 @@ namespace SR_AUDIO_NS {
 
         bool MakeContextCurrent() override;
 
+        void SetOutputGain(float_t gain) override;
+        SR_NODISCARD float_t GetOutputGain() const override;
+
         void ApplyParamImpl(SoundSource pSource, PlayParamType paramType, const void* pValue) override;
 
     public:

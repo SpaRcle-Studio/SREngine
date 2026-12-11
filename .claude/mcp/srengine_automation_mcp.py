@@ -35,12 +35,14 @@ TOOLS = [
     {
         "name": "engine_launch",
         "description": "Launch an SREngine process with automation and connect to it. Returns engine.info. "
-                       "The window is placed by windowRect; headless has no rendering (no screenshots).",
+                       "The window is placed by windowRect; headless has no rendering (no screenshots). The output is silent "
+                       "unless sound is true, engine_sounds lists what plays.",
         "inputSchema": Schema({
             "name": NAME,
             "project": {"type": "string", "description": "path to .srproject"},
             "scene": {"type": "string", "description": "scene to run, path from Resources (--run-scene)"},
             "headless": {"type": "boolean"},
+            "sound": {"type": "boolean", "description": "the user hears the game, default false"},
             "windowRect": {"type": "array", "items": {"type": "integer"}, "description": "x, y, width, height"},
             "commands": {"type": "array", "items": {"type": "string"}, "description": "game launch commands, e.g. \"host 27015\""},
             "arguments": {"type": "array", "items": {"type": "string"}, "description": "extra engine arguments"},
@@ -64,7 +66,8 @@ TOOLS = [
                        "component.add/remove, property.list/get/set, "
                        "method.list/invoke (target: id as a string or path, component: type/Transform/script class), "
                        "time.step {steps}, rpc.cancel, "
-                       "input.key/mouse/drag/scroll/text/release (virtual, no focus needed), editor.state/play/stop/open.",
+                       "input.key/mouse/drag/scroll/text/release (virtual, no focus needed), audio.sources/mute, "
+                       "editor.state/play/stop/open.",
         "inputSchema": Schema({"name": NAME, "method": {"type": "string"}, "params": {"type": "object"}}, ["method"]),
     },
     {
@@ -90,6 +93,15 @@ TOOLS = [
         "name": "engine_screenshot",
         "description": "Capture the next frame of the main camera and return the image.",
         "inputSchema": Schema({"name": NAME, "path": {"type": "string", "description": "PNG path, default a temp file"}}),
+    },
+    {
+        "name": "engine_sounds",
+        "description": "Sounds that play now, also when the output is muted: file, scene object, state, gain, audible (gain with "
+                       "the distance attenuation), time and duration in seconds, loop.",
+        "inputSchema": Schema({
+            "name": NAME,
+            "minAudible": {"type": "number", "description": "only sounds at least this loud, default 0"},
+        }),
     },
     {
         "name": "engine_log",
@@ -155,7 +167,7 @@ def Launch(arguments):
     engine = Engine.Launch(project=arguments.get("project"), scene=arguments.get("scene"),
                            headless=arguments.get("headless", False), windowRect=arguments.get("windowRect"),
                            commands=arguments.get("commands"), arguments=arguments.get("arguments"),
-                           build=arguments.get("build"), output=subprocess.DEVNULL)
+                           build=arguments.get("build"), output=subprocess.DEVNULL, sound=arguments.get("sound", False))
     Register(name, engine)
     return [Text({"name": name, "launched": True, "info": engine.Info()})]
 
@@ -215,6 +227,10 @@ def Screenshot(arguments):
     return [Text(result), {"type": "image", "data": data, "mimeType": "image/png"}]
 
 
+def Sounds(arguments):
+    return [Text(GetInstance(arguments).Call("audio.sources", {"minAudible": arguments.get("minAudible", 0.0)}))]
+
+
 def Log(arguments):
     engine = GetInstance(arguments)
     result = engine.ReadLog(arguments.get("since", 0), arguments.get("level", "all"), arguments.get("contains", ""), arguments.get("limit", 100))
@@ -256,6 +272,7 @@ HANDLERS = {
     "engine_console": Console,
     "engine_wait": Wait,
     "engine_screenshot": Screenshot,
+    "engine_sounds": Sounds,
     "engine_log": Log,
     "engine_events": Events,
     "engine_stop": Stop,
