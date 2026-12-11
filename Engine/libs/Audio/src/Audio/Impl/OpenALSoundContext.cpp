@@ -63,6 +63,11 @@ namespace SR_AUDIO_NS {
             return false;
         }
 
+        /// без этого потеря устройства сбрасывает все играющие источники в AL_STOPPED
+        if (alIsExtensionPresent("AL_SOFTX_hold_on_disconnect")) {
+            SR_AL_CALL(alDisable, alGetEnumValue("AL_STOP_SOURCES_ON_DISCONNECT_SOFT"));
+        }
+
         return true;
     }
 
@@ -190,19 +195,23 @@ namespace SR_AUDIO_NS {
             SR_ERROR("OpenALSoundContext::Play() : failed to start source {}", *alSource);
             return;
         }
-        ALint state = AL_INITIAL;
-        ALint buffer = 0;
-        ALint bytes = 0;
-        ALfloat gain = 0.f;
-        ALfloat listenerGain = 0.f;
-        ALfloat pitch = 0.f;
-        SR_AL_CALL(alGetSourcei, *alSource, AL_SOURCE_STATE, &state);
-        SR_AL_CALL(alGetSourcei, *alSource, AL_BUFFER, &buffer);
-        SR_AL_CALL(alGetBufferi, buffer, AL_SIZE, &bytes);
-        SR_AL_CALL(alGetSourcef, *alSource, AL_GAIN, &gain);
-        SR_AL_CALL(alGetSourcef, *alSource, AL_PITCH, &pitch);
-        SR_AL_CALL(alGetListenerf, AL_GAIN, &listenerGain);
+
         if (SR_UTILS_NS::Debug::Instance().GetLevel() >= SR_UTILS_NS::Debug::Level::Full) {
+            ALint state = AL_INITIAL;
+            ALint buffer = 0;
+            ALint bytes = 0;
+            ALfloat gain = 0.f;
+            ALfloat listenerGain = 0.f;
+            ALfloat pitch = 0.f;
+            SR_AL_CALL(alGetSourcei, *alSource, AL_SOURCE_STATE, &state);
+            SR_AL_CALL(alGetSourcei, *alSource, AL_BUFFER, &buffer);
+            /// у источника с очередью AL_BUFFER может быть нулевым
+            if (buffer != 0) {
+                SR_AL_CALL(alGetBufferi, buffer, AL_SIZE, &bytes);
+            }
+            SR_AL_CALL(alGetSourcef, *alSource, AL_GAIN, &gain);
+            SR_AL_CALL(alGetSourcef, *alSource, AL_PITCH, &pitch);
+            SR_AL_CALL(alGetListenerf, AL_GAIN, &listenerGain);
             SR_DEBUG_LOG("OpenALSoundContext::Play() : source={}, playing={}, bytes={}, gain={}, listenerGain={}, pitch={}",
                 *alSource, state == AL_PLAYING, bytes, gain, listenerGain, pitch);
         }

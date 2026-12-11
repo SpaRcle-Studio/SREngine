@@ -224,6 +224,7 @@ namespace SR_AUDIO_NS {
 
         m_thread->Synchronize();
 
+        UpdateDevices();
         UpdateGlobalGain();
 
         for (auto pIt = m_playStack.begin(); pIt != m_playStack.end(); ) {
@@ -240,7 +241,10 @@ namespace SR_AUDIO_NS {
                 m_playing.erase(pPlayData);
                 pIt = m_playStack.erase(pIt);
             }
-            else if (pPlayData->pStream ? !UpdateStreamPlayback(pPlayData) : pPlayData->pData->pContext->IsStopped(pPlayData->pSource)) {
+            else if (!pPlayData->isPlaying) {
+                ++pIt;
+            }
+            else if (pPlayData->pStream ?!UpdateStreamPlayback(pPlayData) : pPlayData->pData->pContext->IsStopped(pPlayData->pSource)) {
                 DestroyPlayData(pPlayData);
                 m_playing.erase(pPlayData);
                 pIt = m_playStack.erase(pIt);
@@ -300,6 +304,11 @@ namespace SR_AUDIO_NS {
         if (!pPlayData->isPlaying) {
             auto&& pContext = pPlayData->pData->pContext;
             const bool streaming = pPlayData->pSound->IsStreaming();
+
+            /// короткие звуки без устройства пропускаются: накопившись, они зазвучали бы разом при подключении
+            if (!pContext->GetDevice()->IsConnected()) {
+                return streaming || IsLooped(pPlayData);
+            }
 
             if (!((pPlayData->pSource = pContext->AllocateSource(streaming ? nullptr : pPlayData->pData->pBuffer)))) {
                 SR_ERROR("SoundManager::PlayInternal() : failed to allocate source!");
@@ -988,6 +997,14 @@ namespace SR_AUDIO_NS {
     float_t SoundManager::GetEffectiveGlobalGain() const noexcept {
         const bool focused = m_applicationFocused.load();
         return focused || m_playInBackground.load() ? m_globalGain.load() : 0.f;
+    }
+
+    void SoundManager::UpdateDevices() {
+        for (auto&& [libraryType, contexts] : m_contexts) {
+            for (auto&& [deviceName, pSoundContext] : contexts) {
+                pSoundContext->GetDevice()->Update();
+            }
+        }
     }
 
     void SoundManager::UpdateGlobalGain() {

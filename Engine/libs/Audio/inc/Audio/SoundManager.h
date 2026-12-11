@@ -108,6 +108,7 @@ namespace SR_AUDIO_NS {
 
         static void DestroyPlayData(PlayData* pPlayData);
 
+        /// true при pPlayData->isPlaying == false - звук ждет подключения устройства
         bool PlayInternal(PlayData* pPlayData);
         bool PrepareData(PlayData* pPlayData);
         void ApplySourceParams(PlayData* pPlayData, const PlayParams& params);
@@ -131,6 +132,7 @@ namespace SR_AUDIO_NS {
         void Sleep();
         SR_NODISCARD float_t GetEffectiveGlobalGain() const noexcept;
         void UpdateGlobalGain();
+        void UpdateDevices();
 
     private:
         bool m_isEnabled = false;

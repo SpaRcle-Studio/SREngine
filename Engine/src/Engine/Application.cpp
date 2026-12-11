@@ -28,6 +28,7 @@
 #include <Utils/World/SceneAllocator.h>
 #include <Utils/Resources/ResourceManager.h>
 #include <Utils/Localization/Encoding.h>
+#include <Utils/Localization/LocalizationManager.h>
 #include <Utils/Platform/Platform.h>
 #include <Utils/ECS/LayerManager.h>
 #include <Utils/Common/CLIManager.h>
@@ -473,6 +474,7 @@ namespace SR_CORE_NS {
 
         SR_UTILS_NS::TagManager::DestroySettings();
         SR_UTILS_NS::LayerManager::DestroySingleton();
+        SR_UTILS_NS::LocalizationManager::DestroySingleton();
 
         SR_AUDIO_NS::SoundManager::DestroySingleton();
         SR_PHYSICS_NS::PhysicsLibrary::DestroySingleton();

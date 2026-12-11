@@ -8,27 +8,33 @@
 #include <Audio/macros.h>
 
 #include <Utils/Common/NonCopyable.h>
+#include <Utils/Types/String.h>
 #include <Audio/AudioLibrary.h>
 
 namespace SR_AUDIO_NS {
     class SoundDevice : public SR_UTILS_NS::NonCopyable {
     protected:
-        explicit SoundDevice(AudioLibrary library, const std::string& name);
+        explicit SoundDevice(AudioLibrary library, const SR_UTILS_NS::String& name);
 
     public:
         ~SoundDevice() override = default;
 
     public:
-        static SoundDevice* Allocate(AudioLibrary audioLibrary, const std::string& name);
+        static SoundDevice* Allocate(AudioLibrary audioLibrary, const SR_UTILS_NS::String& name);
 
     public:
         virtual bool Init() = 0;
 
-        SR_NODISCARD std::string GetName() const;
+        /// следит за потерей устройства и сменой устройства по умолчанию
+        virtual void Update() { }
+
+        SR_NODISCARD virtual bool IsConnected() const { return true; }
+
+        SR_NODISCARD const SR_UTILS_NS::String& GetName() const;
         SR_NODISCARD AudioLibrary GetLibrary() const;
 
     protected:
-        std::string m_name;
+        SR_UTILS_NS::String m_name;
         AudioLibrary m_library;
 
     };

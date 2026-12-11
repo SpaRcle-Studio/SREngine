@@ -8,17 +8,17 @@
 #include <Utils/Debug.h>
 
 namespace SR_AUDIO_NS {
-    SoundDevice::SoundDevice(AudioLibrary library, const std::string& name)
+    SoundDevice::SoundDevice(AudioLibrary library, const SR_UTILS_NS::String& name)
         : m_library(library)
         , m_name(name)
     { }
 
-    SoundDevice* SoundDevice::Allocate(AudioLibrary audioLibrary, const std::string& name) {
+    SoundDevice* SoundDevice::Allocate(AudioLibrary audioLibrary, const SR_UTILS_NS::String& name) {
         if (name.empty()) {
             SR_LOG("SoundDevice::Allocate() : allocating a sound device...");
         }
         else {
-            SR_LOG("SoundDevice::Allocate() : allocating a sound device with name \"" + name + "\"...");
+            SR_LOG("SoundDevice::Allocate() : allocating a sound device with name \"{}\"...", name);
         }
 
         switch (audioLibrary) {
@@ -37,7 +37,7 @@ namespace SR_AUDIO_NS {
         return nullptr;
     }
 
-    std::string SoundDevice::GetName() const {
+    const SR_UTILS_NS::String& SoundDevice::GetName() const {
         return m_name;
     }
 
