@@ -35,10 +35,6 @@ namespace SR_UTILS_NS {
     class Debug;
     class InputDispatcher;
     class ThreadsWorker;
-
-    namespace Localization {
-        class LocalizationManager;
-    }
 }
 
 namespace SR_CORE_GUI_NS {
@@ -175,8 +171,6 @@ namespace SR_CORE_NS {
 
         EngineScene* m_engineScene = nullptr;
         Application* m_application = nullptr;
-
-        SR_UTILS_NS::Localization::LocalizationManager* m_localizationManager = nullptr;
 
         SR_CORE_GUI_NS::EditorGUI* m_editor = nullptr;
 

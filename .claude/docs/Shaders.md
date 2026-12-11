@@ -25,6 +25,7 @@
 - `standard.srsl`: `STANDARD_SHADER_CUSTOM_FRAGMENT` — свои `fragment_uv/diffuse/normal`; `STANDARD_SHADER_CUSTOM_WORLD_NORMAL` — `vec3 fragment_world_normal(vec2)` в мировых осях (освещение получает `transpose(TBN) * n`, TBN ортонормирован); `STANDARD_SHADER_CUSTOM_ORM` — `vec3 fragment_orm(vec2)` вместо текстуры `ORM`. Пример — `MarchingCubes/triplanar.srsl`.
 - Хуки для шейдеров проекта — функции и свои include объявляются до `#include` движкового файла (у `world-shape.srsl` guard):
   - `TRIPLANAR_CUSTOM_SURFACE` (`MarchingCubes/triplanar.srsl`): `triplanarSurfaceColor/Normal/Orm` — покров поверх итоговых значений материалов;
+  - `SKY_CUSTOM_REFERENCE_SURFACE` (`skybox-procedural.srsl`): `skyReferenceSurface(up, pixelMeters, distance)` — цвет опорного тела на сфере неба, пока его террейна не видно;
   - `TERRAIN_GRASS_CUSTOM_SEASON` (`terrain-grass.srsl`, `terrain-grass-cards.srsl`): `terrainGrassSeason(root)`, `terrainGrassColor(color, t, season)`; у пучков цвет хука — тон перекраски текстуры;
   - `STANDARD_SHADER_CUSTOM_SHADOW_ALPHA` (`standard-instanced.srsl`): `fragment_shadow_alpha(uv)` для своего `fragment_diffuse`, меняющего альфу (в проходе теней `fragment()` не выполняется).
 - Цена хуков умножается: трипланар вызывает их по разу на канал (цвет, нормаль, ORM), траву — на каждую вершину травинки и каскад теней, альфу листвы — на слой overdraw и каскад. Циклы, тригонометрию и шум держать минимальными; почти постоянное у наблюдателя передавать готовым значением.

@@ -67,6 +67,12 @@ DepthTest true;
 [[uniform], [public]] float flowPeriod = 1.5;
 [[uniform], [public]] float flowFoamSpeed = 4.0;
 [[uniform], [public]] float flowFoam = 0.4;
+// Сетка колец пропадает между этими расстояниями (м), 0 - видна до края: вдали точности G-buffer не хватает на глубину воды,
+// а облака между камерой и водой её не закрывают. Там воду рисует материал террейна игры. Высота камеры над поверхностью
+// считается за farFadeHeight метров расстояния на метр
+[[uniform], [public]] float farFadeStart = 0.0;
+[[uniform], [public]] float farFadeEnd = 0.0;
+[[uniform], [public]] float farFadeHeight = 2.2;
 
 // x - доля пути вершин меша блоков от положения в прошлом меше (POSITION1) к новому; течение - CUSTOM1 и CUSTOM0
 [[uniform(SHARED)]] vec4 waterMeshBlend;
@@ -391,6 +397,14 @@ void fragment() {
 
     bool isDrop = meshMode > 1.5;
 
+    float farFade = 1.0;
+    if (farFadeEnd > 0.0 && meshMode < 0.5) {
+        farFade = 1.0 - smoothstep(farFadeStart, farFadeEnd, max(waterDistance, worldCameraHeight() * farFadeHeight));
+        if (farFade <= 0.0) {
+            discard;
+        }
+    }
+
     // Лицевая сторона грани меша - та, куда смотрит нормаль вершины (у поверхности столбцов - вверх). С камеры над водой
     // обратная сторона (дальний склон горба воды, дальняя половина капли) не видна, иначе сквозь воду просвечивала бы её пена
     // Нормаль грани по производным позиции: у меша нормаль вершины столбца - "вверх" и на склоне горба
@@ -588,8 +602,8 @@ void fragment() {
 
     // Мягкий край у самой кромки: на нулевой толщине вода сливается с берегом
     float edge = clamp(depth / max(shoreFade, 0.001), 0.0, 1.0);
-    color = color * edge;
-    alpha = alpha * edge;
+    color = color * edge * farFade;
+    alpha = alpha * edge * farFade;
 
 #ifdef SR_DEFINE_TRANSPARENT_PASS
 #ifdef SR_VOLUMETRIC_FOG

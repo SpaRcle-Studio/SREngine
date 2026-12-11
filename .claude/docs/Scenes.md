@@ -100,7 +100,7 @@ use numeric depth: false
 
 Элементы:
 - `Sprite`: `material` из файла и `pixelsPerUnitMultiplier` 5.68 для текстуры `Engine/Textures/UI/Rounded Filled 512px Border.png`. Цвет — в материале, поэтому на каждый цвет свой `.mat` (см. «Материал»). Встроенный материал (`-v:mode -s:Embedded`) работает, но раздувает файл.
-- `TextMesh`: `text`, `fontSize`, `horizontalAlignment`/`verticalAlignment` (`Left|Center|Right`, `Top|Middle|Bottom`), `wordWrap`, материал `Engine/Materials/UI/text-mesh.mat` (белый).
+- `TextMesh`: `text`, `fontSize`, `horizontalAlignment`/`verticalAlignment` (`Left|Center|Right`, `Top|Middle|Bottom`), `wordWrap`, материал `Engine/Materials/UI/text-mesh.mat` (белый); перевод и разметка — `textId` и `richText` ([Localization.md](Localization.md)).
 - `UIButton` (образец — `Engine/Prefabs/Button.prefab`): объекты состояний `idle`/`hovered`/`pressed`/`selected`/`disabled` — включён только объект текущего состояния (заданные выключать в файле: `isEnabled false`). Подложка — `Sprite` на самой кнопке, `hovered`/`pressed` — дочерние спрайты на всё поле кнопки, подпись — дочерний `TextMesh` с `localPriority 2`.
 - `UIInputField`: `textComponent` — ссылка на дочерний `TextMesh`, `maxLength`, `deactivateOnSubmit`.
 - События (`UIButton::onClickEvents`, `UIInputField::onSubmitEvents`/`onValueChangedEvents`, `UIControl::onCancelEvents`): элементы `-k:i` → `-o:d` → `-o:object` (`-v:entityId` компонента `Behaviour`) и `-v:method -s:ИмяМетода`. Так кнопки вызывают методы скрипта без регистрации в коде.

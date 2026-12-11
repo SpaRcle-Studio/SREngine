@@ -263,7 +263,10 @@ vec3 skyBodies(vec3 viewDir, float pixelAngle) {
 }
 
 // Опорное тело из космоса: сфера WORLD_SHAPE и слой атмосферы. Видна там, где нет геометрии сцены
-// (за дальней плоскостью камеры). stars, disks - фон без атмосферы
+// (за дальней плоскостью камеры). stars, disks - фон без атмосферы.
+// Свой цвет поверхности - в шейдере, который подключает этот файл: он объявляет SKY_CUSTOM_REFERENCE_SURFACE и функцию
+//     vec4 skyReferenceSurface(vec3 up, float pixelMeters, float distance) - альбедо в направлении up от центра тела и доля,
+//     с которой оно заменяет SKY_REFERENCE_BODY; pixelMeters - размер пикселя на поверхности, distance - до неё (м)
 vec3 skySpaceView(vec3 viewDir, float pixelAngle, vec3 stars, vec3 disks, vec3 toPrimary, vec3 toSecondary) {
     vec3 origin = -WORLD_SHAPE.xyz;
     float radius = WORLD_SHAPE.w;
@@ -284,14 +287,22 @@ vec3 skySpaceView(vec3 viewDir, float pixelAngle, vec3 stars, vec3 disks, vec3 t
     vec3 normal = normalize(surfacePoint);
 
     float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
-    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE * atmoReflectedFromSpace() : 1.0;
 
     // оси сцены - оси опорного тела, поэтому узор вращается вместе с ним; полюс - +Y
     float pattern = skySurfacePattern(normal, vec3(0.0, 1.0, 0.0), SKY_REFERENCE_BODY.w, 0.0);
     // освещение как у ламбертовой поверхности в pcf-utils (CalculateShadow): вблизи на месте сферы появляется
     // рельеф тела, и в зоне перехода они должны совпадать по яркости
     float lit = max(dot(normal, toPrimary), 0.0);
-    vec3 surface = SKY_REFERENCE_BODY.rgb * pattern * SUN_COLOR * SUN_INTENSITY * lit;
+    vec3 albedo = SKY_REFERENCE_BODY.rgb * pattern;
+#ifdef SKY_CUSTOM_REFERENCE_SURFACE
+    if (coverage > 0.0) {
+        float surfaceDistance = min(tSurface, limbDistance);
+        vec4 custom = skyReferenceSurface(normal, pixelAngle * surfaceDistance, surfaceDistance);
+        albedo = mix(albedo, custom.rgb, custom.a);
+    }
+#endif
+    vec3 surface = albedo * (SUN_COLOR * SUN_INTENSITY * lit + SKY_COLOR * AMBIENT_INTENSITY);
 
     vec4 shell = atmoShell(origin, viewDir, tSurface, toPrimary, PRIMARY_SKY_ILLUMINANCE * primaryScale, toSecondary, SECONDARY_SKY_ILLUMINANCE * secondaryScale);
 
@@ -355,7 +366,7 @@ void fragment() {
 
     // Модель неба выше - плоский слой воздуха над камерой; с высоты (или без воздуха) - вид из космоса
     if (worldIsSphere()) {
-        float space = (atmoDensity() > 0.0) ? smoothstep(0.5, 2.5, worldCameraHeight() / atmoScaleHeight()) : 1.0;
+        float space = atmoSpaceFactor();
         if (space > 0.0) {
             vec3 spaceColor = skySpaceView(viewDir, pixelAngle, starField, disks, toPrimary, toSecondary);
             color = mix(color, spaceColor, space);

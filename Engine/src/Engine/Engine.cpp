@@ -63,8 +63,6 @@ namespace SR_CORE_NS {
             AddWindow(CreateMainWindow());
         }
 
-        m_localizationManager = new SR_UTILS_NS::Localization::LocalizationManager();
-
         m_renderContext = new SR_GRAPH_NS::RenderContext();
 
         SR_UTILS_NS::StoreUtils::Temp::SetPointer("Engine", this);
@@ -77,6 +75,10 @@ namespace SR_CORE_NS {
         const bool isAppOpenedByProjectFile = SR_UTILS_NS::CLIManager::Instance().IsAppOpenedByProjectFile();
         const bool isGame = SR_UTILS_NS::StoreUtils::Temp::GetBool("ApplicationIsGame");
         ProjectSettings::Ptr pSettings = isProjectPresent ? CoreResLoader::Load<ProjectSettings>(".srproject") : nullptr;
+
+        if (pSettings && !pSettings->localizationFolder.empty()) {
+            SR_UTILS_NS::LocalizationManager::Instance().Init(pSettings->localizationFolder.ToStringView());
+        }
 
         const bool isEditorEnabled = SR_UTILS_NS::Features::Instance().Enabled("Editor")
             && !SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::DisableEditor)

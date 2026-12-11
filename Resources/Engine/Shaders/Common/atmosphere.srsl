@@ -145,13 +145,54 @@ vec3 atmoLightRadiance(vec3 toLight, vec3 up, vec3 illuminance) {
     return illuminance * atmoLightTransmittance(dot(toLight, up)) * ATMO_ILLUMINANCE_SCALE;
 }
 
+// 0 - камера в воздухе, 1 - в космосе: выше 0.5..2.5 высоты атмосферы небо и дымка рисуются снаружи.
+// Та же граница - в DirectionalLight::UpdateLightParamsImpl
+float atmoSpaceFactor() {
+    if (!worldIsSphere()) {
+        return 0.0;
+    }
+    return (atmoDensity() > 0.0) ? smoothstep(0.5, 2.5, worldCameraHeight() / atmoScaleHeight()) : 1.0;
+}
+
+// 0 - в точке offset (относительно камеры) ночь, 1 - день; в воздухе - 1: сумерки считаются по камере
+float atmoPointDaylight(vec3 toLight, vec3 offset) {
+    return mix(1.0, smoothstep(-0.18, 0.02, dot(toLight, worldUp(offset))), atmoSpaceFactor());
+}
+
+// Радиация у поверхности в точке offset. В воздухе - как под камерой, из космоса - по высоте источника в самой точке
+vec3 atmoPointRadiance(vec3 toLight, vec3 offset, vec3 illuminance) {
+    vec3 fromAir = atmoLightRadiance(toLight, worldCameraUp(), illuminance);
+    float space = atmoSpaceFactor();
+    if (space <= 0.0) {
+        return fromAir;
+    }
+
+    float mu = dot(toLight, worldUp(offset));
+    vec2 column = atmoColumnAt(0.0);
+    vec3 depth = (atmoBetaR() * ATMO_HR * column.x + vec3(ATMO_BETA_M_EXT * ATMO_HM * column.y)) * atmoAirMass(mu);
+    vec3 fromSpace = illuminance * exp(-depth) * smoothstep(-0.18, 0.02, mu) * ATMO_ILLUMINANCE_SCALE;
+    return mix(fromAir, fromSpace, space);
+}
+
+// Доля рассеянного света луны, видимая из космоса: ночная сторона планеты издали чёрная
+float atmoReflectedFromSpace() {
+    return 1.0 - 0.92 * atmoSpaceFactor();
+}
+
+// Высота слоя атмосферы для камеры снаружи: высоты, подобранные для полёта в воздухе, на небольшой планете издали
+// были бы шаром толще неё самой
+float atmoShellScaleHeight(float radius) {
+    float altitude = max(worldCameraHeight(), 0.0);
+    return atmoScaleHeight() * mix(1.0, 0.22, smoothstep(0.6 * radius, 5.0 * radius, altitude));
+}
+
 // Атмосфера сферы мира снаружи (вид из космоса), численно вдоль луча. origin - камера относительно центра сферы,
 // tMax - до поверхности. Результат: rgb - рассеянный свет, a - пропускание по яркости
-vec3 atmoShellLightTransmittance(vec3 p, vec3 toLight, float radius) {
+vec3 atmoShellLightTransmittance(vec3 p, vec3 toLight, float radius, float scaleHeight) {
     float r = length(p);
     vec3 up = p / max(r, 1e-3);
     float mu = dot(up, toLight);
-    float h = max(r - radius, 0.0);
+    float h = max(r - radius, 0.0) * atmoScaleHeight() / scaleHeight;
 
     float ratio = radius / max(r, radius);
     float dip = sqrt(max(1.0 - ratio * ratio, 0.0));
@@ -164,7 +205,7 @@ vec3 atmoShellLightTransmittance(vec3 p, vec3 toLight, float radius) {
 
 vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 primaryIlluminance, vec3 toSecondary, vec3 secondaryIlluminance) {
     float radius = WORLD_SHAPE.w;
-    float scaleHeight = atmoScaleHeight();
+    float scaleHeight = atmoShellScaleHeight(radius);
     float top = radius + scaleHeight * 6.0;
 
     if (atmoDensity() <= 0.0) {
@@ -205,12 +246,27 @@ vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 prima
     vec3 inscatter = vec3(0.0);
     vec3 opticalDepth = vec3(0.0);
 
-    int samples = 10;
+    // Выборки сгущены там, где воздух плотнее: у камеры внутри слоя, у поверхности или у ближайшей к ней точки луча снаружи
+    bool isOutside = t0 > 0.0;
+    bool isSurface = tMax < 1e29;
+
+    int samples = 12;
     float segment = t1 - t0;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 12; i++) {
         float u = (float(i) + 0.5) / float(samples);
-        float t = t0 + segment * u * u;
-        float dt = segment * 2.0 * u / float(samples);
+        float place = u * u;
+        float share = 2.0 * u;
+        if (isOutside && isSurface) {
+            place = 1.0 - (1.0 - u) * (1.0 - u);
+            share = 2.0 * (1.0 - u);
+        }
+        else if (isOutside) {
+            float side = 2.0 * u - 1.0;
+            place = 0.5 + 0.5 * side * abs(side);
+            share = 2.0 * abs(side);
+        }
+        float t = t0 + segment * place;
+        float dt = segment * share / float(samples);
 
         vec3 p = origin + viewDir * t;
         float h = max(length(p) - radius, 0.0);
@@ -225,8 +281,8 @@ vec4 atmoShell(vec3 origin, vec3 viewDir, float tMax, vec3 toPrimary, vec3 prima
         vec3 scatterSecondary = betaR * densityR * phaseRSecondary + vec3(betaM * densityM * phaseMSecondary);
 
         inscatter += viewTransmittance * dt * (
-            scatterPrimary * primaryIlluminance * atmoShellLightTransmittance(p, toPrimary, radius)
-            + scatterSecondary * secondaryIlluminance * atmoShellLightTransmittance(p, toSecondary, radius));
+            scatterPrimary * primaryIlluminance * atmoShellLightTransmittance(p, toPrimary, radius, scaleHeight)
+            + scatterSecondary * secondaryIlluminance * atmoShellLightTransmittance(p, toSecondary, radius, scaleHeight));
     }
 
     vec3 transmittance = exp(-opticalDepth);

@@ -19,7 +19,6 @@
     "Engine/libs/Physics/inc/Physics/PhysX/",
     "Engine/libs/Utils/inc/Utils/Network/Asio/",
     "Engine/libs/Utils/inc/Utils/Web/",
-    "Engine/libs/Utils/inc/Utils/Localization/",
     "Engine/libs/Utils/inc/Utils/CommandManager/",
     "Engine/libs/Audio/inc/Audio/Impl/",
     "Engine/libs/Scripting/inc/Scripting/Old/",

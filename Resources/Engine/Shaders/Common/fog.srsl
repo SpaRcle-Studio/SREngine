@@ -143,12 +143,13 @@ vec4 renderFog(vec3 rayDir, float geometryDistance, float jitter) {
 
     // отраженный свет (луна) в тумане так же приглушен, как в небе и облаках
     float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
-    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? 0.35 * atmoReflectedFromSpace() : 1.0;
     // верх под камерой: туман вблизи, освещение и небо - как видит наблюдатель
     vec3 up = worldCameraUp();
 
-    vec3 primaryRadiance = atmoLightRadiance(toPrimary, up, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
-    vec3 secondaryRadiance = atmoLightRadiance(toSecondary, up, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
+    vec3 surfaceOffset = rayDir * sceneDistance;
+    vec3 primaryRadiance = atmoPointRadiance(toPrimary, surfaceOffset, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
+    vec3 secondaryRadiance = atmoPointRadiance(toSecondary, surfaceOffset, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
 
     float phasePrimary = atmoPhaseHG(dot(rayDir, toPrimary), g);
     float phaseSecondary = atmoPhaseHG(dot(rayDir, toSecondary), g);
@@ -156,7 +157,7 @@ vec4 renderFog(vec3 rayDir, float geometryDistance, float jitter) {
     // ambient: свет неба у горизонта в направлении взгляда - туман сливается с небом
     vec3 horizonSky = atmoSky(worldHorizonDir(rayDir, up, 0.05), up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
     vec3 zenithSky = atmoSky(up, up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
-    vec3 ambient = mix(zenithSky, horizonSky, fogLightParams.w) * fogColorParams.a;
+    vec3 ambient = mix(zenithSky, horizonSky, fogLightParams.w) * fogColorParams.a * atmoPointDaylight(toPrimary, surfaceOffset);
 
     int steps = int(fogWindParams.z);
     float marchLength = sceneDistance - startDistance;
@@ -239,15 +240,16 @@ vec4 renderFogToPoint(vec3 rayDir, float pointDistance) {
     vec3 toPrimary = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
     vec3 toSecondary = normalize(-SECONDARY_LIGHT_DIRECTION);
     float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
-    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? 0.35 : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? 0.35 * atmoReflectedFromSpace() : 1.0;
     vec3 up = worldCameraUp();
 
-    vec3 primaryRadiance = atmoLightRadiance(toPrimary, up, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
-    vec3 secondaryRadiance = atmoLightRadiance(toSecondary, up, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
+    vec3 surfaceOffset = rayDir * pointDistance;
+    vec3 primaryRadiance = atmoPointRadiance(toPrimary, surfaceOffset, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
+    vec3 secondaryRadiance = atmoPointRadiance(toSecondary, surfaceOffset, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
 
     vec3 horizonSky = atmoSky(worldHorizonDir(rayDir, up, 0.05), up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
     vec3 zenithSky = atmoSky(up, up, PRIMARY_DISK_PARAMS, SECONDARY_DISK_PARAMS, DIRECTIONAL_LIGHT_DIRECTION, PRIMARY_SKY_ILLUMINANCE, SECONDARY_LIGHT_DIRECTION, SECONDARY_SKY_ILLUMINANCE);
-    vec3 ambient = mix(zenithSky, horizonSky, fogLightParams.w) * fogColorParams.a;
+    vec3 ambient = mix(zenithSky, horizonSky, fogLightParams.w) * fogColorParams.a * atmoPointDaylight(toPrimary, surfaceOffset);
 
     float g = fogLightParams.x;
     vec3 light = primaryRadiance * atmoPhaseHG(dot(rayDir, toPrimary), g) * fogLightParams.y;
@@ -290,13 +292,13 @@ vec4 renderAerialPerspective(vec3 rayDir, float surfaceDistance) {
     vec3 transmittance = exp(-tau);
     vec3 scatteredFraction = (1.0 - transmittance) / max(tau, vec3(1e-7));
 
-    vec3 up = worldCameraUp();
+    vec3 surfaceOffset = rayDir * surfaceDistance;
     vec3 toPrimary = normalize(-DIRECTIONAL_LIGHT_DIRECTION);
     vec3 toSecondary = normalize(-SECONDARY_LIGHT_DIRECTION);
 
     // как atmoSky: отраженный свет (луна) рассеивается слабее
     float primaryScale = PRIMARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
-    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE : 1.0;
+    float secondaryScale = SECONDARY_DISK_PARAMS.z > 0.5 ? ATMO_REFLECTED_SKY_SCALE * atmoReflectedFromSpace() : 1.0;
 
     float cosPrimary = dot(rayDir, toPrimary);
     float cosSecondary = dot(rayDir, toSecondary);
@@ -304,8 +306,8 @@ vec4 renderAerialPerspective(vec3 rayDir, float surfaceDistance) {
     vec3 scatterPrimary = tauRayleigh * atmoPhaseRayleigh(cosPrimary) + vec3(ATMO_BETA_M * depth.y * atmoPhaseHG(cosPrimary, ATMO_MIE_G));
     vec3 scatterSecondary = tauRayleigh * atmoPhaseRayleigh(cosSecondary) + vec3(ATMO_BETA_M * depth.y * atmoPhaseHG(cosSecondary, ATMO_MIE_G));
 
-    vec3 inscatter = scatterPrimary * scatteredFraction * atmoLightRadiance(toPrimary, up, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
-    inscatter += scatterSecondary * scatteredFraction * atmoLightRadiance(toSecondary, up, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
+    vec3 inscatter = scatterPrimary * scatteredFraction * atmoPointRadiance(toPrimary, surfaceOffset, PRIMARY_SKY_ILLUMINANCE) * primaryScale;
+    inscatter += scatterSecondary * scatteredFraction * atmoPointRadiance(toSecondary, surfaceOffset, SECONDARY_SKY_ILLUMINANCE) * secondaryScale;
     inscatter += ATMO_NIGHT_GLOW * (1.0 - transmittance);
 
     // Пропускание в буфере одно на пиксель - по яркости. Синий гасится сильнее, но и рассеивается сильнее,

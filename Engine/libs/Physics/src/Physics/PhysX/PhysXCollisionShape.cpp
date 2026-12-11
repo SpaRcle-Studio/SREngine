@@ -247,25 +247,16 @@ namespace SR_PTYPES_NS {
             SR_UTILS_NS::VertexLayoutDescription().AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
         );
 
-        auto&& indices = pRawMesh->GetIndices(meshId);
-        std::vector<physx::PxVec3> pxVertices;
-        pxVertices.resize(indices.size());
-
-        for (uint32_t i = 0; i < indices.size(); ++i) {
-            const uint64_t vertexIndex = indices[i];
-            const SR_MATH_NS::FVector3* vertices = static_cast<const SR_MATH_NS::FVector3*>(buffer.GetRawData());
-            pxVertices[i] = *reinterpret_cast<const physx::PxVec3*>(&vertices[vertexIndex]);
-        }
-
         auto&& pPhysics = GetShape()->GetRigidbody()->GetLibrary<PhysXLibraryImpl>()->GetPxPhysics();
 
         const physx::PxTolerancesScale scale = pPhysics->getTolerancesScale();
         physx::PxCooking* cooking = PxCreateCooking(0, pPhysics->getFoundation(), physx::PxCookingParams(scale)); /// PxU32 /*version*/
 
         physx::PxConvexMeshDesc convexDesc;
-        convexDesc.points.count = pRawMesh->GetIndicesCount(meshId);
-        convexDesc.points.stride = sizeof(physx::PxVec3);
-        convexDesc.points.data = &pxVertices[0];
+        convexDesc.points.count = pRawMesh->GetVerticesCount(meshId);
+        /// позиция в буфере вершин выровнена до 16 байт
+        convexDesc.points.stride = static_cast<physx::PxU32>(buffer.layout.GetStride());
+        convexDesc.points.data = buffer.GetRawData();
         convexDesc.flags = physx::PxConvexFlag::eCOMPUTE_CONVEX;
 
         physx::PxConvexMesh* convexMesh = nullptr;
@@ -354,23 +345,16 @@ namespace SR_PTYPES_NS {
         );
 
         auto&& indices = pRawMesh->GetIndices(meshId);
-        std::vector<physx::PxVec3> pxVertices;
-        pxVertices.resize(indices.size());
-
-        for (uint32_t i = 0; i < indices.size(); ++i) {
-            const uint64_t vertexIndex = indices[i];
-            const SR_MATH_NS::FVector3* vertices = static_cast<const SR_MATH_NS::FVector3*>(buffer.GetRawData());
-            pxVertices[i] = *reinterpret_cast<const physx::PxVec3*>(&vertices[vertexIndex]);
-        }
 
         physx::PxTriangleMeshDesc meshDesc;
-        meshDesc.points.count = pRawMesh->GetIndicesCount(meshId);
-        meshDesc.points.stride = sizeof(physx::PxVec3);
-        meshDesc.points.data = &pxVertices[0];
+        meshDesc.points.count = pRawMesh->GetVerticesCount(meshId);
+        /// позиция в буфере вершин выровнена до 16 байт
+        meshDesc.points.stride = static_cast<physx::PxU32>(buffer.layout.GetStride());
+        meshDesc.points.data = buffer.GetRawData();
 
         meshDesc.triangles.count = pRawMesh->GetIndicesCount(meshId) / 3;
         meshDesc.triangles.stride = 3 * sizeof(uint32_t);
-        meshDesc.triangles.data = &indices[0];
+        meshDesc.triangles.data = indices.data();
 
         auto&& pPhysics = GetShape()->GetRigidbody()->GetLibrary<PhysXLibraryImpl>()->GetPxPhysics();
 

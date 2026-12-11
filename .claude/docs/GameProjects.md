@@ -12,7 +12,7 @@
 
 ```
 <Project>/
-  .srproject              ProjectSettings (sra): projectName, mainScene, packages, enableCppScripts, buildExcludedPaths, buildProfiles, networkVersion
+  .srproject              ProjectSettings (sra): projectName, mainScene, packages, enableCppScripts, buildExcludedPaths, buildProfiles, networkVersion, localizationFolder
   Resources/
     as.predefined         объявления API для скриптов, генерирует движок, руками не править
     <Project>/...         ресурсы игры (Scenes, Scripts, Shaders, Prefabs, Materials)
