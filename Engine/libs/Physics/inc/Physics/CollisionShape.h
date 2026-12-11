@@ -102,6 +102,9 @@ namespace SR_PTYPES_NS {
         void SwapCustomTriangleMeshVertices(SR_HTYPES_NS::FastMemoryArray<SR_MATH_NS::FVector3>& vertices);
 
         void SwapBoxes(SR_HTYPES_NS::FastMemoryArray<SR_MATH_NS::AABB>& boxes);
+        /// Коробки формы Boxes3D в осях объекта
+        /// @method
+        void SetBoxes(const SR_UTILS_NS::Vector<SR_MATH_NS::AABB>& boxes);
         SR_NODISCARD const SR_HTYPES_NS::FastMemoryArray<SR_MATH_NS::AABB>& GetBoxes() const { return m_boxes; }
 
         SR_NODISCARD SR_MATH_NS::FVector3 GetCenter() const noexcept { return m_center; }

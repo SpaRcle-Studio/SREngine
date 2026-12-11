@@ -26,6 +26,7 @@ namespace SR_SCRIPTING_NS {
         std::array<asIScriptFunction*, MaxDepth> functions = { };
         std::array<TracyCZoneCtx, MaxDepth> zones = { };
         uint32_t depth = 0;
+        asUINT nestCount = 0;
     };
 
     struct AngelScriptProfiler::ExecutionStack {
@@ -58,7 +59,9 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        stack.executions[stack.count].depth = 0;
+        auto&& execution = stack.executions[stack.count];
+        execution.depth = 0;
+        pContext->IsNested(&execution.nestCount);
         ++stack.count;
 
         pContext->SetLineCallback(asFUNCTION(AngelScriptProfiler::LineCallback), this, asCALL_CDECL);
@@ -90,6 +93,14 @@ namespace SR_SCRIPTING_NS {
     }
 
     void AngelScriptProfiler::OnLine(asIScriptContext* pContext, Execution& execution) {
+        /// Вложенный вызов (asIScriptContext::PushState: нативный код создаёт или копирует скриптовый объект) идёт внутри
+        /// нативных зон, а о его конце контекст не сообщает: открытая здесь зона закрылась бы после них
+        asUINT nestCount = 0;
+        pContext->IsNested(&nestCount);
+        if (nestCount > execution.nestCount) {
+            return;
+        }
+
         /// Уровни стека считаются от дна: у открытых зон тот же порядок, что у вызовов
         const uint32_t size = pContext->GetCallstackSize();
 

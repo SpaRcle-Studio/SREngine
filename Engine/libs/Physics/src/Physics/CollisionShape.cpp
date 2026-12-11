@@ -394,4 +394,12 @@ namespace SR_PTYPES_NS {
         std::swap(m_boxes, boxes);
         OnShapeDirty();
     }
+
+    void CollisionShape::SetBoxes(const SR_UTILS_NS::Vector<SR_MATH_NS::AABB>& boxes) {
+        m_boxes.resize(boxes.size());
+        for (uint32_t i = 0; i < boxes.size(); ++i) {
+            m_boxes[i] = boxes[i];
+        }
+        OnShapeDirty();
+    }
 }

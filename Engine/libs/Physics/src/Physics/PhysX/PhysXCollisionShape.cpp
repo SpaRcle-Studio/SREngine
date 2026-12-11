@@ -27,6 +27,7 @@ namespace SR_PTYPES_NS {
         const bool isNeedReCreate = m_shapes.empty()
                 || GetShape()->GetType() != m_currentShapeType
                 || GetShape()->GetBounds() != m_currentBounds
+                || GetShape()->GetType() == ShapeType::Boxes3D
                 || ((GetShape()->GetType() == ShapeType::Convex3D || GetShape()->GetType() == ShapeType::TriangleMesh3D) && customTriangleMesh.isDirty);
 
         m_currentShapeType = GetShape()->GetType();
@@ -92,7 +93,7 @@ namespace SR_PTYPES_NS {
                     auto&& boxes = GetShape()->GetBoxes();
                     m_shapes.resize(boxes.size());
                     for (size_t i = 0; i < boxes.size(); ++i) {
-                        m_shapes[i] = pPhysics->createShape(physx::PxBoxGeometry(SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetSize())), *pMaterial, true);
+                        m_shapes[i] = pPhysics->createShape(physx::PxBoxGeometry(SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetExtends())), *pMaterial, true);
                     }
                     break;
                 }
@@ -198,14 +199,15 @@ namespace SR_PTYPES_NS {
             }
             case ShapeType::Boxes3D: {
                 auto&& boxes = GetShape()->GetBoxes();
+                /// Новый набор коробок уже задан, а формы пересоздаст только следующий UpdateShape
+                if (boxes.size() != m_shapes.size()) {
+                    break;
+                }
                 for (size_t i = 0; i < boxes.size(); ++i) {
-                    if (i >= m_shapes.size()) {
-                        SR_ERROR("PhysXCollisionShape::UpdateMatrix() : shape index out of range! Index: {}, Shapes count: {}"_format(i, m_shapes.size()));
-                        break;
-                    }
-                    physx::PxTransform localPose(translation + SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetPosition()), rotation);
+                    const physx::PxVec3 center = SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetCenter());
+                    physx::PxTransform localPose(translation + rotation.rotate(center), rotation);
                     m_shapes[i]->setLocalPose(localPose);
-                    m_shapes[i]->setGeometry(physx::PxBoxGeometry(SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetSize())));
+                    m_shapes[i]->setGeometry(physx::PxBoxGeometry(SR_PHYSICS_UTILS_NS::FV3ToPxV3(boxes[i].GetExtends())));
                 }
                 break;
             }
