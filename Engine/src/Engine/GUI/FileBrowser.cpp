@@ -8,6 +8,7 @@
 #include <Engine/GUI/EditorGUI.h>
 #include <Engine/GUI/FileBrowser.h>
 #include <Engine/GUI/FluxEditor/FluxEditor.h>
+#include <Engine/GUI/AnimationEditor/AnimationEditor.h>
 #include <Engine/GUI/TextureInspector.h>
 #include <Engine/GUI/RawMeshInspector.h>
 #include <Engine/GUI/AssetInspector.h>
@@ -577,6 +578,12 @@ namespace SR_CORE_NS::GUI {
             else if (SR_HTYPES_NS::RawMesh::GetMetaStatic()->HasExtension(extension)) {
                 if (auto&& pInspector = GetManager()->GetWidget<RawMeshInspector>()) {
                     pInspector->Inspect(path);
+                }
+                return;
+            }
+            else if (SR_ANIMATIONS_NS::AnimationClip::GetMetaStatic()->HasExtension(extension)) {
+                if (auto&& pEditor = GetManager()->GetWidget<AnimationEditor>()) {
+                    SR_MAYBE_UNUSED const bool isOpened = pEditor->OpenFile(path);
                 }
                 return;
             }

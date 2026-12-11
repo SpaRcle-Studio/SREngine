@@ -97,6 +97,58 @@ namespace SR_SCRIPTING_NS {
         }
     }
 
+    void ScriptSystem::RescanResources() {
+        SR_TRACY_ZONE;
+
+        if (!m_isInit) {
+            return;
+        }
+
+        auto&& rescanFn = [this](SR_UTILS_NS::Task::AtomicState&) {
+            SR_UTILS_NS::Vector<SR_UTILS_NS::Path> removedFiles;
+            SR_UTILS_NS::Vector<SR_UTILS_NS::String> addedFiles;
+
+            {
+                SR_LOCK_GUARD;
+
+                for (auto&& knownPath : m_knownFiles) {
+                    if (!knownPath.IsFile()) {
+                        removedFiles.emplace_back(knownPath);
+                    }
+                }
+
+                SR_UTILS_NS::Path unresolvedPath;
+                SR_UTILS_NS::VFS::Instance().Enumerate(CoreResLoader::GetResPath(), [this, &addedFiles, &unresolvedPath](const SR_UTILS_NS::VFSEntry& entry) {
+                    if (entry.type != SR_UTILS_NS::FSItemType::File) {
+                        return;
+                    }
+                    unresolvedPath = SR_UTILS_NS::Path(entry.fullPath);
+                    SR_UTILS_NS::VFS::Instance().UnResolvePath(unresolvedPath);
+                    if (m_knownFiles.count(unresolvedPath) == 0) {
+                        addedFiles.emplace_back(SR_UTILS_NS::String(entry.fullPath));
+                    }
+                }, true);
+            }
+
+            for (auto&& path : removedFiles) {
+                HandleFileEvent(path.ToStringView());
+            }
+
+            for (auto&& path : addedFiles) {
+                HandleFileEvent(path);
+            }
+        };
+
+        if (SR_PLATFORM_NS::IsSupportThreads()) {
+            const auto taskId = SR_UTILS_NS::TaskManager::Instance().ExecuteAsync(rescanFn, SR_UTILS_NS::TaskPriority::High);
+            SR_UTILS_NS::TaskManager::Instance().SetDescription(taskId, "Scripts rescan");
+        }
+        else {
+            SR_UTILS_NS::Task::AtomicState state;
+            rescanFn(state);
+        }
+    }
+
     void ScriptSystem::HandleFileSystemEvent(const SR_UTILS_NS::SubscriptionMessage& message, SR_UTILS_NS::FileSystemWatcher::EventType eventType) {
         SR_LOCK_GUARD;
         auto path = message.GetPathRef(SR_UTILS_NS::FileSystemWatcher::FILE_MSG_ID);

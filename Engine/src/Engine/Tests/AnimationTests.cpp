@@ -430,6 +430,34 @@ namespace SR_CORE_NS::Tests {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
+        if (!TestCurveInterpolation()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestAuthoredClip()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestClipEvents()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestSyncMarkers()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestRootMotion()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestPoseCurves()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestPropertyAccess()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
         return SR_UTILS_NS::TestExecutionResult::Success;
     }
 
@@ -1854,6 +1882,370 @@ namespace SR_CORE_NS::Tests {
                 SR_ERROR("AnimationTest::TestKeysPool() : keys of different ranges overlap!");
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestCurveInterpolation() const {
+        SR_ANIMATIONS_NS::AnimationCurve curve;
+        curve.keys.emplace_back(0.f, 0.f, SR_ANIMATIONS_NS::AnimationInterpolation::Constant);
+        curve.keys.emplace_back(1.f, 2.f, SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        curve.keys.emplace_back(2.f, 4.f, SR_ANIMATIONS_NS::AnimationInterpolation::Cubic);
+        curve.keys.emplace_back(3.f, 6.f, SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+
+        if (!SR_EQUALS(curve.Evaluate(0.5f), 0.f) || !SR_EQUALS(curve.Evaluate(1.5f), 3.f)) {
+            SR_ERROR("AnimationTest::TestCurveInterpolation() : wrong constant or linear segment!");
+            return false;
+        }
+
+        /// у ключей нулевые тангенты: кривая Эрмита на четверти отрезка проходит 0.15625 его высоты
+        if (!SR_EQUALS(curve.Evaluate(2.25f), 4.3125f) || !SR_EQUALS(curve.Evaluate(2.5f), 5.f)) {
+            SR_ERROR("AnimationTest::TestCurveInterpolation() : wrong cubic segment!");
+            return false;
+        }
+
+        if (!SR_EQUALS(curve.Evaluate(-1.f), 0.f) || !SR_EQUALS(curve.Evaluate(5.f), 6.f) || !SR_EQUALS(curve.GetDuration(), 3.f)) {
+            SR_ERROR("AnimationTest::TestCurveInterpolation() : time outside of the keys must give the edge keys!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationCurve peak;
+        peak.keys.emplace_back(0.f, 0.f, SR_ANIMATIONS_NS::AnimationInterpolation::Auto);
+        peak.keys.emplace_back(1.f, 1.f, SR_ANIMATIONS_NS::AnimationInterpolation::Auto);
+        peak.keys.emplace_back(2.f, 0.f, SR_ANIMATIONS_NS::AnimationInterpolation::Auto);
+
+        for (const float_t time : std::array<float_t, 4> { 0.25f, 0.75f, 1.25f, 1.75f }) {
+            if (peak.Evaluate(time) > 1.f) {
+                SR_ERROR("AnimationTest::TestCurveInterpolation() : auto tangents must not overshoot the extremum!");
+                return false;
+            }
+        }
+
+        if (!SR_EQUALS(SR_ANIMATIONS_NS::AnimationCurveUtils::AutoTangent(0.f, 0.f, 1.f, 1.f, 2.f, 2.f), 1.f) ||
+            !SR_EQUALS(SR_ANIMATIONS_NS::AnimationCurveUtils::AutoTangent(0.f, 0.f, 1.f, 1.f, 2.f, 0.f), 0.f)
+        ) {
+            SR_ERROR("AnimationTest::TestCurveInterpolation() : wrong auto tangent!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestAuthoredClip() const {
+        SR_ANIMATIONS_NS::AnimationClipData::Ptr pClip = new SR_ANIMATIONS_NS::AnimationClipData();
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationBoneTrack> tracks;
+        auto&& track = tracks.emplace_back();
+        track.bone = "Bone";
+        track.translation.keys.emplace_back(1.f, SR_MATH_NS::FVector3(2.f, 0.f, 0.f), SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        track.translation.keys.emplace_back(0.f, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), SR_ANIMATIONS_NS::AnimationInterpolation::Cubic);
+        track.rotation.keys.emplace_back(0.f, SR_MATH_NS::Quaternion::Identity(), SR_ANIMATIONS_NS::AnimationInterpolation::Constant);
+        track.rotation.keys.emplace_back(1.f, SR_MATH_NS::Quaternion::AngleAxis(90.f, SR_MATH_NS::FVector3(0.f, 1.f, 0.f)), SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+
+        pClip->SetBoneTracks(std::move(tracks));
+        pClip->SetSource(SR_ANIMATIONS_NS::AnimationClipSource::Authored);
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationPropertyCurve> curves;
+        curves.emplace_back().curve.keys.emplace_back(3.f, 1.f, SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        pClip->SetPropertyCurves(std::move(curves));
+
+        auto&& pChannels = pClip->GetChannels(nullptr);
+        if (!pChannels || pChannels->size() != 2) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : authored tracks must give a channel per curve!");
+            return false;
+        }
+
+        auto&& translation = (*pChannels)[0];
+        auto&& rotation = (*pChannels)[1];
+        if (translation.GetType() != SR_ANIMATIONS_NS::AnimationChannelType::Translation || !translation.HasBoneIndex() || translation.GetChannelName() != "Bone" ||
+            rotation.GetType() != SR_ANIMATIONS_NS::AnimationChannelType::Rotation
+        ) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : wrong channels of the authored track!");
+            return false;
+        }
+
+        uint32_t hint = 0;
+        if (!SR_EQUALS(translation.SampleVector(0.25f, hint).x, 0.3125f) || !SR_EQUALS(translation.SampleVector(1.f, hint).x, 2.f)) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : keys must be sorted and sampled with their interpolation!");
+            return false;
+        }
+
+        if (!rotation.SampleRotation(0.5f, hint).IsEquals(SR_MATH_NS::Quaternion::Identity(), 1e-5f)) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : constant rotation segment must keep the key!");
+            return false;
+        }
+
+        if (!SR_EQUALS(pClip->GetCurvesDuration(), 3.f)) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : property curves must extend the clip duration!");
+            return false;
+        }
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationVectorKey> keys;
+        for (uint32_t i = 0; i <= 10; ++i) {
+            const float_t time = static_cast<float_t>(i) * 0.1f;
+            keys.emplace_back(time, SR_MATH_NS::FVector3(time < 0.5f ? time : 1.f - time, 0.f, 0.f), SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        }
+
+        SR_ANIMATIONS_NS::AnimationCurveUtils::ReduceLinear(keys, 1e-4f);
+        if (keys.size() != 3 || !SR_EQUALS(keys[1].time, 0.5f)) {
+            SR_ERROR("AnimationTest::TestAuthoredClip() : linear reduction must keep only the edges and the break!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestClipEvents() const {
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationClipEvent> events;
+        for (const float_t time : std::array<float_t, 3> { 0.f, 0.5f, 1.f }) {
+            auto&& event = events.emplace_back();
+            event.time = time;
+            event.name = "Step";
+        }
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationEvent> output;
+        auto&& collect = [&](float_t from, float_t delta, bool isLooping, float_t weight) {
+            output.clear();
+            SR_ANIMATIONS_NS::AnimationClipEventsUtils::Collect(events, from, delta, 1.f, isLooping, weight, output);
+            return static_cast<uint32_t>(output.size());
+        };
+
+        if (collect(0.f, 0.25f, true, 1.f) != 1 || collect(0.25f, 0.25f, true, 1.f) != 0 || collect(0.25f, 0.3f, true, 1.f) != 1 || collect(0.f, 0.5f, true, 1.f) != 1) {
+            SR_ERROR("AnimationTest::TestClipEvents() : event must fire once at the start of its interval!");
+            return false;
+        }
+
+        if (collect(0.9f, 0.2f, true, 1.f) != 2) {
+            SR_ERROR("AnimationTest::TestClipEvents() : events at the end and at the start of the loop must fire on wrap!");
+            return false;
+        }
+
+        if (collect(0.9f, 0.2f, false, 1.f) != 1 || collect(1.f, 0.2f, false, 1.f) != 0) {
+            SR_ERROR("AnimationTest::TestClipEvents() : once clip must fire the last event once!");
+            return false;
+        }
+
+        if (collect(0.6f, -0.2f, true, 1.f) != 1 || collect(0.6f, 5.f, true, 1.f) != 3) {
+            SR_ERROR("AnimationTest::TestClipEvents() : wrong events of reverse or long playback!");
+            return false;
+        }
+
+        events[1].minWeight = 0.5f;
+        if (collect(0.4f, 0.2f, true, 0.3f) != 0 || collect(0.4f, 0.2f, true, 0.6f) != 1 || collect(0.f, 0.25f, true, 0.f) != 0) {
+            SR_ERROR("AnimationTest::TestClipEvents() : event must not fire below its weight!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestSyncMarkers() const {
+        auto&& makeMarkers = [](std::span<const float_t> times, std::span<const char* const> names) {
+            SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationSyncMarker> markers;
+            for (uint32_t i = 0; i < times.size(); ++i) {
+                auto&& marker = markers.emplace_back();
+                marker.time = times[i];
+                marker.name = names[i];
+            }
+            return markers;
+        };
+
+        SR_ANIMATIONS_NS::AnimationSyncTrack walk;
+        walk.Build(makeMarkers(std::array<float_t, 2> { 0.5f, 0.f }, std::array<const char*, 2> { "Right", "Left" }), 1.f);
+
+        SR_ANIMATIONS_NS::AnimationSyncTrack run;
+        run.Build(makeMarkers(std::array<float_t, 4> { 0.f, 0.5f, 1.f, 1.5f }, std::array<const char*, 4> { "Left", "Right", "Left", "Right" }), 2.f);
+
+        auto&& position = walk.GetPosition(0.25f);
+        if (position.previous != "Left" || position.next != "Right" || !SR_EQUALS(position.fraction, 0.5f)) {
+            SR_ERROR("AnimationTest::TestSyncMarkers() : wrong position between markers!");
+            return false;
+        }
+
+        float_t phase = 0.f;
+        if (!run.FindPhase(position, 0.6f, phase) || !SR_EQUALS(phase, 0.625f) || !run.FindPhase(position, 0.05f, phase) || !SR_EQUALS(phase, 0.125f)) {
+            SR_ERROR("AnimationTest::TestSyncMarkers() : follower must take the nearest matching interval!");
+            return false;
+        }
+
+        auto&& wrapped = walk.GetPosition(0.75f);
+        if (wrapped.previous != "Right" || wrapped.next != "Left" || !run.FindPhase(wrapped, 0.9f, phase) || !SR_EQUALS(phase, 0.875f)) {
+            SR_ERROR("AnimationTest::TestSyncMarkers() : wrong interval through the end of the loop!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationSyncPosition unknown;
+        unknown.previous = "Jump";
+        unknown.next = "Land";
+        if (run.FindPhase(unknown, 0.f, phase) || run.FindPhase(SR_ANIMATIONS_NS::AnimationSyncPosition(), 0.f, phase)) {
+            SR_ERROR("AnimationTest::TestSyncMarkers() : position without matching markers must not be found!");
+            return false;
+        }
+
+        if (!SR_EQUALS(SR_ANIMATIONS_NS::AnimationClipEventsUtils::PhaseDelta(0.9f, 0.1f, 1.f), 0.2f) ||
+            !SR_EQUALS(SR_ANIMATIONS_NS::AnimationClipEventsUtils::PhaseDelta(0.1f, 0.9f, 0.f), -0.2f)
+        ) {
+            SR_ERROR("AnimationTest::TestSyncMarkers() : wrong phase delta!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestRootMotion() const {
+        SR_ANIMATIONS_NS::KeysPool pool(4);
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationChannel> channels;
+        channels.resize(2);
+
+        auto&& translationKeys = pool.AllocateUnionKeys(2);
+        translationKeys[0].time = 0.f;
+        translationKeys[0].data.translation = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+        translationKeys[1].time = 1.f;
+        translationKeys[1].data.translation = SR_MATH_NS::FVector3(2.f, 2.f, 1.f);
+        channels[0].SetKeys(translationKeys);
+        channels[0].SetType(SR_ANIMATIONS_NS::AnimationChannelType::Translation);
+
+        auto&& rotationKeys = pool.AllocateUnionKeys(2);
+        rotationKeys[0].time = 0.f;
+        rotationKeys[0].data.rotation = SR_MATH_NS::Quaternion::Identity();
+        rotationKeys[1].time = 1.f;
+        rotationKeys[1].data.rotation = SR_MATH_NS::Quaternion::AngleAxis(90.f, SR_MATH_NS::FVector3(0.f, 1.f, 0.f));
+        channels[1].SetKeys(rotationKeys);
+        channels[1].SetType(SR_ANIMATIONS_NS::AnimationChannelType::Rotation);
+
+        const SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationRootMotionParent> parents;
+
+        SR_ANIMATIONS_NS::AnimationRootMotionBinding horizontal;
+        horizontal.Build(SR_ANIMATIONS_NS::AnimationRootMotionMode::Horizontal, false, 1, 0, SR_ID_INVALID,
+            SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity(), parents, channels);
+
+        const SR_MATH_NS::FVector3 expected(1.f, 0.f, 0.5f);
+        if (!horizontal.Extract(channels, 0.f, 0.5f, 1.f, true).translation.IsEquals(expected, 1e-5f) ||
+            !horizontal.Extract(channels, 0.75f, 0.5f, 1.f, true).translation.IsEquals(expected, 1e-5f)
+        ) {
+            SR_ERROR("AnimationTest::TestRootMotion() : wrong horizontal motion of the bone, including the loop wrap!");
+            return false;
+        }
+
+        if (!horizontal.Extract(channels, 0.75f, 0.5f, 1.f, false).translation.IsEquals(SR_MATH_NS::FVector3(0.5f, 0.f, 0.25f), 1e-5f)) {
+            SR_ERROR("AnimationTest::TestRootMotion() : once clip must stop the motion at its end!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationPose pose;
+        pose.SetBonesCount(2);
+        pose.GetTranslations()[1] = SR_MATH_NS::FVector3(1.f, 1.f, 0.5f);
+        horizontal.Remove(pose);
+
+        if (!pose.GetTranslations()[1].IsEquals(SR_MATH_NS::FVector3(0.f, 1.f, 0.f), 1e-5f)) {
+            SR_ERROR("AnimationTest::TestRootMotion() : extracted motion must be removed from the bone keeping the vertical axis!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationRootMotionBinding rotation;
+        rotation.Build(SR_ANIMATIONS_NS::AnimationRootMotionMode::None, true, 1, 0, 1,
+            SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity(), parents, channels);
+
+        auto&& motion = rotation.Extract(channels, 0.f, 1.f, 1.f, false);
+        if (!motion.rotation.IsEquals(SR_MATH_NS::Quaternion::AngleAxis(90.f, SR_MATH_NS::FVector3(0.f, 1.f, 0.f)), 1e-4f) ||
+            !motion.translation.IsEquals(SR_MATH_NS::FVector3::Zero(), 1e-5f)
+        ) {
+            SR_ERROR("AnimationTest::TestRootMotion() : wrong extracted rotation!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestPoseCurves() const {
+        SR_ANIMATIONS_NS::AnimationPose first;
+        first.SetBonesCount(1);
+        first.SetCurvesCount(1);
+
+        SR_ANIMATIONS_NS::AnimationPose second;
+        second.SetBonesCount(1);
+        second.SetCurvesCount(1);
+        second.SetCurve(0, 4.f, 1.f);
+
+        SR_ANIMATIONS_NS::AnimationRootMotion motion;
+        motion.translation = SR_MATH_NS::FVector3(4.f, 0.f, 0.f);
+        second.SetRootMotion(motion);
+
+        first.BlendTo(second, 0.25f, SR_ANIMATIONS_NS::QuaternionBlendMode::Nlerp);
+        if (!SR_EQUALS(first.GetCurveValues()[0], 1.f) || !SR_EQUALS(first.GetCurveWeights()[0], 0.25f) || !SR_EQUALS(first.GetRootMotion().translation.x, 1.f)) {
+            SR_ERROR("AnimationTest::TestPoseCurves() : property values and root motion must blend with the bones!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationPose masked;
+        masked.SetBonesCount(1);
+        masked.SetCurvesCount(1);
+        masked.SetCurve(0, 2.f, 1.f);
+
+        SR_ANIMATIONS_NS::AnimationPose layer;
+        layer.SetBonesCount(1);
+        layer.SetCurvesCount(1);
+
+        const SR_UTILS_NS::Vector<float_t> boneWeights = { 0.f };
+        masked.BlendTo(layer, 1.f, boneWeights, SR_ANIMATIONS_NS::QuaternionBlendMode::Nlerp);
+        if (!SR_EQUALS(masked.GetCurveValues()[0], 2.f)) {
+            SR_ERROR("AnimationTest::TestPoseCurves() : layer without the property must not override it!");
+            return false;
+        }
+
+        SR_ANIMATIONS_NS::AnimationPose copy;
+        copy.CopyFrom(second);
+        if (copy.GetCurvesCount() != 1 || !SR_EQUALS(copy.GetCurveValues()[0], 4.f) || !SR_EQUALS(copy.GetRootMotion().translation.x, 4.f)) {
+            SR_ERROR("AnimationTest::TestPoseCurves() : copy must keep the properties and root motion!");
+            return false;
+        }
+
+        copy.MakeAdditive(first);
+        if (!SR_EQUALS(copy.GetCurveValues()[0], 3.f) || !copy.GetRootMotion().IsIdentity()) {
+            SR_ERROR("AnimationTest::TestPoseCurves() : additive pose must keep the property difference without root motion!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool AnimationTest::TestPropertyAccess() const {
+        SR_ANIMATIONS_NS::AnimationClipData::Ptr pClip = new SR_ANIMATIONS_NS::AnimationClipData();
+
+        const std::array<SR_UTILS_NS::StringAtom, 1> speedPath = { "speed" };
+        float_t value = 0.f;
+
+        if (!SR_ANIMATIONS_NS::AnimationPropertyAccess::Read(*pClip, speedPath, value) || !SR_EQUALS(value, 1.f) ||
+            !SR_ANIMATIONS_NS::AnimationPropertyAccess::Write(*pClip, speedPath, 2.5f) || !SR_EQUALS(pClip->GetSpeed(), 2.5f)
+        ) {
+            SR_ERROR("AnimationTest::TestPropertyAccess() : float property is not written through reflection!");
+            return false;
+        }
+
+        SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::AnimationNoneState> pState = SRNew<SR_ANIMATIONS_NS::AnimationNoneState>();
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> fieldPath;
+        SR_ANIMATIONS_NS::AnimationPropertyAccess::SplitPath("editorPosition.y", '.', fieldPath);
+
+        if (fieldPath.size() != 2 || !SR_ANIMATIONS_NS::AnimationPropertyAccess::Write(*pState, fieldPath, 3.f) ||
+            !SR_EQUALS(pState->GetEditorPosition().y, 3.f) || !SR_EQUALS(pState->GetEditorPosition().x, 0.f)
+        ) {
+            SR_ERROR("AnimationTest::TestPropertyAccess() : vector field is not written through reflection!");
+            return false;
+        }
+
+        const std::array<SR_UTILS_NS::StringAtom, 1> boolPath = { "resetOnPlay" };
+        if (!SR_ANIMATIONS_NS::AnimationPropertyAccess::Write(*pState, boolPath, 0.75f) || !pState->IsResetOnPlay()) {
+            SR_ERROR("AnimationTest::TestPropertyAccess() : bool property must be written as value >= 0.5!");
+            return false;
+        }
+
+        const std::array<SR_UTILS_NS::StringAtom, 2> wrongPath = { "editorPosition", "q" };
+        if (SR_ANIMATIONS_NS::AnimationPropertyAccess::Write(*pState, wrongPath, 1.f) || SR_ANIMATIONS_NS::AnimationPropertyAccess::Read(*pState, std::array<SR_UTILS_NS::StringAtom, 1> { "missing" }, value)) {
+            SR_ERROR("AnimationTest::TestPropertyAccess() : unknown property or field must not be accessed!");
+            return false;
         }
 
         return true;

@@ -185,6 +185,12 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnAnimationEvent(name, payload);
+            }
+        }
+
         void SetSceneObject(const SR_UTILS_NS::SceneObject::Ptr& pSceneObject) override;
 
         SR_NODISCARD bool IsValid() const override {

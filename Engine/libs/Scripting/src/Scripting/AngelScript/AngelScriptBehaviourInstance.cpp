@@ -170,6 +170,7 @@ namespace SR_SCRIPTING_NS {
             "void OnTriggerExit(ScriptCollisionData@)",
             "void OnAnimationStateEnter(const String &in)",
             "void OnAnimationStateExit(const String &in)",
+            "void OnAnimationEvent(const String &in, const String &in)",
         };
 
         for (uint32_t i = 0; i < static_cast<uint32_t>(Callback::Count); ++i) {
@@ -581,14 +582,18 @@ namespace SR_SCRIPTING_NS {
     }
 
     void AngelScriptBehaviourInstance::OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) {
-        InvokeWithString(Callback::OnAnimationStateEnter, stateName);
+        InvokeWithStrings(Callback::OnAnimationStateEnter, stateName, nullptr);
     }
 
     void AngelScriptBehaviourInstance::OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) {
-        InvokeWithString(Callback::OnAnimationStateExit, stateName);
+        InvokeWithStrings(Callback::OnAnimationStateExit, stateName, nullptr);
     }
 
-    void AngelScriptBehaviourInstance::InvokeWithString(Callback callback, SR_UTILS_NS::StringAtom value) const {
+    void AngelScriptBehaviourInstance::OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) {
+        InvokeWithStrings(Callback::OnAnimationEvent, name, &payload);
+    }
+
+    void AngelScriptBehaviourInstance::InvokeWithStrings(Callback callback, SR_UTILS_NS::StringAtom first, const SR_UTILS_NS::StringAtom* pSecond) const {
         auto&& pMethod = m_pMethods[static_cast<uint32_t>(callback)];
         if (!m_pObject || !pMethod) {
             return;
@@ -604,13 +609,20 @@ namespace SR_SCRIPTING_NS {
         /// параметр скрипта const String &in передаётся адресом строки; буфер занят, пока вызов из него не вернулся
         const bool isNested = m_isStringArgumentBusy;
         SR_UTILS_NS::String nestedArgument;
+        SR_UTILS_NS::String nestedSecondArgument;
         SR_UTILS_NS::String& argument = isNested ? nestedArgument : m_stringArgument;
-        argument = value;
+        SR_UTILS_NS::String& secondArgument = isNested ? nestedSecondArgument : m_secondStringArgument;
+        argument = first;
+        if (pSecond) {
+            secondArgument = *pSecond;
+        }
         m_isStringArgumentBusy = true;
 
         ++m_contextDepth;
 
-        if (pContext->Prepare(pMethod) >= 0 && pContext->SetObject(m_pObject) >= 0 && pContext->SetArgAddress(0, &argument) >= 0) {
+        if (pContext->Prepare(pMethod) >= 0 && pContext->SetObject(m_pObject) >= 0 && pContext->SetArgAddress(0, &argument) >= 0 &&
+            (!pSecond || pContext->SetArgAddress(1, &secondArgument) >= 0)
+        ) {
             m_pRuntime->Execute(pContext);
         }
 

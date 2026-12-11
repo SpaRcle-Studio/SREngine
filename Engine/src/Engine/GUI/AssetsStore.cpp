@@ -11,6 +11,8 @@
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Pipeline/Pipeline.h>
 
+#include <Scripting/Base/ScriptSystem.h>
+
 #include <Utils/FileSystem/VFS.h>
 #include <Utils/FileSystem/DirectoryVFSBackend.h>
 #include <Utils/TaskManager/TaskManager.h>
@@ -345,8 +347,16 @@ namespace SR_CORE_GUI_NS {
             info.pMount = new SR_UTILS_NS::DirectoryVFSBackend(mountPath);
             info.pMount->AddIgnoredPath(CoreResLoader::GetCachePath());
             info.name = package.name;
+            info.path = mountPath;
             SR_UTILS_NS::VFS::Instance().Mount(CoreResLoader::GetResPath(), info.pMount, -100);
+
+            if (auto&& pWatcher = SR_UTILS_NS::ResourceManager::Instance().GetFileSystemWatcher()) {
+                pWatcher->AddListener(mountPath);
+            }
         }
+
+        /// скрипты обходятся при старте раньше, чем редактор монтирует пакеты
+        SR_SCRIPTING_NS::ScriptSystem::Instance().RescanResources();
     }
 
     SR_UTILS_NS::Path AssetsStore::GetPackagesPath() {
@@ -359,6 +369,10 @@ namespace SR_CORE_GUI_NS {
             SR_LOG("AssetsStore::UnMountPackages() : unmounting package \"{}\"...", mount.name);
             SR_UTILS_NS::VFS::Instance().Unmount(mount.pMount);
             delete mount.pMount;
+
+            if (auto&& pWatcher = SR_UTILS_NS::ResourceManager::Instance().GetFileSystemWatcher()) {
+                pWatcher->RemoveListener(mount.path);
+            }
         }
         g_mounts.clear();
     }

@@ -173,6 +173,13 @@ namespace SR_SCRIPTING_NS {
         Super::OnAnimationStateExit(stateName);
     }
 
+    void Behaviour::OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnAnimationEvent(name, payload);
+        }
+        Super::OnAnimationEvent(name, payload);
+    }
+
     void Behaviour::OnTriggerStay(const SR_UTILS_NS::CollisionData& data) {
         if (m_behaviourInstance) {
             m_behaviourInstance->OnTriggerStay(data);

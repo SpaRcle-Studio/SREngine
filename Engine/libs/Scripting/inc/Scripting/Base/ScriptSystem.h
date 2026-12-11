@@ -48,6 +48,8 @@ namespace SR_SCRIPTING_NS {
         void WaitForIdle();
         void ReloadModulesIfNeeded();
         void SetReloadRequest();
+        /// Ресурсы обходятся заново после смены точек монтирования (пакеты): обрабатываются только появившиеся и исчезнувшие файлы
+        void RescanResources();
 
     private:
         void InitialAnalyse();

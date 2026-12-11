@@ -248,6 +248,13 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestFailedClip() const;
         SR_NODISCARD bool TestBindingReport() const;
         SR_NODISCARD bool TestKeysPool() const;
+        SR_NODISCARD bool TestCurveInterpolation() const;
+        SR_NODISCARD bool TestAuthoredClip() const;
+        SR_NODISCARD bool TestClipEvents() const;
+        SR_NODISCARD bool TestSyncMarkers() const;
+        SR_NODISCARD bool TestRootMotion() const;
+        SR_NODISCARD bool TestPoseCurves() const;
+        SR_NODISCARD bool TestPropertyAccess() const;
 
         static uint32_t AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode);
         static void LinkNodes(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);

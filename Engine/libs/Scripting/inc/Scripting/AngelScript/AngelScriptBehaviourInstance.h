@@ -37,6 +37,7 @@ namespace SR_SCRIPTING_NS {
             OnTriggerExit,
             OnAnimationStateEnter,
             OnAnimationStateExit,
+            OnAnimationEvent,
             Count
         };
 
@@ -124,9 +125,11 @@ namespace SR_SCRIPTING_NS {
         void OnTriggerExit(const SR_UTILS_NS::CollisionData& data) override;
         void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) override;
         void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) override;
+        void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) override;
 
     private:
-        void InvokeWithString(Callback callback, SR_UTILS_NS::StringAtom value) const;
+        /// pSecond - второй строковый аргумент, nullptr - у колбэка один аргумент
+        void InvokeWithStrings(Callback callback, SR_UTILS_NS::StringAtom first, const SR_UTILS_NS::StringAtom* pSecond) const;
         void RefreshProperties();
         void CapturePropertyState();
         void CacheCallbacks();
@@ -149,6 +152,7 @@ namespace SR_SCRIPTING_NS {
 
         mutable uint32_t m_contextDepth = 0;
         mutable SR_UTILS_NS::String m_stringArgument;
+        mutable SR_UTILS_NS::String m_secondStringArgument;
         mutable bool m_isStringArgumentBusy = false;
         SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, asIScriptFunction*> m_eventMethods;
         asIScriptFunction* m_pMethods[static_cast<uint32_t>(Callback::Count)] = {};

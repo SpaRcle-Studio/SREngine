@@ -82,6 +82,7 @@ namespace SR_SCRIPTING_NS {
         void OnTriggerExit(const SR_UTILS_NS::CollisionData& data) override;
         void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) override;
         void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) override;
+        void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) override;
         void OnTriggerStay(const SR_UTILS_NS::CollisionData& data) override;
 
     private:

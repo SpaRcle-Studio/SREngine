@@ -57,6 +57,8 @@ namespace SR_CORE_GUI_NS {
         struct MountInfo {
             SR_UTILS_NS::StringAtom name;
             SR_UTILS_NS::IVFSBackend* pMount = nullptr;
+            /// папка ресурсов пакета, за которой следит FileSystemWatcher
+            SR_UTILS_NS::Path path;
         };
         static SR_UTILS_NS::Vector<MountInfo> g_mounts;
 
