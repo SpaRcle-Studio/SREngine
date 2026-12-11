@@ -102,7 +102,7 @@ namespace SR_CORE_GUI_NS {
         m_isPreviewDirty = true;
     }
 
-    SR_UTILS_NS::AssetSlot* AnimationEditor::GetClipSlot() {
+    const SR_UTILS_NS::AssetSlot* AnimationEditor::GetClipSlot() {
         if (m_isFileClip && m_fileSlot.GetMode() != SR_UTILS_NS::AssetSlotMode::None) {
             return &m_fileSlot;
         }
@@ -118,7 +118,7 @@ namespace SR_CORE_GUI_NS {
         return m_fileSlot.GetMode() != SR_UTILS_NS::AssetSlotMode::None ? &m_fileSlot : nullptr;
     }
 
-    void AnimationEditor::AddGraphClip(SR_UTILS_NS::AssetSlot& slot, const SR_UTILS_NS::String& label) {
+    void AnimationEditor::AddGraphClip(const SR_UTILS_NS::AssetSlot& slot, const SR_UTILS_NS::String& label) {
         if (slot.GetMode() == SR_UTILS_NS::AssetSlotMode::None) {
             return;
         }
@@ -132,13 +132,13 @@ namespace SR_CORE_GUI_NS {
         }
     }
 
-    void AnimationEditor::CollectMachineClips(SR_ANIMATIONS_NS::AnimationStateMachine& machine, const SR_UTILS_NS::String& prefix, uint32_t depth) {
+    void AnimationEditor::CollectMachineClips(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, const SR_UTILS_NS::String& prefix, uint32_t depth) {
         static constexpr uint32_t maxDepth = 8;
         if (depth > maxDepth) {
             return;
         }
 
-        for (auto&& pState : machine.GetStatesMutable()) {
+        for (auto&& pState : machine.GetStates()) {
             if (!pState) {
                 continue;
             }
@@ -146,12 +146,12 @@ namespace SR_CORE_GUI_NS {
             SR_UTILS_NS::String label = prefix;
             label += pState->GetStateName().ToStringView();
 
-            if (auto&& pClipState = dynamic_cast<SR_ANIMATIONS_NS::AnimationClipState*>(pState.Get())) {
-                AddGraphClip(const_cast<SR_UTILS_NS::AssetSlot&>(pClipState->GetClipSlot()), label);
+            if (auto&& pClipState = dynamic_cast<const SR_ANIMATIONS_NS::AnimationClipState*>(pState.Get())) {
+                AddGraphClip(pClipState->GetClipSlot(), label);
                 continue;
             }
 
-            if (auto&& pSubState = dynamic_cast<SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState.Get()); pSubState && pSubState->GetSubMachine()) {
+            if (auto&& pSubState = dynamic_cast<const SR_ANIMATIONS_NS::AnimationSubStateMachineState*>(pState.Get()); pSubState && pSubState->GetSubMachine()) {
                 label += " / ";
                 CollectMachineClips(*pSubState->GetSubMachine(), label, depth + 1);
             }
@@ -169,17 +169,17 @@ namespace SR_CORE_GUI_NS {
         }
 
         for (auto&& node : pPoseGraph->GetNodes()) {
-            auto&& pNative = const_cast<SR_FLUX_NS::FluxNativeNode*>(node.GetNative().Get());
+            auto&& pNative = node.GetNative().Get();
             if (!pNative) {
                 continue;
             }
 
             m_label = pNative->GetTitle().ToStringView();
 
-            if (auto&& pPlayer = dynamic_cast<SR_ANIMATIONS_NS::AnimationClipPlayerNode*>(pNative)) {
-                AddGraphClip(const_cast<SR_UTILS_NS::AssetSlot&>(pPlayer->GetClipSlot()), m_label);
+            if (auto&& pPlayer = dynamic_cast<const SR_ANIMATIONS_NS::AnimationClipPlayerNode*>(pNative)) {
+                AddGraphClip(pPlayer->GetClipSlot(), m_label);
             }
-            else if (auto&& pBlendSpace = dynamic_cast<SR_ANIMATIONS_NS::AnimationBlendSpaceNode*>(pNative)) {
+            else if (auto&& pBlendSpace = dynamic_cast<const SR_ANIMATIONS_NS::AnimationBlendSpaceNode*>(pNative)) {
                 auto&& samples = pBlendSpace->GetSamples();
                 for (uint32_t i = 0; i < samples.size(); ++i) {
                     SR_UTILS_NS::String label = m_label;
@@ -187,7 +187,7 @@ namespace SR_CORE_GUI_NS {
                     AddGraphClip(samples[i].clip, label);
                 }
             }
-            else if (auto&& pMachineNode = dynamic_cast<SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNative); pMachineNode && pMachineNode->GetMachine()) {
+            else if (auto&& pMachineNode = dynamic_cast<const SR_ANIMATIONS_NS::AnimationStateMachineNode*>(pNative); pMachineNode && pMachineNode->GetMachine()) {
                 SR_UTILS_NS::String prefix = m_label;
                 prefix += " / ";
                 CollectMachineClips(*pMachineNode->GetMachine(), prefix, 0);
@@ -215,7 +215,7 @@ namespace SR_CORE_GUI_NS {
 
         const float_t duration = clip.GetDuration();
 
-        m_time += 1.f / SR_MAX(SR_IMMEDIATE_GUI_NS::GetFramerate(), 1.f);
+        m_time += SR_IMMEDIATE_GUI_NS::GetDeltaTime();
         if (duration > 0.f && m_time > duration) {
             m_time = std::fmod(m_time, duration);
         }
@@ -612,7 +612,10 @@ namespace SR_CORE_GUI_NS {
 
                     BeginChange();
                     tracks.emplace_back().bone = name;
-                    m_selection.Select(AnimationTrackRef { AnimationTrackType::BoneRotation, static_cast<uint32_t>(tracks.size() - 1) }, SR_ID_INVALID);
+                    const uint32_t trackIndex = static_cast<uint32_t>(tracks.size() - 1);
+                    RecordKey(clip, AnimationTrackRef { AnimationTrackType::BoneTranslation, trackIndex });
+                    RecordKey(clip, AnimationTrackRef { AnimationTrackType::BoneRotation, trackIndex });
+                    m_selection.Select(AnimationTrackRef { AnimationTrackType::BoneRotation, trackIndex }, m_selection.key);
                     ApplyEdit(clip, true);
                     SR_IMMEDIATE_GUI_NS::CloseCurrentPopup();
                     break;
@@ -873,7 +876,8 @@ namespace SR_CORE_GUI_NS {
     }
 
     void AnimationEditor::CommitChange() {
-        if (!m_serializer || SR_IMMEDIATE_GUI_NS::IsMouseDown(SR_IMMEDIATE_GUI_NS::MouseButton::Left)) {
+        /// перетаскивание и ввод текста дают одну команду undo на всё изменение
+        if (!m_serializer || SR_IMMEDIATE_GUI_NS::IsAnyItemActive()) {
             return;
         }
 
@@ -906,15 +910,10 @@ namespace SR_CORE_GUI_NS {
             return;
         }
 
-        if (m_pPreviewAnimator && m_pPreviewAnimator != m_animator.Get()) {
-            StopPreview();
-        }
-
         if (!m_isPreviewDirty) {
             return;
         }
 
-        m_pPreviewAnimator = m_animator.Get();
         if (m_animator->PreviewClip(*pSlot, m_time)) {
             m_isPreviewDirty = false;
         }
@@ -924,7 +923,6 @@ namespace SR_CORE_GUI_NS {
         if (m_animator && m_animator->IsPreviewing()) {
             m_animator->StopPreview();
         }
-        m_pPreviewAnimator = nullptr;
         m_isPreviewDirty = true;
     }
 }

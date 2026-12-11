@@ -40,7 +40,7 @@ namespace SR_CORE_GUI_NS {
         void OnClose() override;
 
     private:
-        SR_NODISCARD SR_UTILS_NS::AssetSlot* GetClipSlot();
+        SR_NODISCARD const SR_UTILS_NS::AssetSlot* GetClipSlot();
         SR_NODISCARD SR_ANIMATIONS_NS::AnimationClipData* GetClip();
         SR_NODISCARD float_t GetSnap() const noexcept;
         SR_NODISCARD bool CanPreview() const;
@@ -63,8 +63,8 @@ namespace SR_CORE_GUI_NS {
         void CollectObjects(SR_UTILS_NS::SceneObject& object, const SR_UTILS_NS::String& path, uint32_t depth);
         /// Клипы графа Animator: узлы Clip Player, точки blend space и клип-стейты машин корневого графа позы
         void CollectGraphClips();
-        void CollectMachineClips(SR_ANIMATIONS_NS::AnimationStateMachine& machine, const SR_UTILS_NS::String& prefix, uint32_t depth);
-        void AddGraphClip(SR_UTILS_NS::AssetSlot& slot, const SR_UTILS_NS::String& label);
+        void CollectMachineClips(const SR_ANIMATIONS_NS::AnimationStateMachine& machine, const SR_UTILS_NS::String& prefix, uint32_t depth);
+        void AddGraphClip(const SR_UTILS_NS::AssetSlot& slot, const SR_UTILS_NS::String& label);
 
         void BeginChange();
         void CommitChange();
@@ -81,7 +81,7 @@ namespace SR_CORE_GUI_NS {
 
         struct GraphClip {
             SR_UTILS_NS::String label;
-            SR_UTILS_NS::AssetSlot* pSlot = nullptr;
+            const SR_UTILS_NS::AssetSlot* pSlot = nullptr;
         };
 
         SR_HTYPES_NS::Ref<SR_ANIMATIONS_NS::Animator> m_animator;
@@ -104,7 +104,6 @@ namespace SR_CORE_GUI_NS {
         bool m_isPlaying = false;
         bool m_isPreview = true;
         bool m_isPreviewDirty = true;
-        const SR_ANIMATIONS_NS::Animator* m_pPreviewAnimator = nullptr;
 
         SR_UTILS_NS::ISerializer::UniquePtr m_serializer;
         SR_UTILS_NS::Subscription m_onCommandUndoSubscription;

@@ -637,6 +637,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern bool BeginMainMenuBar();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsItemToggledOpen();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsItemDeactivatedAfterEdit();
+        SR_IMMEDIATE_GUI_DLL_API extern bool IsAnyItemActive();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsWindowFocused();
         SR_IMMEDIATE_GUI_DLL_API extern void* GetCurrentContext();
         SR_IMMEDIATE_GUI_DLL_API extern void SetCurrentContext(void* context);
@@ -674,6 +675,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern bool SliderFloat(const char* label, float_t* v, float_t min, float_t max, const char* format = "%.3f");
         SR_IMMEDIATE_GUI_DLL_API extern bool SliderInt(const char* label, int* v, int min, int max, const char* format = "%d");
         SR_IMMEDIATE_GUI_DLL_API extern float_t GetFramerate();
+        SR_IMMEDIATE_GUI_DLL_API extern float_t GetDeltaTime();
         SR_IMMEDIATE_GUI_DLL_API extern float_t GetFrameHeightWithSpacing();
 
         SR_IMMEDIATE_GUI_DLL_API extern ImmediateDataType GetDataType(std::string_view type);

@@ -144,8 +144,7 @@ namespace SR_CORE_GUI_NS {
 
         if (isHovered && hoveredKey == SR_ID_INVALID && hoveredHandle == DragTarget::None && SR_IMMEDIATE_GUI_NS::IsMouseDoubleClicked(SR_IMMEDIATE_GUI_NS::MouseButton::Left)) {
             onBeforeChange();
-            const float_t time = snap > 0.f ? SR_MAX(std::round(axis.ToTime(mouse.x) / snap) * snap, 0.f) : SR_MAX(axis.ToTime(mouse.x), 0.f);
-            const uint32_t key = AnimationTrackModel::AddKey(clip, track, time);
+            const uint32_t key = AnimationTrackModel::AddKey(clip, track, AnimationTimelineView::Snap(axis.ToTime(mouse.x), snap));
             if (key < keys.size()) {
                 keys[key].value = ToValue(mouse.y);
             }
@@ -159,10 +158,7 @@ namespace SR_CORE_GUI_NS {
                 m_drag = DragTarget::None;
             }
             else if (m_drag == DragTarget::Key) {
-                float_t time = SR_MAX(axis.ToTime(mouse.x), 0.f);
-                if (snap > 0.f) {
-                    time = SR_MAX(std::round(time / snap) * snap, 0.f);
-                }
+                const float_t time = AnimationTimelineView::Snap(axis.ToTime(mouse.x), snap);
                 const float_t value = ToValue(mouse.y);
 
                 auto&& key = keys[selection.key];

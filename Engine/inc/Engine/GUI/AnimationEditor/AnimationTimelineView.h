@@ -49,9 +49,9 @@ namespace SR_CORE_GUI_NS {
             AnimationEditorSelection& selection, float_t& time, float_t snap, const SR_MATH_NS::FVector2& size, const ChangeCallback& onBeforeChange);
 
         SR_NODISCARD static float_t GetLabelWidth() noexcept { return 280.f; }
+        SR_NODISCARD static float_t Snap(float_t time, float_t snap) noexcept;
 
     private:
-        SR_NODISCARD static float_t Snap(float_t time, float_t snap) noexcept;
         void DrawRuler(void* pDrawList, const AnimationTimeAxis& axis, const SR_MATH_NS::FVector2& min, const SR_MATH_NS::FVector2& max, float_t time);
         SR_NODISCARD uint32_t FindKey(const SR_ANIMATIONS_NS::AnimationClipData& clip, const AnimationTrackRef& track, const AnimationTimeAxis& axis, float_t mouseX) const;
         AnimationEditResult DrawKeyMenu(SR_ANIMATIONS_NS::AnimationClipData& clip, AnimationEditorSelection& selection, const ChangeCallback& onBeforeChange);

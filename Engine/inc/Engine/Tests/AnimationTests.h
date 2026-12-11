@@ -255,6 +255,7 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestRootMotion() const;
         SR_NODISCARD bool TestPoseCurves() const;
         SR_NODISCARD bool TestPropertyAccess() const;
+        SR_NODISCARD bool TestPropertyBindings() const;
 
         static uint32_t AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode);
         static void LinkNodes(SR_FLUX_NS::FluxGraph& graph, uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);

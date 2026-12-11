@@ -806,6 +806,10 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImGui::GetIO().Framerate;
     }
 
+    float_t GetDeltaTime() {
+        return ImGui::GetIO().DeltaTime;
+    }
+
     void LoadIniSettingsFromDisk() {
         ImGuiContext& g = *GImGui;
         if (g.IO.IniFilename)
@@ -1147,6 +1151,10 @@ namespace SR_IMMEDIATE_GUI_NS {
 
     bool IsItemDeactivatedAfterEdit() {
         return ImGui::IsItemDeactivatedAfterEdit();
+    }
+
+    bool IsAnyItemActive() {
+        return ImGui::IsAnyItemActive();
     }
 
     void* GetCurrentContext() {
@@ -1812,6 +1820,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     bool BeginMainMenuBar() { return false; }
     bool IsItemToggledOpen() { return false; }
     bool IsItemDeactivatedAfterEdit() { return false; }
+    bool IsAnyItemActive() { return false; }
     bool IsWindowFocused() { return false; }
     void* GetCurrentContext() { return nullptr; }
     void TableNextRow() { }
@@ -1847,6 +1856,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     bool SliderFloat(const char* label, float_t* v, float_t min, float_t max, const char* format) { return false; }
     bool SliderInt(const char* label, int* v, int min, int max, const char* format) { return false; }
     float_t GetFramerate() { return 0.f; }
+    float_t GetDeltaTime() { return 0.f; }
     float_t GetFrameHeightWithSpacing() { return 0.f; }
     ImmediateDataType GetDataType(std::string_view type) { return ImmediateDataType(); }
     ImmediateDataType GetDataType(uint64_t size, bool isSigned, bool isIntegral) { return ImmediateDataType(); }

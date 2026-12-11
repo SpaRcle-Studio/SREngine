@@ -3,6 +3,7 @@
 //
 
 #include <Engine/Tests/AnimationTests.h>
+#include <Engine/Tests/SceneDirtyTest.h>
 
 #include <Graphics/Animations/AnimationChannel.h>
 #include <Graphics/Animations/AnimationPose.h>
@@ -21,6 +22,10 @@
 #include <Graphics/Animations/Retarget/RetargetReferencePoseDeltaAlgorithm.h>
 #include <Graphics/Animations/Retarget/RetargetIKCorrection.h>
 
+#include <Utils/Debug.h>
+#include <Utils/ECS/GameObject.h>
+#include <Utils/ECS/Transform.h>
+#include <Utils/World/Scene.h>
 #include <Utils/FileSystem/FileSystem.h>
 #include <Utils/Serialization/SRASerialization.h>
 #include <Utils/TypeTraits/Factory.h>
@@ -455,6 +460,10 @@ namespace SR_CORE_NS::Tests {
         }
 
         if (!TestPropertyAccess()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestPropertyBindings()) {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
@@ -2031,6 +2040,11 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        if (collect(0.5f, -0.5f, true, 1.f) != 1 || collect(0.f, -0.2f, true, 1.f) != 1) {
+            SR_ERROR("AnimationTest::TestClipEvents() : reverse step stopping exactly at 0 must fire the event at 0 once!");
+            return false;
+        }
+
         events[1].minWeight = 0.5f;
         if (collect(0.4f, 0.2f, true, 0.3f) != 0 || collect(0.4f, 0.2f, true, 0.6f) != 1 || collect(0.f, 0.25f, true, 0.f) != 0) {
             SR_ERROR("AnimationTest::TestClipEvents() : event must not fire below its weight!");
@@ -2249,6 +2263,57 @@ namespace SR_CORE_NS::Tests {
         }
 
         return true;
+    }
+
+    bool AnimationTest::TestPropertyBindings() const {
+        auto&& pScene = SceneDirtyTest::CreateScene();
+        auto&& pRoot = pScene->InstanceGameObject("Root");
+        auto&& pChild = pRoot->CreateChild("Child");
+
+        SR_ANIMATIONS_NS::AnimationPropertyCurve curve;
+        curve.path = "Child";
+        curve.component = "Transform";
+        curve.property = "translation.x";
+
+        SR_ANIMATIONS_NS::AnimationPropertyBindings bindings;
+        bindings.SetRoot(pRoot.Get());
+
+        SR_ANIMATIONS_NS::AnimationPose pose;
+        const uint32_t index = bindings.Register(curve);
+        pose.SetCurvesCount(bindings.GetCount());
+
+        auto&& apply = [&](float_t value, float_t weight) {
+            pose.SetCurve(index, value, weight);
+            bindings.Apply(pose);
+            return pChild->GetTransform()->GetTranslation().x;
+        };
+
+        bool success = true;
+
+        if (index != 0 || !SR_EQUALS(apply(5.f, 1.f), 5.f) || !SR_EQUALS(apply(6.f, 1.f), 6.f)) {
+            SR_ERROR("AnimationTest::TestPropertyBindings() : cached binding does not write the property!");
+            success = false;
+        }
+
+        pChild->SetName("Renamed");
+        {
+            SR_UTILS_NS::DebugExpectedErrorsScope expectedErrors;
+            if (!SR_EQUALS(apply(7.f, 1.f), 6.f)) {
+                SR_ERROR("AnimationTest::TestPropertyBindings() : binding must be resolved again after the hierarchy change!");
+                success = false;
+            }
+        }
+
+        pChild->SetName("Child");
+        if (!SR_EQUALS(apply(8.f, 1.f), 8.f) || !SR_EQUALS(apply(8.f, 0.f), 0.f)) {
+            SR_ERROR("AnimationTest::TestPropertyBindings() : restored object must be bound again and get its value before the animation back!");
+            success = false;
+        }
+
+        bindings.SetRoot(nullptr);
+        SceneDirtyTest::DestroyScene(pScene);
+
+        return success;
     }
 
     uint32_t AnimationTest::AddNativeNode(SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxNativeNode::Ptr& pNode) {

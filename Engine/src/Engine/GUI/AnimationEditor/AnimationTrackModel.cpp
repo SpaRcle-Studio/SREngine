@@ -86,12 +86,12 @@ namespace SR_CORE_GUI_NS {
             return keys[from].value.Lerp(keys[to].value, t);
         }
 
-        SR_MATH_NS::Quaternion RotationValueAt(const SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationRotationKey>& keys, float_t time) {
+        SR_MATH_NS::Quaternion RotationValueAt(const SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationRotationKey>& keys, float_t time, const SR_MATH_NS::Quaternion& fallback) {
             uint32_t from = 0;
             uint32_t to = 0;
             float_t t = 0.f;
             if (!FindSegment(keys, time, from, to, t)) {
-                return SR_MATH_NS::Quaternion::Identity();
+                return fallback;
             }
             return keys[from].value.Nlerp(keys[to].value, t);
         }
@@ -251,13 +251,15 @@ namespace SR_CORE_GUI_NS {
                 return AnimationTrackModelHelpers::InsertKey(curve.keys, SR_ANIMATIONS_NS::AnimationCurveKey(time, value, SR_ANIMATIONS_NS::AnimationInterpolation::Auto));
             }
             case AnimationTrackType::BoneTranslation: {
-                auto&& keys = clip.GetBoneTracksMutable()[track.index].translation.keys;
-                const SR_MATH_NS::FVector3 value = AnimationTrackModelHelpers::VectorValueAt(keys, time, SR_MATH_NS::FVector3::Zero());
+                auto&& boneTrack = clip.GetBoneTracksMutable()[track.index];
+                auto&& keys = boneTrack.translation.keys;
+                const SR_MATH_NS::FVector3 value = AnimationTrackModelHelpers::VectorValueAt(keys, time, boneTrack.restTranslation.value_or(SR_MATH_NS::FVector3::Zero()));
                 return AnimationTrackModelHelpers::InsertKey(keys, SR_ANIMATIONS_NS::AnimationVectorKey(time, value, SR_ANIMATIONS_NS::AnimationInterpolation::Linear));
             }
             case AnimationTrackType::BoneRotation: {
-                auto&& keys = clip.GetBoneTracksMutable()[track.index].rotation.keys;
-                const SR_MATH_NS::Quaternion value = AnimationTrackModelHelpers::RotationValueAt(keys, time);
+                auto&& boneTrack = clip.GetBoneTracksMutable()[track.index];
+                auto&& keys = boneTrack.rotation.keys;
+                const SR_MATH_NS::Quaternion value = AnimationTrackModelHelpers::RotationValueAt(keys, time, boneTrack.restRotation.value_or(SR_MATH_NS::Quaternion::Identity()));
                 return AnimationTrackModelHelpers::InsertKey(keys, SR_ANIMATIONS_NS::AnimationRotationKey(time, value, SR_ANIMATIONS_NS::AnimationInterpolation::Linear));
             }
             case AnimationTrackType::BoneScale: {
