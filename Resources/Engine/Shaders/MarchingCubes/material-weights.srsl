@@ -1,0 +1,28 @@
+/// Материалы во фрагменте меша террейна: id слотов палитры чанка (MATERIAL_INDICES, одинаковы во всём чанке)
+/// и веса слотов (MATERIAL_WEIGHTS, интерполируются по треугольнику)
+
+#ifndef SR_TERRAIN_MATERIAL_WEIGHTS_SRSL
+#define SR_TERRAIN_MATERIAL_WEIGHTS_SRSL
+
+/// Доля материала id в точке, 0 - его нет в палитре чанка
+float terrainMaterialWeight(uint id) {
+    uvec4 ids = uvec4(MATERIAL_INDICES);
+    vec4 weights = max(MATERIAL_WEIGHTS, vec4(0.0));
+
+    float weight = 0.0;
+    if (ids.x == id) {
+        weight = weight + weights.x;
+    }
+    if (ids.y == id) {
+        weight = weight + weights.y;
+    }
+    if (ids.z == id) {
+        weight = weight + weights.z;
+    }
+    if (ids.w == id) {
+        weight = weight + weights.w;
+    }
+    return weight;
+}
+
+#endif

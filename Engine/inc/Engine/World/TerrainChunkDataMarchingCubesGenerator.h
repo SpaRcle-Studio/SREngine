@@ -24,15 +24,21 @@ namespace SR_PTYPES_NS {
 }
 
 namespace SR_CORE_NS {
+    /// Совпадают с Vertex и Voxel в MarchingCubes.srsl и шейдерах плотности
     struct TerrainMarchingCubesVertex {
         SR_MATH_NS::FVector3 pos;
-        float pad0;
-        SR_MATH_NS::FVector4 weights; /// веса материалов (почва, камень, песок, -)
+        /// id четырёх материалов (TerrainMaterials.h)
+        uint32_t materialIds;
+        /// веса материалов materialIds, в сумме 1
+        SR_MATH_NS::FVector4 weights;
     };
 
     struct TerrainMarchingCubesVoxel {
         float density;
-        float weights[3]; /// веса материалов (почва, камень, песок)
+        /// id и веса (unorm8) четырёх материалов (TerrainMaterials.h)
+        uint32_t materialIds;
+        uint32_t materialWeights;
+        float pad0;
     };
 
     /// Пользовательский параметр шейдера плотности: передаётся как [[const], [uniform]] vec4 с этим именем
@@ -103,6 +109,8 @@ namespace SR_CORE_NS {
         void UpdateChunkData(Terrain& terrain, const SR_HTYPES_NS::Function<void(ITerrainChunk&)>& onLoaded) override;
         void CancelChunkData(ITerrainChunk& chunk) override;
         void Shutdown() override;
+        void AccumulateMaterials(const ITerrainChunk& chunk, const SR_MATH_NS::FVector3& center, float_t radius,
+            std::array<float_t, SR_TERRAIN_MATERIAL_COUNT>& accumulated) const override;
 
         /// Константы шейдера плотности для сетки axis^3 точек chunkCoord * (axis - 2) + 1 + (v - 1) * lodScale
         void SetDensityConstants(const Terrain& terrain, SR_GTYPES_NS::Shader& shader, const SR_MATH_NS::IVector3& chunkCoord,
@@ -202,6 +210,9 @@ namespace SR_CORE_NS {
 
         SR_UTILS_NS::VertexDataBuffer m_vertices;
         SR_HTYPES_NS::FastMemoryArray<uint32_t> m_indices;
+        /// Материалы вершин до сокращения до палитры чанка: по ним трава и объекты выбирают материал вершины
+        SR_UTILS_NS::Vector<uint32_t> m_surfaceMaterialIds;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> m_surfaceMaterialWeights;
         SR_HTYPES_NS::FastMemoryArray<float_t> m_densityOffsets;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::RawPointerHolder<GenerationSlot>> m_slots;

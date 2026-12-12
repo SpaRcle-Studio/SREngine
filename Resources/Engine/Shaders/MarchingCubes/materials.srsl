@@ -1,0 +1,120 @@
+/// Материалы грунта: до четырёх id 0..254 (255 - пусто) с весами. В вокселе и вершине marching cubes id и веса упакованы
+/// по 8 бит в uint: слот i - биты 8i..8i+7 (Engine/World/TerrainMaterials.h)
+
+#ifndef SR_TERRAIN_MATERIALS_SRSL
+#define SR_TERRAIN_MATERIALS_SRSL
+
+struct TerrainMaterials {
+    uvec4 ids;
+    vec4 weights;
+};
+
+TerrainMaterials terrainMaterialsEmpty() {
+    TerrainMaterials materials;
+    materials.ids = uvec4(255u);
+    materials.weights = vec4(0.0);
+    return materials;
+}
+
+/// Тот же id складывается; новый вытесняет слот с наименьшим весом, если тяжелее его
+TerrainMaterials terrainMaterialsAdd(TerrainMaterials materials, uint id, float weight) {
+    if (weight <= 0.0 || id >= 255u) {
+        return materials;
+    }
+
+    vec4 w = materials.weights;
+    uvec4 ids = materials.ids;
+
+    if (ids.x == id) {
+        materials.weights = vec4(w.x + weight, w.y, w.z, w.w);
+        return materials;
+    }
+    if (ids.y == id) {
+        materials.weights = vec4(w.x, w.y + weight, w.z, w.w);
+        return materials;
+    }
+    if (ids.z == id) {
+        materials.weights = vec4(w.x, w.y, w.z + weight, w.w);
+        return materials;
+    }
+    if (ids.w == id) {
+        materials.weights = vec4(w.x, w.y, w.z, w.w + weight);
+        return materials;
+    }
+
+    int slot = 0;
+    float least = w.x;
+    if (w.y < least) {
+        least = w.y;
+        slot = 1;
+    }
+    if (w.z < least) {
+        least = w.z;
+        slot = 2;
+    }
+    if (w.w < least) {
+        least = w.w;
+        slot = 3;
+    }
+
+    if (weight <= least) {
+        return materials;
+    }
+
+    if (slot == 0) {
+        materials.ids = uvec4(id, ids.y, ids.z, ids.w);
+        materials.weights = vec4(weight, w.y, w.z, w.w);
+    }
+    else if (slot == 1) {
+        materials.ids = uvec4(ids.x, id, ids.z, ids.w);
+        materials.weights = vec4(w.x, weight, w.z, w.w);
+    }
+    else if (slot == 2) {
+        materials.ids = uvec4(ids.x, ids.y, id, ids.w);
+        materials.weights = vec4(w.x, w.y, weight, w.w);
+    }
+    else {
+        materials.ids = uvec4(ids.x, ids.y, ids.z, id);
+        materials.weights = vec4(w.x, w.y, w.z, weight);
+    }
+    return materials;
+}
+
+/// Веса в сумме 1; без весов - всё в первый слот
+TerrainMaterials terrainMaterialsNormalize(TerrainMaterials materials) {
+    float sum = materials.weights.x + materials.weights.y + materials.weights.z + materials.weights.w;
+    if (sum > 0.0) {
+        materials.weights = materials.weights / sum;
+    }
+    else {
+        materials.weights = vec4(1.0, 0.0, 0.0, 0.0);
+    }
+    return materials;
+}
+
+/// Материалы id 0, 1, 2 с весами weights.xyz
+TerrainMaterials terrainMaterials3(vec3 weights) {
+    TerrainMaterials materials;
+    materials.ids = uvec4(0u, 1u, 2u, 255u);
+    materials.weights = vec4(max(weights, vec3(0.0)), 0.0);
+    return terrainMaterialsNormalize(materials);
+}
+
+uint terrainPackMaterialIds(uvec4 ids) {
+    return (ids.x & 255u) | ((ids.y & 255u) << 8u) | ((ids.z & 255u) << 16u) | ((ids.w & 255u) << 24u);
+}
+
+uvec4 terrainUnpackMaterialIds(uint packed) {
+    return uvec4(packed & 255u, (packed >> 8u) & 255u, (packed >> 16u) & 255u, (packed >> 24u) & 255u);
+}
+
+uint terrainPackMaterialWeights(vec4 weights) {
+    uvec4 w = uvec4(clamp(weights, vec4(0.0), vec4(1.0)) * 255.0 + vec4(0.5));
+    return w.x | (w.y << 8u) | (w.z << 16u) | (w.w << 24u);
+}
+
+vec4 terrainUnpackMaterialWeights(uint packed) {
+    return vec4(float(packed & 255u), float((packed >> 8u) & 255u), float((packed >> 16u) & 255u), float((packed >> 24u) & 255u)) / 255.0;
+}
+
+#endif

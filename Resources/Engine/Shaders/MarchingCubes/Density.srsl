@@ -1,10 +1,13 @@
 ShaderType Compute;
 
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+/// Материалы: 0 - почва (трава), 1 - камень, 2 - песок
 struct Voxel {
-    float density; // текущая плотность
-    float w0;      // вес почвы (трава)
-    float w1;      // вес камня
-    float w2;      // вес песка
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
 };
 
 [[ssbo(voxels)]] Voxel[] voxels;
@@ -141,14 +144,9 @@ Voxel CalculateVoxel(float density, vec3 worldPos, vec3 noisePos) {
     rock = max(rock, mountainFactor);
 
     // === НОРМАЛИЗАЦИЯ ===
-    vec3 weights = vec3(grass, rock, sand);
-    weights /= max(dot(weights, vec3(1.0)), 0.0001);
-
-    /// Веса всех трёх материалов сохраняются целиком и плавно интерполируются по треугольнику,
-    /// поэтому на стыке трёх материалов нет скачков
-    voxel.w0 = weights.x;
-    voxel.w1 = weights.y;
-    voxel.w2 = weights.z;
+    TerrainMaterials materials = terrainMaterials3(vec3(grass, rock, sand));
+    voxel.materialIds = terrainPackMaterialIds(materials.ids);
+    voxel.materialWeights = terrainPackMaterialWeights(materials.weights);
 
     return voxel;
 }

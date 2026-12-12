@@ -37,7 +37,9 @@
 - Шейдер плотности — `densityShader`; получает `voxelSize`, `terrainUp` (xyz — центр, w = 1 для сферы) и vec4 из `densityParameters`. Точка плотности `d` любого LOD в мире — `(d - 0.5) * voxelSize`, `voxelSize = chunkScale` (`ITerrainChunkGenerator::GetVoxelSize`).
 - Совмещение LOD (`Density.srsl`): чанк с `lodScale = s` берёт воксель `v` в точке `c * (N - 2) + 1 + (v - 1) * s`; объект сдвинут на `-0.5 * (s - 1) * chunkScale` (`GetChunkWorldPosition`).
 - Щели между LOD закрывают юбки (`AddSkirts`) на всех гранях с соседом другого LOD (`TerrainChunkCube::GetLodBorders`), с обеих сторон стыка: вытягиваются против нормали вершины (на сфере нет «боковых» граней), односторонние, лицом наружу; в коллизию не идут (только первые `m_collisionIndicesCount` индексов).
-- Материалы — интерполируемые веса `MATERIAL_WEIGHTS` (vec4): целочисленные атрибуты (`MATERIAL_ID*`) генератор GLSL делает `flat`, это даёт резкие швы.
+- Материалы — id 0..254 (255 — пусто) с весами, по 8 бит в `uint` (`TerrainMaterials.h`, `MarchingCubes/materials.srsl`). Воксель шейдера плотности — 16 байт: плотность, id и веса четырёх материалов; структуры `Voxel`/`Vertex` всех шейдеров плотности, `MarchingCubes.srsl` и `TerrainMarchingCubesVoxel`/`Vertex` на CPU должны совпадать. Вершина GPU — четыре самых весомых материала двух вокселей ребра.
+- Палитра чанка (`BuildMaterialPalette`): четыре материала с наибольшим весом в чанке; вершина хранит id палитры (`MATERIAL_INDICES`, одинаковы во всём чанке — `flat` не даёт швов) и веса её слотов (`MATERIAL_WEIGHTS`). Пятый и следующие материалы чанка в меше отбрасываются; трава и объекты берут два главных материала вершины до сокращения. Во фрагменте вес материала — `terrainMaterialWeight(id)` (`MarchingCubes/material-weights.srsl`): слоты не привязаны к материалам, индексировать `MATERIAL_WEIGHTS` напрямую нельзя.
+- `Terrain::SampleMaterial` читает вершины `ProceduralMesh` загруженных чанков (они остаются на CPU для коллизии), поэтому видит то же сокращение до палитры.
 - Коллизия — лениво: только LOD0, при входе в зону физики, ≤ `maxPhysicsBuildsPerFrame` за кадр, меш предварительно упрощается meshoptimizer.
 
 ## Деформации

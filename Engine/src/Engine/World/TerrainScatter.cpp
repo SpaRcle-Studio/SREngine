@@ -645,16 +645,14 @@ namespace SR_CORE_NS {
             return length > 1e-4f ? direction / length : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
         };
 
-        const auto materialWeight = [&](uint32_t vertex, uint32_t material) -> float_t {
-            float_t weight = 0.f;
+        const auto addVertexMaterials = [&](TerrainScatterPoint& point, uint32_t vertex, float_t barycentric) {
             const float_t blend = vertex < mesh.blends.size() ? mesh.blends[vertex] : 0.f;
-            if (vertex < mesh.materials.size() && mesh.materials[vertex] == material) {
-                weight += 1.f - blend;
+            if (vertex < mesh.materials.size()) {
+                point.AddMaterial(mesh.materials[vertex], (1.f - blend) * barycentric);
             }
-            if (vertex < mesh.materials2.size() && mesh.materials2[vertex] == material) {
-                weight += blend;
+            if (vertex < mesh.materials2.size()) {
+                point.AddMaterial(mesh.materials2[vertex], blend * barycentric);
             }
-            return weight;
         };
 
         TerrainScatterClearanceGrid clearanceGrid;
@@ -901,9 +899,10 @@ namespace SR_CORE_NS {
                             point.slope = point.normal.Dot(point.up);
                             point.height = settings.isSphere ? (hit - settings.sphereCenter).Length() : hit.y;
 
-                            for (uint32_t material = 0; material < point.materialWeights.size(); ++material) {
-                                point.materialWeights[material] = materialWeight(i0, material) * b0 + materialWeight(i1, material) * b1 + materialWeight(i2, material) * b2;
-                            }
+                            point.materialsCount = 0;
+                            addVertexMaterials(point, i0, b0);
+                            addVertexMaterials(point, i1, b1);
+                            addVertexMaterials(point, i2, b2);
 
                             float_t probability = layer.density;
                             for (auto&& pRule : layer.rules) {

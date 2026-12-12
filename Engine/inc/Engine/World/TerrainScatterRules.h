@@ -24,8 +24,14 @@ namespace SR_CORE_NS {
         float_t slope = 1.f;
         /// Плоский мир - координата Y, сфера - расстояние до центра
         float_t height = 0.f;
-        /// Веса материалов террейна в точке (MATERIAL_WEIGHTS меша)
-        std::array<float_t, 4> materialWeights = { };
+        /// Материалы террейна в точке: id (TerrainMaterials.h) и их доли - по два главных материала каждой вершины треугольника
+        static constexpr uint32_t SR_MAX_MATERIALS = 6;
+        std::array<uint32_t, SR_MAX_MATERIALS> materialIds = { };
+        std::array<float_t, SR_MAX_MATERIALS> materialWeights = { };
+        uint32_t materialsCount = 0;
+
+        void AddMaterial(uint32_t id, float_t weight) noexcept;
+        SR_NODISCARD float_t GetMaterialWeight(uint32_t id) const noexcept;
     };
 
     /// Детерминированные хеш и шум для размещения: одинаковый результат для любого чанка и LOD
@@ -126,7 +132,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD float_t Evaluate(const TerrainScatterPoint& point) const override;
 
     private:
-        /// @property @tooltip(Индексы материалов (0..3, как в MATERIAL_WEIGHTS шейдера плотности))
+        /// @property @tooltip(id материалов, которые выдаёт шейдер плотности)
         SR_UTILS_NS::Vector<uint32_t> m_materials = { 0 };
         /// @property @tooltip(Доля разрешённых материалов, начиная с которой вероятность полная)
         float_t m_threshold = 0.6f;

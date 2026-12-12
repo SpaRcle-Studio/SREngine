@@ -1,4 +1,4 @@
-/// Трипланарный материал террейна marching cubes: три материала (MATERIAL_WEIGHTS.xyz - почва, камень, песок),
+/// Трипланарный материал террейна marching cubes: три материала (id 0, 1, 2 - почва, камень, песок),
 /// у каждого альбедо, опционально нормаль (HAS_NORMAL, OpenGL-формат) и ARM (HAS_ORM: r - AO, g - roughness, b - metallic).
 /// Против повторяемости: два масштаба текстур (ближний и дальний, плавно по дистанции) и макровариация яркости.
 ///
@@ -33,6 +33,7 @@
 [[uniform], [public]] float terrainNormalStrength = 1.0;
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/MarchingCubes/material-weights.srsl>
 
 /// ------------------------------------------ общие величины фрагмента ------------------------------------------
 /// Глобальных переменных в SRSL нет, поэтому каждый хук standard.srsl считает их сам - это дёшево
@@ -62,9 +63,9 @@ float triplanarFarFactor() {
     return smoothstep(farTextureStart, max(farTextureEnd, farTextureStart + 0.001), viewDistance);
 }
 
-/// Веса материалов из вершин (интерполируются по треугольнику)
+/// Веса почвы, камня и песка в точке
 vec3 triplanarVertexWeights() {
-    vec3 weights = max(MATERIAL_WEIGHTS.xyz, vec3(0.0));
+    vec3 weights = vec3(terrainMaterialWeight(0u), terrainMaterialWeight(1u), terrainMaterialWeight(2u));
     return weights / max(weights.x + weights.y + weights.z, 0.0001);
 }
 

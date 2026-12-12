@@ -68,6 +68,7 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool IsCollisionEnabledAt(const ITerrainChunk& chunk) const override;
         void InvalidateRegion(const SR_MATH_NS::AABB& bounds) override;
         SR_NODISCARD SR_MATH_NS::FVector3 GetVoxelSize() const override { return m_chunkScale; }
+        void ForEachChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const override;
 
         SR_NODISCARD const SR_MATH_NS::FVector3& GetChunkSize() const noexcept { return m_chunkSize; }
         SR_NODISCARD const SR_MATH_NS::FVector3& GetChunkScale() const noexcept { return m_chunkScale; }

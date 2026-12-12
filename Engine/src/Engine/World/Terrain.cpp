@@ -251,6 +251,24 @@ namespace SR_CORE_NS {
         return GetLocalUpDirection(ToTerrainSpace(position));
     }
 
+    TerrainMaterialSample Terrain::SampleMaterial(const SR_MATH_NS::FVector3& localPosition, float_t radius) const {
+        SR_TRACY_ZONE;
+
+        TerrainMaterialSample sample;
+        if (!m_chunkGenerator || !m_chunkDataGenerator || radius <= 0.f) {
+            return sample;
+        }
+
+        std::array<float_t, SR_TERRAIN_MATERIAL_COUNT> accumulated = { };
+        const SR_MATH_NS::AABB bounds(localPosition - SR_MATH_NS::FVector3(radius), localPosition + SR_MATH_NS::FVector3(radius));
+        m_chunkGenerator->ForEachChunkIn(bounds, [&](const ITerrainChunk& chunk) {
+            m_chunkDataGenerator->AccumulateMaterials(chunk, localPosition, radius, accumulated);
+        });
+
+        sample.Assign(accumulated);
+        return sample;
+    }
+
     SR_MATH_NS::FVector3 Terrain::GetLocalUpDirection(const SR_MATH_NS::FVector3& localPosition) const {
         if (m_shape == TerrainShape::Sphere) {
             const SR_MATH_NS::FVector3 delta = localPosition - m_sphereCenter;

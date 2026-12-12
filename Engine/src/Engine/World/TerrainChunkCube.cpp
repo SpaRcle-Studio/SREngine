@@ -805,6 +805,52 @@ namespace SR_CORE_NS {
         m_chunksToLoad.emplace_back(pChunk);
     }
 
+    void TerrainChunkCubeGenerator::ForEachChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const {
+        SR_TRACY_ZONE;
+
+        const SR_MATH_NS::FVector3 minCell = bounds.min / m_chunkSize;
+        const SR_MATH_NS::FVector3 maxCell = bounds.max / m_chunkSize;
+        const SR_MATH_NS::IVector3 from(static_cast<int32_t>(std::floor(minCell.x)), static_cast<int32_t>(std::floor(minCell.y)), static_cast<int32_t>(std::floor(minCell.z)));
+        const SR_MATH_NS::IVector3 to(static_cast<int32_t>(std::floor(maxCell.x)), static_cast<int32_t>(std::floor(maxCell.y)), static_cast<int32_t>(std::floor(maxCell.z)));
+
+        /// Обход по ячейкам LOD0 рассчитан на область в несколько чанков
+        static constexpr int32_t SR_MAX_CELLS_AXIS = 4;
+        if (to.x - from.x >= SR_MAX_CELLS_AXIS || to.y - from.y >= SR_MAX_CELLS_AXIS || to.z - from.z >= SR_MAX_CELLS_AXIS) {
+            SR_WARN("TerrainChunkCubeGenerator::ForEachChunkIn() : the area is too large, only chunks up to {} cells along an axis are visited", SR_MAX_CELLS_AXIS);
+        }
+
+        std::array<SR_MATH_NS::OctreeNodeId, SR_MAX_CELLS_AXIS * SR_MAX_CELLS_AXIS * SR_MAX_CELLS_AXIS> visited;
+        uint32_t visitedCount = 0;
+
+        for (int32_t z = from.z; z <= to.z && z - from.z < SR_MAX_CELLS_AXIS; ++z) {
+            for (int32_t y = from.y; y <= to.y && y - from.y < SR_MAX_CELLS_AXIS; ++y) {
+                for (int32_t x = from.x; x <= to.x && x - from.x < SR_MAX_CELLS_AXIS; ++x) {
+                    const SR_MATH_NS::OctreeNodeId* pNode = FindLeafAt(SR_MATH_NS::IVector3(x, y, z));
+                    if (!pNode) {
+                        continue;
+                    }
+
+                    bool isVisited = false;
+                    for (uint32_t i = 0; i < visitedCount; ++i) {
+                        if (visited[i] == *pNode) {
+                            isVisited = true;
+                            break;
+                        }
+                    }
+                    if (isVisited) {
+                        continue;
+                    }
+                    visited[visitedCount++] = *pNode;
+
+                    auto&& pIt = m_chunks.find(*pNode);
+                    if (pIt != m_chunks.end() && pIt->second && pIt->second->GetStatus() == ITerrainChunk::Status::Loaded) {
+                        callback(*pIt->second);
+                    }
+                }
+            }
+        }
+    }
+
     const SR_MATH_NS::OctreeNodeId* TerrainChunkCubeGenerator::FindLeafAt(const SR_MATH_NS::IVector3& position) const {
         /// Листья не пересекаются, поэтому точку содержит не больше одного. Ищем по всем уровням, от детального к грубому.
         const uint8_t maxLevel = static_cast<uint8_t>(std::min<uint32_t>(m_lodLevels, 12));

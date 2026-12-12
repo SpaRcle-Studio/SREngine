@@ -1,16 +1,19 @@
 ShaderType Compute;
 
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+/// Vertex и Voxel совпадают с TerrainMarchingCubesVertex и TerrainMarchingCubesVoxel на CPU
 struct Vertex {
     vec3 position;
-    float pad0;
-    vec4 weights; // веса материалов (почва, камень, песок, -)
+    uint materialIds;
+    vec4 weights;
 };
 
 struct Voxel {
-    float density; // текущая плотность
-    float w0;      // вес почвы
-    float w1;      // вес камня
-    float w2;      // вес песка
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
 };
 
 [[ssbo(vertices)]] uint vertexCount;
@@ -97,9 +100,24 @@ Vertex createVertex(ivec3 coordA, ivec3 coordB) {
     Vertex vertex;
     vertex.position = mix(posA, posB, densityT);
 
-    vec3 weightsA = vec3(voxelA.w0, voxelA.w1, voxelA.w2);
-    vec3 weightsB = vec3(voxelB.w0, voxelB.w1, voxelB.w2);
-    vertex.weights = vec4(mix(weightsA, weightsB, densityT), 0.0);
+    uvec4 idsA = terrainUnpackMaterialIds(voxelA.materialIds);
+    uvec4 idsB = terrainUnpackMaterialIds(voxelB.materialIds);
+    vec4 weightsA = terrainUnpackMaterialWeights(voxelA.materialWeights) * (1.0 - densityT);
+    vec4 weightsB = terrainUnpackMaterialWeights(voxelB.materialWeights) * densityT;
+
+    TerrainMaterials materials = terrainMaterialsEmpty();
+    materials = terrainMaterialsAdd(materials, idsA.x, weightsA.x);
+    materials = terrainMaterialsAdd(materials, idsA.y, weightsA.y);
+    materials = terrainMaterialsAdd(materials, idsA.z, weightsA.z);
+    materials = terrainMaterialsAdd(materials, idsA.w, weightsA.w);
+    materials = terrainMaterialsAdd(materials, idsB.x, weightsB.x);
+    materials = terrainMaterialsAdd(materials, idsB.y, weightsB.y);
+    materials = terrainMaterialsAdd(materials, idsB.z, weightsB.z);
+    materials = terrainMaterialsAdd(materials, idsB.w, weightsB.w);
+    materials = terrainMaterialsNormalize(materials);
+
+    vertex.materialIds = terrainPackMaterialIds(materials.ids);
+    vertex.weights = materials.weights;
 
     return vertex;
 }

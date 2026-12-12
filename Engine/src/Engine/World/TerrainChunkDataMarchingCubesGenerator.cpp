@@ -24,9 +24,62 @@ namespace SR_CORE_NS {
         SR_MATH_NS::FVector3 normal;
         float_t pad1;
         SR_MATH_NS::FVector4 tangent;
+        /// палитра чанка (MATERIAL_INDICES): одинакова у всех вершин чанка, поэтому плоский атрибут не даёт швов
+        uint32_t materialIds;
+        uint32_t pad2[3];
+        /// веса слотов палитры (MATERIAL_WEIGHTS)
         SR_MATH_NS::FVector4 weights;
     };
-    static_assert(sizeof(TerrainMeshVertex) == 64);
+    static_assert(sizeof(TerrainMeshVertex) == 80);
+
+    /// Палитра чанка: до SR_TERRAIN_MATERIAL_SLOTS материалов с наибольшим суммарным весом вершин.
+    /// Веса материалов вне палитры отбрасываются, остальные перенормируются
+    static void BuildMaterialPalette(TerrainMeshVertex* pVertices, const TerrainMarchingCubesVertex* pGpuVertices, uint32_t vertexCount) {
+        SR_TRACY_ZONE;
+
+        std::array<float_t, SR_TERRAIN_MATERIAL_COUNT> totals = { };
+        for (uint32_t i = 0; i < vertexCount; ++i) {
+            for (uint32_t slot = 0; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+                totals[TerrainMaterials::GetPacked(pGpuVertices[i].materialIds, slot)] += pGpuVertices[i].weights[slot];
+            }
+        }
+        totals[SR_TERRAIN_MATERIAL_NONE] = 0.f;
+
+        uint32_t palette = TerrainMaterials::SR_TERRAIN_MATERIAL_NONE_IDS;
+        for (uint32_t slot = 0; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+            uint32_t best = SR_TERRAIN_MATERIAL_NONE;
+            for (uint32_t id = 0; id < SR_TERRAIN_MATERIAL_NONE; ++id) {
+                if (totals[id] > 0.f && (best == SR_TERRAIN_MATERIAL_NONE || totals[id] > totals[best])) {
+                    best = id;
+                }
+            }
+
+            if (best == SR_TERRAIN_MATERIAL_NONE) {
+                break;
+            }
+
+            palette = TerrainMaterials::SetPacked(palette, slot, best);
+            totals[best] = 0.f;
+        }
+
+        for (uint32_t i = 0; i < vertexCount; ++i) {
+            SR_MATH_NS::FVector4 weights(0.f);
+            float_t sum = 0.f;
+            for (uint32_t source = 0; source < SR_TERRAIN_MATERIAL_SLOTS; ++source) {
+                const uint32_t id = TerrainMaterials::GetPacked(pGpuVertices[i].materialIds, source);
+                for (uint32_t slot = 0; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+                    if (id != SR_TERRAIN_MATERIAL_NONE && TerrainMaterials::GetPacked(palette, slot) == id) {
+                        weights[slot] += pGpuVertices[i].weights[source];
+                        sum += pGpuVertices[i].weights[source];
+                        break;
+                    }
+                }
+            }
+
+            pVertices[i].materialIds = palette;
+            pVertices[i].weights = sum > 0.f ? weights / sum : SR_MATH_NS::FVector4(1.f, 0.f, 0.f, 0.f);
+        }
+    }
 
     static void ComputeSmoothNormals(TerrainMeshVertex* pVertices, uint64_t vertexCount, const SR_HTYPES_NS::FastMemoryArray<uint32_t>& indices) {
         SR_TRACY_ZONE;
@@ -606,6 +659,7 @@ namespace SR_CORE_NS {
                 .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
                 .AddAttribute(SR_UTILS_NS::VertexAttribute::Normal, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
                 .AddAttribute(SR_UTILS_NS::VertexAttribute::Tangent, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+                .AddAttribute(SR_UTILS_NS::VertexAttribute::MaterialIndices, SR_UTILS_NS::VertexAttributeFormat::UInt8, 4)
                 .AddAttribute(SR_UTILS_NS::VertexAttribute::MaterialWeights, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
             );
 
@@ -621,10 +675,15 @@ namespace SR_CORE_NS {
                 m_vertices.Allocate(verticesCount);
 
                 auto&& pVertices = reinterpret_cast<TerrainMeshVertex*>(m_vertices.data.data());
+                m_surfaceMaterialIds.resize(verticesCount);
+                m_surfaceMaterialWeights.resize(verticesCount);
                 for (uint32_t i = 0; i < verticesCount; ++i) {
                     pVertices[i].position = pGpuVertices[i].pos;
-                    pVertices[i].weights = pGpuVertices[i].weights;
+                    m_surfaceMaterialIds[i] = pGpuVertices[i].materialIds;
+                    m_surfaceMaterialWeights[i] = pGpuVertices[i].weights;
                 }
+
+                BuildMaterialPalette(pVertices, pGpuVertices, verticesCount);
 
                 slot.pVerticesSSBO->ResetCounter();
                 slot.pVerticesSSBO->FlushCounter();
@@ -736,23 +795,25 @@ namespace SR_CORE_NS {
                     /// неравномерный масштаб: нормаль преобразуется обратным масштабом
                     grassMesh.normals[i] = (vertex.normal / scale).Normalized();
 
-                    /// Два доминирующих материала из весов
-                    const float_t w[3] = { vertex.weights.x, vertex.weights.y, vertex.weights.z };
+                    /// Два доминирующих материала вершины - до сокращения до палитры чанка
+                    const uint32_t ids = m_surfaceMaterialIds[i];
+                    const SR_MATH_NS::FVector4& w = m_surfaceMaterialWeights[i];
                     uint32_t a = 0;
-                    for (uint32_t m = 1; m < 3; ++m) {
-                        if (w[m] > w[a]) {
-                            a = m;
+                    for (uint32_t slot = 1; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+                        if (w[slot] > w[a]) {
+                            a = slot;
                         }
                     }
                     uint32_t b = a == 0 ? 1 : 0;
-                    for (uint32_t m = 0; m < 3; ++m) {
-                        if (m != a && w[m] > w[b]) {
-                            b = m;
+                    for (uint32_t slot = 0; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+                        if (slot != a && w[slot] > w[b]) {
+                            b = slot;
                         }
                     }
-                    grassMesh.materials[i] = a;
-                    grassMesh.materials2[i] = b;
-                    grassMesh.blends[i] = w[b] / std::max(w[a] + w[b], 1e-6f);
+                    const uint32_t idB = TerrainMaterials::GetPacked(ids, b);
+                    grassMesh.materials[i] = TerrainMaterials::GetPacked(ids, a);
+                    grassMesh.materials2[i] = idB != SR_TERRAIN_MATERIAL_NONE ? idB : grassMesh.materials[i];
+                    grassMesh.blends[i] = idB != SR_TERRAIN_MATERIAL_NONE ? w[b] / std::max(w[a] + w[b], 1e-6f) : 0.f;
                 }
 
                 grassMesh.indices.assign(m_indices.begin(), m_indices.end());
@@ -780,6 +841,51 @@ namespace SR_CORE_NS {
         /// Коллизия нужна только у детальных чанков и строится лениво при входе в зону физики (см. UpdatePhysics генератора чанков):
         /// упрощение меша и кукинг PhysX - самая дорогая часть, для дальних чанков она не нужна вовсе.
         pChunkData->SetCollisionSettings(pCubeChunk->GetLod() == 0, m_geometryScale, m_collisionSimplifyRatio, m_collisionSimplifyError, surfaceIndicesCount);
+    }
+
+    void TerrainChunkDataMarchingCubesGenerator::AccumulateMaterials(const ITerrainChunk& chunk, const SR_MATH_NS::FVector3& center, float_t radius,
+        std::array<float_t, SR_TERRAIN_MATERIAL_COUNT>& accumulated) const
+    {
+        SR_TRACY_ZONE;
+
+        auto&& pChunkObject = chunk.GetObject();
+        if (!pChunkObject) {
+            return;
+        }
+
+        auto&& pGameObject = pChunkObject.DynamicCast<SR_UTILS_NS::GameObject>();
+        auto&& pProceduralMesh = pChunkObject->GetComponent<SR_GTYPES_NS::ProceduralMesh>();
+        if (!pGameObject || !pGameObject->GetTransform() || !pProceduralMesh) {
+            return;
+        }
+
+        auto&& vertices = pProceduralMesh->GetVertices();
+        if (vertices.GetLayout().GetStride() != sizeof(TerrainMeshVertex)) {
+            return;
+        }
+
+        /// Объект чанка - ребёнок пула без поворота: его перенос и масштаб переводят вершины в координаты террейна
+        const SR_MATH_NS::FVector3 origin = pGameObject->GetTransform()->GetTranslation();
+        const SR_MATH_NS::FVector3 scale = pGameObject->GetTransform()->GetScale();
+        const float_t radiusSquared = radius * radius;
+
+        auto&& pVertices = static_cast<const TerrainMeshVertex*>(vertices.GetRawData());
+        const uint64_t verticesCount = vertices.GetVertexCount();
+        for (uint64_t i = 0; i < verticesCount; ++i) {
+            const SR_MATH_NS::FVector3 delta = origin + pVertices[i].position * scale - center;
+            const float_t distanceSquared = delta.Dot(delta);
+            if (distanceSquared > radiusSquared) {
+                continue;
+            }
+
+            const float_t falloff = 1.f - std::sqrt(distanceSquared) / radius;
+            for (uint32_t slot = 0; slot < SR_TERRAIN_MATERIAL_SLOTS; ++slot) {
+                const uint32_t id = TerrainMaterials::GetPacked(pVertices[i].materialIds, slot);
+                if (id != SR_TERRAIN_MATERIAL_NONE) {
+                    accumulated[id] += falloff * pVertices[i].weights[static_cast<int32_t>(slot)];
+                }
+            }
+        }
     }
 
     SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData> TerrainChunkDataMarchingCubesGenerator::AcquireSurfaceMesh() {

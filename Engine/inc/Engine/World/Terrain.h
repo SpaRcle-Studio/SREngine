@@ -7,6 +7,7 @@
 
 #include <Engine/stdInclude.h>
 #include <Engine/World/TerrainGrass.h>
+#include <Engine/World/TerrainMaterials.h>
 #include <Engine/World/TerrainScatter.h>
 
 #include <Graphics/Types/Camera.h>
@@ -118,6 +119,11 @@ namespace SR_CORE_NS {
         /// Дождаться и выбросить все генерации в полёте: ресурсы генератора больше не используются GPU
         virtual void Shutdown() { }
 
+        /// Добавляет в accumulated (по id материала) доли материалов вершин поверхности чанка в шаре с центром center
+        /// (координаты террейна): вес вершины спадает от центра к краю шара
+        virtual void AccumulateMaterials(const ITerrainChunk& chunk, const SR_MATH_NS::FVector3& center, float_t radius,
+            std::array<float_t, SR_TERRAIN_MATERIAL_COUNT>& accumulated) const { }
+
     };
 
     /// @abstract
@@ -139,6 +145,8 @@ namespace SR_CORE_NS {
         virtual void InvalidateRegion(const SR_MATH_NS::AABB& bounds) { }
         /// Размер вокселя самого детального уровня в метрах - шаг сетки правок плотности
         SR_NODISCARD virtual SR_MATH_NS::FVector3 GetVoxelSize() const { return SR_MATH_NS::FVector3(1.f); }
+        /// Загруженные чанки, пересекающие область (координаты террейна), каждый один раз
+        virtual void ForEachChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const { }
 
         /// Объект сцены выдаётся только чанкам с непустой геометрией. Объекты переиспользуются через пул.
         SR_UTILS_NS::SceneObject::Ptr AcquireChunkObject(ITerrainChunk& chunk);
@@ -277,6 +285,12 @@ namespace SR_CORE_NS {
         /// Направление "вверх" поверхности в мировой точке: Y для плоского мира, от центра для сферы
         /// @method @evaluate
         SR_NODISCARD SR_MATH_NS::FVector3 GetUpDirection(const SR_MATH_NS::FVector3& position) const;
+
+        /// Состав видимой поверхности в шаре radius вокруг точки в координатах террейна (ToTerrainSpace) - по вершинам
+        /// загруженных чанков, ближние весят больше. Пусто - поверхности рядом нет. Чанк сокращает свои материалы
+        /// до палитры из SR_TERRAIN_MATERIAL_SLOTS, редкие материалы на стыке многих могут не попасть
+        /// @method @evaluate
+        SR_NODISCARD TerrainMaterialSample SampleMaterial(const SR_MATH_NS::FVector3& localPosition, float_t radius) const;
         /// То же для точки в координатах террейна
         SR_NODISCARD SR_MATH_NS::FVector3 GetLocalUpDirection(const SR_MATH_NS::FVector3& localPosition) const;
         /// Может ли в области (координаты террейна) быть поверхность. Для сферы - пересечение с оболочкой [inner, outer]

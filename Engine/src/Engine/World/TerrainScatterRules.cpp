@@ -83,12 +83,38 @@ namespace SR_CORE_NS {
         return TerrainScatterNoise::Band(point.height, m_min, m_max, m_fade);
     }
 
+    void TerrainScatterPoint::AddMaterial(uint32_t id, float_t weight) noexcept {
+        if (weight <= 0.f) {
+            return;
+        }
+
+        for (uint32_t i = 0; i < materialsCount; ++i) {
+            if (materialIds[i] == id) {
+                materialWeights[i] += weight;
+                return;
+            }
+        }
+
+        if (materialsCount < SR_MAX_MATERIALS) {
+            materialIds[materialsCount] = id;
+            materialWeights[materialsCount] = weight;
+            ++materialsCount;
+        }
+    }
+
+    float_t TerrainScatterPoint::GetMaterialWeight(uint32_t id) const noexcept {
+        for (uint32_t i = 0; i < materialsCount; ++i) {
+            if (materialIds[i] == id) {
+                return materialWeights[i];
+            }
+        }
+        return 0.f;
+    }
+
     float_t TerrainScatterRuleMaterial::Evaluate(const TerrainScatterPoint& point) const {
         float_t weight = 0.f;
         for (const uint32_t material : m_materials) {
-            if (material < point.materialWeights.size()) {
-                weight += point.materialWeights[material];
-            }
+            weight += point.GetMaterialWeight(material);
         }
         return TerrainScatterNoise::SmoothStep(m_threshold - std::max(0.f, m_fade), m_threshold, weight);
     }
