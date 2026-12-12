@@ -1304,14 +1304,18 @@ namespace SR_SCRIPTING_NS {
         }
         if (AngelScriptNativeStorage::IsPackedEnum(value.GetTypeInfo()) && expected.kind == SR_UTILS_NS::Reflection::TypeKind::Enum && value.GetTypeInfo().pNext[0] == &expected) {
             auto result = SR_UTILS_NS::Reflection::Value::CreateDefault(&expected);
-            auto&& pReflector = SR_UTILS_NS::EnumReflectorManager::Instance().TryGetReflector(expected.name);
-            pReflector->WriteEnumValueToPointerInternal(result.Data(), *value.Cast<int32_t>());
+            if (!AngelScriptBindingHelpers::WriteNativeEnum(expected, *value.Cast<int32_t>(), result.Data())) {
+                return {};
+            }
             return result;
         }
         if (AngelScriptNativeStorage::IsPackedEnum(expected) && &value.GetTypeInfo() == expected.pNext[0]) {
             auto result = SR_UTILS_NS::Reflection::Value::CreateDefault(&expected);
-            auto&& pReflector = SR_UTILS_NS::EnumReflectorManager::Instance().TryGetReflector(value.GetTypeInfo().name);
-            *result.Cast<int32_t>() = static_cast<int32_t>(pReflector->ReadEnumValueFromPointerInternal(value.Data()));
+            int64_t number = 0;
+            if (!AngelScriptBindingHelpers::ReadNativeEnum(value.GetTypeInfo(), value.Data(), number)) {
+                return {};
+            }
+            *result.Cast<int32_t>() = static_cast<int32_t>(number);
             return result;
         }
         if (value.IsSharedPtr() && !value.GetRefAccessor().Valid()) {
@@ -1655,19 +1659,17 @@ namespace SR_SCRIPTING_NS {
 
         if (AngelScriptBindingHelpers::Primitive(info)) {
             if (info.kind == SR_UTILS_NS::Reflection::TypeKind::Enum) {
-                auto&& pReflector = SR_UTILS_NS::EnumReflectorManager::Instance().TryGetReflector(info.name);
-                if (!pReflector) {
+                int64_t number = 0;
+                if (!AngelScriptBindingHelpers::ReadNativeEnum(info, value.Data(), number)) {
                     AngelScriptBindingHelpers::Exception("Unregistered engine enum");
                     return;
                 }
 
                 if (info.vtable.lifecycle.size == sizeof(int64_t)) {
-                    asQWORD number = 0;
-                    memcpy(&number, value.Data(), sizeof(number));
-                    pCall->SetReturnQWord(number);
+                    pCall->SetReturnQWord(static_cast<asQWORD>(number));
                 }
                 else {
-                    pCall->SetReturnDWord(static_cast<asDWORD>(pReflector->ReadEnumValueFromPointerInternal(value.Data())));
+                    pCall->SetReturnDWord(static_cast<asDWORD>(number));
                 }
                 return;
             }

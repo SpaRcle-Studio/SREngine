@@ -28,6 +28,9 @@ namespace SR_SCRIPTING_NS::AngelScriptBindingHelpers {
     SR_UTILS_NS::String Identifier(const SR_UTILS_NS::Reflection::TypeInfo& info);
     /// Встроенный скалярный тип для примитивного typeId AngelScript, nullptr для остальных
     const SR_UTILS_NS::Reflection::TypeInfo* GetPrimitiveTypeInfo(int32_t typeId);
+    /// Число нативного enum по размеру из TypeInfo, без поиска рефлектора. false - тип не разрешён
+    bool ReadNativeEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pNative, int64_t& number);
+    bool WriteNativeEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, int64_t number, void* pNative);
     /// enum из скриптового представления (int32 или int64) в нативное хранилище
     bool ReadEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pScript, void* pNative);
     /// enum из нативного хранилища в скриптовое представление (int32 или int64)

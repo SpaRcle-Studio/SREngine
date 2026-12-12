@@ -121,6 +121,11 @@ namespace SR_SCRIPTING_NS {
             bool directResult = false;
             uint32_t activeFrames = 0;
             SR_UTILS_NS::Reflection::ValuePool* pResultPool = nullptr;
+            /// get() у EntityRef/ResourceRef: мета типа элемента прошлого вызова и Factory::GetRevision, при которой она найдена.
+            /// Шаблонные EntityRef<T> и ResourceRef<T> делят один Call на все T
+            const SR_UTILS_NS::Reflection::TypeInfo* pWrappedType = nullptr;
+            const SR_UTILS_NS::SRClassMeta* pWrappedMeta = nullptr;
+            uint64_t wrappedRevision = 0;
 
             Frame* AddFrame();
             ~Call();

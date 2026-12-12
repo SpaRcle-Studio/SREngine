@@ -189,36 +189,61 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        bool ReadEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pScript, void* pNative) {
-            auto&& pReflector = SR_UTILS_NS::EnumReflectorManager::Instance().TryGetReflector(info.name);
-            if (!pReflector) {
+        bool ReadNativeEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pNative, int64_t& number) {
+            if (!info.IsResolved()) {
                 return false;
             }
 
+            switch (info.vtable.lifecycle.size) {
+                case sizeof(int8_t): number = *static_cast<const int8_t*>(pNative); return true;
+                case sizeof(int16_t): number = *static_cast<const int16_t*>(pNative); return true;
+                case sizeof(int32_t): number = *static_cast<const int32_t*>(pNative); return true;
+                case sizeof(int64_t): number = *static_cast<const int64_t*>(pNative); return true;
+                default:
+                    return false;
+            }
+        }
+
+        bool WriteNativeEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, int64_t number, void* pNative) {
+            if (!info.IsResolved()) {
+                return false;
+            }
+
+            switch (info.vtable.lifecycle.size) {
+                case sizeof(int8_t): *static_cast<int8_t*>(pNative) = static_cast<int8_t>(number); return true;
+                case sizeof(int16_t): *static_cast<int16_t*>(pNative) = static_cast<int16_t>(number); return true;
+                case sizeof(int32_t): *static_cast<int32_t*>(pNative) = static_cast<int32_t>(number); return true;
+                case sizeof(int64_t): *static_cast<int64_t*>(pNative) = number; return true;
+                default:
+                    return false;
+            }
+        }
+
+        bool ReadEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pScript, void* pNative) {
             if (info.vtable.lifecycle.size == sizeof(int64_t)) {
-                memcpy(pNative, pScript, sizeof(int64_t));
-                return true;
+                int64_t number = 0;
+                memcpy(&number, pScript, sizeof(number));
+                return WriteNativeEnum(info, number, pNative);
             }
 
             int32_t number = 0;
             memcpy(&number, pScript, sizeof(number));
-            pReflector->WriteEnumValueToPointerInternal(pNative, number);
-            return true;
+            return WriteNativeEnum(info, number, pNative);
         }
 
         bool WriteEnum(const SR_UTILS_NS::Reflection::TypeInfo& info, const void* pNative, void* pScript) {
-            auto&& pReflector = SR_UTILS_NS::EnumReflectorManager::Instance().TryGetReflector(info.name);
-            if (!pReflector) {
+            int64_t number = 0;
+            if (!ReadNativeEnum(info, pNative, number)) {
                 return false;
             }
 
             if (info.vtable.lifecycle.size == sizeof(int64_t)) {
-                memcpy(pScript, pNative, sizeof(int64_t));
+                memcpy(pScript, &number, sizeof(number));
                 return true;
             }
 
-            const auto number = static_cast<int32_t>(pReflector->ReadEnumValueFromPointerInternal(pNative));
-            memcpy(pScript, &number, sizeof(number));
+            const auto scriptNumber = static_cast<int32_t>(number);
+            memcpy(pScript, &scriptNumber, sizeof(scriptNumber));
             return true;
         }
 
@@ -876,7 +901,8 @@ namespace SR_SCRIPTING_NS {
             SR_TRACY_ZONE;
             auto&& pObject = static_cast<AngelScriptNativeObject*>(pCall->GetObject());
             auto&& pBindings = pObject->pBindings;
-            const auto operation = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary())->operation;
+            auto&& pBinding = static_cast<AngelScriptBindings::Call*>(pCall->GetAuxiliary());
+            const auto operation = pBinding->operation;
 
             if (!pObject->IsAlive()) {
                 Exception("Engine object has been destroyed");
@@ -1069,8 +1095,14 @@ namespace SR_SCRIPTING_NS {
                     pCall->SetReturnAddress(nullptr);
                     return;
                 }
-                auto&& pMeta = SR_UTILS_NS::Factory::Instance().GetType(value.GetTypeInfo().pNext[0]->name);
-                pBindings->Return(pCall, pMeta->Cast(target));
+                auto&& pTargetType = value.GetTypeInfo().pNext[0];
+                const auto revision = SR_UTILS_NS::Factory::Instance().GetRevision();
+                if (pBinding->pWrappedType != pTargetType || pBinding->wrappedRevision != revision) {
+                    pBinding->pWrappedType = pTargetType;
+                    pBinding->pWrappedMeta = SR_UTILS_NS::Factory::Instance().GetType(pTargetType->name);
+                    pBinding->wrappedRevision = revision;
+                }
+                pBindings->Return(pCall, pBinding->pWrappedMeta->Cast(target));
             }
         }
 
