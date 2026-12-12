@@ -61,6 +61,8 @@ namespace SR_CORE_GUI_NS {
     }
 
     void CreateNewProject::Draw() {
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         auto&& size = SR_IMMEDIATE_GUI_NS::GetWindowSize();
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::FrameRounding, 0.0f);
@@ -113,7 +115,7 @@ namespace SR_CORE_GUI_NS {
 
         /// bottom panes with create button
         {
-            SR_IMMEDIATE_GUI_NS::SetCursorPosY(size.y - 40);
+            SR_IMMEDIATE_GUI_NS::SetCursorPosY(size.y - 40 * dpiScale);
 
             const bool isOk = !m_projectFinalPath.IsEmpty() && !m_projectName.empty()
                     && !m_projectFinalPath.IsFile()
@@ -153,20 +155,20 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::ButtonActive, SR_MATH_NS::FColor(0.7f, 0.0f, 0.0f, 1.0f));
             }
 
-            SR_IMMEDIATE_GUI_NS::SetCursorPosX(size.x - 110);
+            SR_IMMEDIATE_GUI_NS::SetCursorPosX(size.x - 110 * dpiScale);
 
             if (!isOk && !canOpen) {
                 SR_IMMEDIATE_GUI_NS::BeginDisabled();
             }
 
             if (canOpen) {
-                if (SR_IMMEDIATE_GUI_NS::Button("Open", SR_MATH_NS::FVector2(100, 30))) {
+                if (SR_IMMEDIATE_GUI_NS::Button("Open", SR_MATH_NS::FVector2(100, 30) * dpiScale)) {
                     SaveLastProjectPath();
                     SR_UTILS_NS::CLIManager::Instance().SetProjectPath(m_projectFinalPath);
                     dynamic_cast<EditorGUI*>(GetManager())->GetEngine()->Reload();
                 }
             }
-            else if (SR_IMMEDIATE_GUI_NS::Button("Create", SR_MATH_NS::FVector2(100, 30)) && isOk) {
+            else if (SR_IMMEDIATE_GUI_NS::Button("Create", SR_MATH_NS::FVector2(100, 30) * dpiScale) && isOk) {
                 CreateProject();
                 SaveLastProjectPath();
             }

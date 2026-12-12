@@ -78,7 +78,8 @@ namespace SR_CORE_GUI_NS {
         }
 
         const float_t sign = isOut ? 1.f : -1.f;
-        return SR_MATH_NS::FVector2(axis.ToX(key.time) + direction.x * AnimationCurveHandleLength * sign, ToY(key.value) + direction.y * AnimationCurveHandleLength * sign);
+        const float_t handleLength = AnimationCurveHandleLength * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        return SR_MATH_NS::FVector2(axis.ToX(key.time) + direction.x * handleLength * sign, ToY(key.value) + direction.y * handleLength * sign);
     }
 
     AnimationEditResult AnimationCurveView::Draw(SR_ANIMATIONS_NS::AnimationClipData& clip, const AnimationTrackRef& track, const AnimationTimeAxis& axis,
@@ -90,13 +91,16 @@ namespace SR_CORE_GUI_NS {
             return result;
         }
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        const float_t pickRadius = AnimationCurvePickRadius * dpiScale;
+
         auto&& keys = clip.GetPropertyCurvesMutable()[track.index].curve.keys;
 
         SR_IMMEDIATE_GUI_NS::PushID("AnimationCurve");
 
         const SR_MATH_NS::FVector2 origin = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
-        m_top = origin.y + 4.f;
-        m_bottom = origin.y + height - 4.f;
+        m_top = origin.y + 4.f * dpiScale;
+        m_bottom = origin.y + height - 4.f * dpiScale;
 
         SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(SR_MATH_NS::FVector2(axis.left, origin.y));
         SR_IMMEDIATE_GUI_NS::InvisibleButton("##CurveArea", SR_MATH_NS::FVector2(SR_MAX(axis.right - axis.left, 1.f), height));
@@ -113,7 +117,7 @@ namespace SR_CORE_GUI_NS {
         uint32_t hoveredKey = SR_ID_INVALID;
         DragTarget hoveredHandle = DragTarget::None;
         if (isHovered) {
-            float_t nearest = AnimationCurvePickRadius * AnimationCurvePickRadius;
+            float_t nearest = pickRadius * pickRadius;
             for (uint32_t i = 0; i < keys.size(); ++i) {
                 const float_t distance = AnimationCurveDistanceSquared(mouse, SR_MATH_NS::FVector2(axis.ToX(keys[i].time), ToY(keys[i].value)));
                 if (distance <= nearest) {
@@ -123,10 +127,10 @@ namespace SR_CORE_GUI_NS {
             }
 
             if (isSelectedHere && keys[selection.key].interpolation == SR_ANIMATIONS_NS::AnimationInterpolation::Cubic) {
-                if (AnimationCurveDistanceSquared(mouse, GetHandle(axis, keys[selection.key], true)) <= AnimationCurvePickRadius * AnimationCurvePickRadius) {
+                if (AnimationCurveDistanceSquared(mouse, GetHandle(axis, keys[selection.key], true)) <= pickRadius * pickRadius) {
                     hoveredHandle = DragTarget::OutTangent;
                 }
-                else if (AnimationCurveDistanceSquared(mouse, GetHandle(axis, keys[selection.key], false)) <= AnimationCurvePickRadius * AnimationCurvePickRadius) {
+                else if (AnimationCurveDistanceSquared(mouse, GetHandle(axis, keys[selection.key], false)) <= pickRadius * pickRadius) {
                     hoveredHandle = DragTarget::InTangent;
                 }
             }
@@ -193,8 +197,8 @@ namespace SR_CORE_GUI_NS {
         }
 
         auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList();
-        const SR_MATH_NS::FVector2 areaMin(axis.left, m_top - 4.f);
-        const SR_MATH_NS::FVector2 areaMax(axis.right, m_bottom + 4.f);
+        const SR_MATH_NS::FVector2 areaMin(axis.left, m_top - 4.f * dpiScale);
+        const SR_MATH_NS::FVector2 areaMax(axis.right, m_bottom + 4.f * dpiScale);
         SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, areaMin, areaMax, AnimationCurveColor(0.11f, 0.11f, 0.13f, 1.f));
 
         if (m_minValue < 0.f && m_maxValue > 0.f) {
@@ -216,7 +220,7 @@ namespace SR_CORE_GUI_NS {
             const SR_MATH_NS::FVector2 point(axis.ToX(keys[i].time), ToY(keys[i].value));
             const bool isSelected = isSelectedHere && selection.key == i;
             const bool isKeyHovered = hoveredKey == i;
-            SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, isSelected || isKeyHovered ? AnimationCurveKeyRadius + 1.5f : AnimationCurveKeyRadius,
+            SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, isSelected || isKeyHovered ? (AnimationCurveKeyRadius + 1.5f) * dpiScale : AnimationCurveKeyRadius * dpiScale,
                 isSelected ? AnimationCurveColor(1.f, 0.9f, 0.3f, 1.f) : AnimationCurveColor(0.95f, 0.95f, 0.95f, 1.f));
         }
 
@@ -227,16 +231,16 @@ namespace SR_CORE_GUI_NS {
                 const SR_MATH_NS::FVector2 handle = GetHandle(axis, key, isOut);
                 const bool isActive = m_drag == (isOut ? DragTarget::OutTangent : DragTarget::InTangent) || hoveredHandle == (isOut ? DragTarget::OutTangent : DragTarget::InTangent);
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, point, handle, AnimationCurveColor(1.f, 1.f, 1.f, 0.5f));
-                SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, handle, isActive ? 4.5f : 3.5f, AnimationCurveColor(0.9f, 0.6f, 0.3f, 1.f));
+                SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, handle, (isActive ? 4.5f : 3.5f) * dpiScale, AnimationCurveColor(0.9f, 0.6f, 0.3f, 1.f));
             }
         }
 
         m_label.clear();
         SR_UTILS_NS::FormatTo(m_label, "{:.3f}", m_maxValue);
-        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(axis.left + 4.f, m_top), AnimationCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
+        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(axis.left + 4.f * dpiScale, m_top), AnimationCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
         m_label.clear();
         SR_UTILS_NS::FormatTo(m_label, "{:.3f}", m_minValue);
-        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(axis.left + 4.f, m_bottom - SR_IMMEDIATE_GUI_NS::GetFontSize()), AnimationCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
+        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(axis.left + 4.f * dpiScale, m_bottom - SR_IMMEDIATE_GUI_NS::GetFontSize()), AnimationCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
 
         SR_IMMEDIATE_GUI_NS::PopID();
 

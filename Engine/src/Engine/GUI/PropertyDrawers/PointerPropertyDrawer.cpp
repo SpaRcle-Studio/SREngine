@@ -38,7 +38,7 @@ namespace SR_CORE_GUI_NS {
         m_isOpened |= context.noHeader;
 
         if (context.pValue && !context.noHeader) {
-            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30 * SR_IMMEDIATE_GUI_NS::GetDpiScale(), context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else if (!context.noHeader) {
             const SR_UTILS_NS::StringAtom displayName = context.GetPropertyDisplayName();
@@ -191,7 +191,7 @@ namespace SR_CORE_GUI_NS {
             }
 
             if (!context.pValue && !context.noHeader) {
-                SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f));
+                SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale()));
                 SR_IMMEDIATE_GUI_NS::SameLine();
             }
 

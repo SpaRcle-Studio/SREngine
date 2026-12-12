@@ -39,7 +39,7 @@ namespace SR_CORE_GUI_NS {
         m_isOpened |= context.noHeader;
 
         if (context.pValue && !context.noHeader) {
-            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30 * SR_IMMEDIATE_GUI_NS::GetDpiScale(), context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else if (!context.noHeader) {
             DrawFoldTitle(context, feedback, m_isOpened, SR_MATH_NS::FVector2(SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));

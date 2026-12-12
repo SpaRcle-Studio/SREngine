@@ -74,7 +74,7 @@ namespace SR_CORE_GUI_NS {
 
         AddElement()
             .SetCustomDraw([this](auto&& pElement) {
-                SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f);
+                SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
 
                 if (SR_IMMEDIATE_GUI_NS::BeginCombo("View Mode", SR_UTILS_NS::EnumReflector::ToStringAtom(m_viewMode).c_str())) {
                     auto&& names = SR_UTILS_NS::EnumReflector::GetNames<EditorSceneViewMode>();
@@ -100,7 +100,7 @@ namespace SR_CORE_GUI_NS {
 
         AddElement()
             .SetCustomDraw([this](auto&& pElement) {
-                SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f);
+                SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
 
                 auto optionFn = [this](SR_UTILS_NS::StringAtom macro, const char* label) {
                     auto&& pContext = GetRenderScene()->GetContext();

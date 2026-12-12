@@ -1086,7 +1086,9 @@ namespace SR_CORE_GUI_NS {
     void EditorGUI::DrawMenuBar() {
         SR_TRACY_ZONE;
 
-        SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::WindowPadding, SR_MATH_NS::FVector2(8, 8));
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
+        SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::WindowPadding, SR_MATH_NS::FVector2(8, 8) * dpiScale);
 
         DrawFileMenu();
 
@@ -1101,7 +1103,7 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PopStyleVar();
 
-        SR_IMMEDIATE_GUI_NS::PushItemWidth(200);
+        SR_IMMEDIATE_GUI_NS::PushItemWidth(200 * dpiScale);
 
         const float_t framerate = SR_IMMEDIATE_GUI_NS::GetFramerate();
         SR_IMMEDIATE_GUI_NS::LabelText("##FPSLable", "|   FPS: %.2f (%.2gms)", framerate, framerate > 0.f ? 1000.0f / framerate : 0.0f);

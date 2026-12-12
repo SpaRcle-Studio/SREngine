@@ -42,7 +42,7 @@ namespace SR_CORE_GUI_NS {
         SR_MATH_NS::FVector2 buttonSize;
 
         if (context.pValue && !context.noHeader) {
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
+            const SR_MATH_NS::FVector2 mainButtonSize = { 30 * SR_IMMEDIATE_GUI_NS::GetDpiScale(), context.fieldHeight };
             buttonSize = { context.fieldWidth - mainButtonSize.x, context.fieldHeight };
 
             DrawFoldButton(m_isOpened, "", mainButtonSize, SR_MATH_NS::FVector2(5, 5));
@@ -108,7 +108,7 @@ namespace SR_CORE_GUI_NS {
                     }
 
                     if (isGroupOpened) {
-                        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f));
+                        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale()));
                         SR_IMMEDIATE_GUI_NS::SameLine();
                         SR_IMMEDIATE_GUI_NS::BeginGroup();
                         pMeta->ForEachProperty([&](auto&& property, uint64_t index) {
@@ -230,7 +230,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         if (!context.pValue && !context.noHeader) {
-            SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f));
+            SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(context.GetArrowWidth(), 5.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale()));
             SR_IMMEDIATE_GUI_NS::SameLine();
         }
 

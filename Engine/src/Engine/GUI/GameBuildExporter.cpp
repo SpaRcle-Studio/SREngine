@@ -281,7 +281,7 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::Text("%s", elapsedText.c_str());
         }
         if (!runtime.log.empty() && SR_IMMEDIATE_GUI_NS::CollapsingHeader("Command output")) {
-            if (SR_IMMEDIATE_GUI_NS::BeginChild("RuntimeOutput", SR_MATH_NS::FVector2(0.f, 140.f))) {
+            if (SR_IMMEDIATE_GUI_NS::BeginChild("RuntimeOutput", SR_MATH_NS::FVector2(0.f, 140.f * SR_IMMEDIATE_GUI_NS::GetDpiScale()))) {
                 SR_IMMEDIATE_GUI_NS::TextWrapped("%s", runtime.log.c_str());
             }
             SR_IMMEDIATE_GUI_NS::EndChild();

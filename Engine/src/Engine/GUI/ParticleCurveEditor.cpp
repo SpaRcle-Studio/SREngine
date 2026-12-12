@@ -153,7 +153,8 @@ namespace SR_CORE_GUI_NS {
 
     ParticleCurveEditor::KeyRef ParticleCurveEditor::FindKey(SR_GRAPH_NS::ParticleCurve* const* pCurves, uint32_t curvesCount, const SR_MATH_NS::FVector2& mouse) const {
         KeyRef nearest;
-        float_t nearestDistance = ParticleKeyPickRadius * ParticleKeyPickRadius;
+        const float_t pickRadius = ParticleKeyPickRadius * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        float_t nearestDistance = pickRadius * pickRadius;
 
         for (uint32_t curve = 0; curve < curvesCount; ++curve) {
             auto&& keys = pCurves[curve]->keys;
@@ -256,7 +257,7 @@ namespace SR_CORE_GUI_NS {
             for (uint64_t i = 0; i < keys.size(); ++i) {
                 const bool isHovered = hoveredKey.curve == static_cast<int32_t>(curve) && hoveredKey.key == static_cast<int32_t>(i);
                 const SR_MATH_NS::FVector2 point = ToScreen(keys[i].time, keys[i].value);
-                SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, isHovered ? ParticleKeyRadius + 1.5f : ParticleKeyRadius,
+                SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, (isHovered ? ParticleKeyRadius + 1.5f : ParticleKeyRadius) * SR_IMMEDIATE_GUI_NS::GetDpiScale(),
                     isHovered ? ParticleCurveColor(1.f, 0.9f, 0.3f, 1.f) : ParticleCurveColor(0.95f, 0.95f, 0.95f, 1.f));
             }
         }
@@ -274,7 +275,7 @@ namespace SR_CORE_GUI_NS {
 
         m_label.clear();
         SR_UTILS_NS::FormatTo(m_label, "{:.2f}", m_maxValue);
-        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(m_min.x + 4.f, m_min.y + 2.f), ParticleCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
+        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(m_min.x + 4.f * SR_IMMEDIATE_GUI_NS::GetDpiScale(), m_min.y + 2.f * SR_IMMEDIATE_GUI_NS::GetDpiScale()), ParticleCurveColor(1.f, 1.f, 1.f, 0.45f), m_label.c_str());
 
         SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, m_min, m_max, ParticleCurveColor(1.f, 1.f, 1.f, 0.15f), 3.f);
     }

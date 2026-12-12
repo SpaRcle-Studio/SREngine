@@ -29,7 +29,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         const float_t barHeight = SR_IMMEDIATE_GUI_NS::GetFrameHeight();
-        const SR_MATH_NS::FVector2 size(width, barHeight + ParticleMarkerHeight + 2.f);
+        const SR_MATH_NS::FVector2 size(width, barHeight + (ParticleMarkerHeight + 2.f) * SR_IMMEDIATE_GUI_NS::GetDpiScale());
 
         m_min = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
         m_max = SR_MATH_NS::FVector2(m_min.x + size.x, m_min.y + size.y);
@@ -121,8 +121,12 @@ namespace SR_CORE_GUI_NS {
         auto&& keys = gradient.keys;
         const SR_MATH_NS::FVector2 barMax(m_max.x, m_barBottom);
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        const float_t markerHalfWidth = ParticleMarkerHalfWidth * dpiScale;
+        const float_t markerHeight = ParticleMarkerHeight * dpiScale;
+
         /// Шахматка под полосой показывает прозрачность
-        const float_t cell = SR_MAX((m_barBottom - m_min.y) * 0.5f, 2.f);
+        const float_t cell = SR_MAX((m_barBottom - m_min.y) * 0.5f, 2.f * dpiScale);
         const uint32_t darkCell = ParticleGradientColor(SR_MATH_NS::FVector4(0.35f, 0.35f, 0.35f, 1.f));
         const uint32_t lightCell = ParticleGradientColor(SR_MATH_NS::FVector4(0.6f, 0.6f, 0.6f, 1.f));
         uint32_t column = 0;
@@ -160,8 +164,8 @@ namespace SR_CORE_GUI_NS {
 
         for (uint64_t i = 0; i < keys.size(); ++i) {
             const float_t x = ToScreenX(keys[i].time);
-            const float_t top = m_barBottom + 1.f;
-            const float_t bottom = top + ParticleMarkerHeight;
+            const float_t top = m_barBottom + 1.f * dpiScale;
+            const float_t bottom = top + markerHeight;
             const bool isSelected = static_cast<int32_t>(i) == m_selectedKey;
             const bool isHovered = static_cast<int32_t>(i) == hoveredKey;
 
@@ -169,14 +173,14 @@ namespace SR_CORE_GUI_NS {
                 : ParticleGradientColor(SR_MATH_NS::FVector4(0.9f, 0.9f, 0.9f, isHovered ? 1.f : 0.7f));
 
             SR_IMMEDIATE_GUI_NS::DrawListAddTriangleFilled(pDrawList,
-                SR_MATH_NS::FVector2(x, top - 1.f),
-                SR_MATH_NS::FVector2(x + ParticleMarkerHalfWidth + 1.5f, bottom + 1.f),
-                SR_MATH_NS::FVector2(x - ParticleMarkerHalfWidth - 1.5f, bottom + 1.f),
+                SR_MATH_NS::FVector2(x, top - 1.f * dpiScale),
+                SR_MATH_NS::FVector2(x + markerHalfWidth + 1.5f * dpiScale, bottom + 1.f * dpiScale),
+                SR_MATH_NS::FVector2(x - markerHalfWidth - 1.5f * dpiScale, bottom + 1.f * dpiScale),
                 outline);
             SR_IMMEDIATE_GUI_NS::DrawListAddTriangleFilled(pDrawList,
-                SR_MATH_NS::FVector2(x, top + 1.5f),
-                SR_MATH_NS::FVector2(x + ParticleMarkerHalfWidth, bottom),
-                SR_MATH_NS::FVector2(x - ParticleMarkerHalfWidth, bottom),
+                SR_MATH_NS::FVector2(x, top + 1.5f * dpiScale),
+                SR_MATH_NS::FVector2(x + markerHalfWidth, bottom),
+                SR_MATH_NS::FVector2(x - markerHalfWidth, bottom),
                 ParticleGradientColor(ParticleKeyColor(keys[i].color, 1.f)));
         }
     }
@@ -192,7 +196,8 @@ namespace SR_CORE_GUI_NS {
         const auto index = static_cast<uint64_t>(m_selectedKey);
         auto&& key = keys[index];
 
-        const float_t timeWidth = SR_MIN(70.f, width * 0.3f);
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        const float_t timeWidth = SR_MIN(70.f * dpiScale, width * 0.3f);
 
         float_t time = key.time;
         SR_IMMEDIATE_GUI_NS::PushItemWidth(timeWidth);
@@ -211,7 +216,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::SameLine();
 
         SR_MATH_NS::FColor color = key.color;
-        SR_IMMEDIATE_GUI_NS::PushItemWidth(SR_MAX(width - timeWidth - 4.f, 1.f));
+        SR_IMMEDIATE_GUI_NS::PushItemWidth(SR_MAX(width - timeWidth - 4.f * dpiScale, 1.f));
         if (SR_IMMEDIATE_GUI_NS::ColorEditAlpha("##KeyColor", color, SR_IMMEDIATE_GUI_NS::ColorEditFlags::DefaultOptions)) {
             if (onBeforeChange) {
                 onBeforeChange(true);
@@ -227,7 +232,7 @@ namespace SR_CORE_GUI_NS {
 
     int32_t ParticleGradientEditor::FindKey(const SR_GRAPH_NS::ParticleGradient& gradient, const SR_MATH_NS::FVector2& mouse) const {
         int32_t nearest = -1;
-        float_t nearestDistance = ParticleMarkerHalfWidth + 2.f;
+        float_t nearestDistance = (ParticleMarkerHalfWidth + 2.f) * SR_IMMEDIATE_GUI_NS::GetDpiScale();
 
         /// Ключи берутся только за маркеры: клик по самой полосе оставлен для добавления
         if (mouse.y < m_barBottom) {

@@ -96,6 +96,8 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern void NewFrame();
         /// Вызывается после записи стиля в немасштабированных размерах: следующий кадр заново применит масштаб DPI.
         SR_IMMEDIATE_GUI_DLL_API extern void OnStyleApplied();
+        /// Множитель DPI главного окна: размеры интерфейса в пикселях, заданные при 96 DPI, умножаются на него.
+        SR_NODISCARD SR_IMMEDIATE_GUI_DLL_API extern float_t GetDpiScale();
         SR_IMMEDIATE_GUI_DLL_API extern void Render();
         SR_IMMEDIATE_GUI_DLL_API extern void UpdatePlatformWindows();
         SR_IMMEDIATE_GUI_DLL_API extern void RenderPlatformWindowsDefault();

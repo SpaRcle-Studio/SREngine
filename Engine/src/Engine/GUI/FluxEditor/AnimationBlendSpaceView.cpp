@@ -53,8 +53,10 @@ namespace SR_CORE_GUI_NS {
 
         const Bounds bounds = m_draggedSample != SR_ID_INVALID ? m_dragBounds : ComputeBounds(samples, is2D);
 
-        const float_t width = SR_MAX(SR_IMMEDIATE_GUI_NS::GetContentRegionAvail().x, 100.f);
-        const float_t height = is2D ? width * 0.75f : 64.f;
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
+        const float_t width = SR_MAX(SR_IMMEDIATE_GUI_NS::GetContentRegionAvail().x, 100.f * dpiScale);
+        const float_t height = is2D ? width * 0.75f : 64.f * dpiScale;
         const SR_MATH_NS::FVector2 origin = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
         const SR_MATH_NS::FVector2 size(width, height);
 
@@ -84,14 +86,14 @@ namespace SR_CORE_GUI_NS {
         const uint32_t markerColor = SR_IMMEDIATE_GUI_NS::ColorConvertFloat4ToU32(SR_MATH_NS::FVector4(0.2f, 0.85f, 0.3f, 1.f));
         const uint32_t textColor = SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text);
 
-        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, origin, origin + size, background, 4.f);
-        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, origin, origin + size, border, 4.f);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, origin, origin + size, background, 4.f * dpiScale);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, origin, origin + size, border, 4.f * dpiScale);
 
         if (!is2D) {
             SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, SR_MATH_NS::FVector2(origin.x, origin.y + size.y * 0.5f), SR_MATH_NS::FVector2(origin.x + size.x, origin.y + size.y * 0.5f), border);
         }
 
-        static constexpr float_t pointRadius = 6.f;
+        const float_t pointRadius = 6.f * dpiScale;
         const SR_MATH_NS::FVector2 mouse = SR_IMMEDIATE_GUI_NS::GetMousePos();
 
         uint32_t hoveredSample = SR_ID_INVALID;
@@ -105,7 +107,7 @@ namespace SR_CORE_GUI_NS {
             const SR_MATH_NS::FVector2 point = toScreen(sample.position);
 
             const SR_MATH_NS::FVector2 delta = mouse - point;
-            if (isHovered && delta.x * delta.x + delta.y * delta.y <= (pointRadius + 3.f) * (pointRadius + 3.f)) {
+            if (isHovered && delta.x * delta.x + delta.y * delta.y <= (pointRadius + 3.f * dpiScale) * (pointRadius + 3.f * dpiScale)) {
                 hoveredSample = i;
             }
 
@@ -116,7 +118,7 @@ namespace SR_CORE_GUI_NS {
             }
 
             const bool isActive = i == m_draggedSample || i == hoveredSample;
-            SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, pointRadius + weight * 4.f, isActive ? activeColor : pointColor);
+            SR_IMMEDIATE_GUI_NS::DrawListAddCircleFilled(pDrawList, point, pointRadius + weight * 4.f * dpiScale, isActive ? activeColor : pointColor);
 
             label.clear();
             const SR_UTILS_NS::Path clipPath = sample.clip.GetPath();
@@ -130,14 +132,14 @@ namespace SR_CORE_GUI_NS {
             if (weight > 0.f) {
                 SR_UTILS_NS::FormatTo(label, " {:.2f}", weight);
             }
-            SR_IMMEDIATE_GUI_NS::AddText(pDrawList, point + SR_MATH_NS::FVector2(pointRadius + 2.f, is2D ? -pointRadius - 12.f : 8.f), textColor, label.c_str());
+            SR_IMMEDIATE_GUI_NS::AddText(pDrawList, point + SR_MATH_NS::FVector2(pointRadius + 2.f * dpiScale, is2D ? -pointRadius - 12.f * dpiScale : 8.f * dpiScale), textColor, label.c_str());
         }
 
         if (totalWeight > 0.f) {
             const SR_MATH_NS::FVector2 marker = toScreen(weightedPosition / totalWeight);
-            SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, marker - SR_MATH_NS::FVector2(0.f, 10.f), marker + SR_MATH_NS::FVector2(0.f, 10.f), markerColor, 2.f);
+            SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, marker - SR_MATH_NS::FVector2(0.f, 10.f * dpiScale), marker + SR_MATH_NS::FVector2(0.f, 10.f * dpiScale), markerColor, 2.f);
             if (is2D) {
-                SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, marker - SR_MATH_NS::FVector2(10.f, 0.f), marker + SR_MATH_NS::FVector2(10.f, 0.f), markerColor, 2.f);
+                SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, marker - SR_MATH_NS::FVector2(10.f * dpiScale, 0.f), marker + SR_MATH_NS::FVector2(10.f * dpiScale, 0.f), markerColor, 2.f);
             }
         }
 
@@ -169,7 +171,7 @@ namespace SR_CORE_GUI_NS {
 
                 label.clear();
                 SR_UTILS_NS::FormatTo(label, is2D ? "{:.2f}, {:.2f}" : "{:.2f}", sample.position.x, sample.position.y);
-                SR_IMMEDIATE_GUI_NS::AddText(pDrawList, origin + SR_MATH_NS::FVector2(6.f, 4.f), textColor, label.c_str());
+                SR_IMMEDIATE_GUI_NS::AddText(pDrawList, origin + SR_MATH_NS::FVector2(6.f, 4.f) * dpiScale, textColor, label.c_str());
             }
         }
     }

@@ -24,7 +24,9 @@ namespace SR_CORE_GUI_NS {
 
         const auto container = value.AsArray();
 
-        const SR_MATH_NS::FVector2 counterButtonWidth = { 40, context.fieldHeight };
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
+        const SR_MATH_NS::FVector2 counterButtonWidth = { 40 * dpiScale, context.fieldHeight };
         SR_MATH_NS::FVector2 buttonSize;
 
         auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
@@ -34,17 +36,17 @@ namespace SR_CORE_GUI_NS {
         const auto dir = m_isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
 
         if (context.pValue) {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5);
+            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(5, 5) * dpiScale;
             SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
 
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
+            const SR_MATH_NS::FVector2 mainButtonSize = { 30 * dpiScale, context.fieldHeight };
             buttonSize = { (context.fieldWidth - (counterButtonWidth.x + mainButtonSize.x)) / 3, context.fieldHeight };
             if (SR_IMMEDIATE_GUI_NS::Button("", mainButtonSize)) {
                 m_isOpened = !m_isOpened;
             }
         }
         else {
-            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(0, 5);
+            const SR_MATH_NS::FVector2 arrowPos = cursorPos + SR_MATH_NS::FVector2(0, 5) * dpiScale;
             SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), dir, 1.f);
 
             const float_t arrowWidth = context.lineHeight * 0.75f;
@@ -109,7 +111,7 @@ namespace SR_CORE_GUI_NS {
                     SR_IMMEDIATE_GUI_NS::PushID(i);
 
                     if (i % maxPartsInLine == 0) {
-                        SR_MATH_NS::FVector2 itemButtonSize = { 40, context.fieldHeight };
+                        SR_MATH_NS::FVector2 itemButtonSize = { 40 * dpiScale, context.fieldHeight };
                         SR_IMMEDIATE_GUI_NS::BeginDisabled();
                         SR_IMMEDIATE_GUI_NS::Button("[{}] "_format(static_cast<uint64_t>(i / maxPartsInLine)).c_str(), itemButtonSize);
                         SR_IMMEDIATE_GUI_NS::EndDisabled();

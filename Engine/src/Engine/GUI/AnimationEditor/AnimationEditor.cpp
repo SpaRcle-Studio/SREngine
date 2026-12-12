@@ -253,16 +253,18 @@ namespace SR_CORE_GUI_NS {
         m_axis.start = 0.f;
         m_axis.end = SR_MAX(m_viewLength, 0.1f);
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         const SR_MATH_NS::FVector2 available = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
         const SR_MATH_NS::FVector2 origin = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
-        const float_t bottomHeight = SR_CLAMP(available.y * 0.45f, 120.f, 260.f);
+        const float_t bottomHeight = SR_CLAMP(available.y * 0.45f, 120.f * dpiScale, 260.f * dpiScale);
 
         auto&& onBeforeChange = [this]() {
             BeginChange();
         };
 
         auto&& timelineResult = m_timeline.Draw(*pClip, m_tracks, m_axis, m_selection, m_time, GetSnap(),
-            SR_MATH_NS::FVector2(available.x, SR_MAX(available.y - bottomHeight, 60.f)), onBeforeChange);
+            SR_MATH_NS::FVector2(available.x, SR_MAX(available.y - bottomHeight, 60.f * dpiScale)), onBeforeChange);
 
         if (timelineResult.isChanged) {
             ApplyEdit(*pClip, timelineResult.isBoneTracksChanged);
@@ -273,17 +275,17 @@ namespace SR_CORE_GUI_NS {
             m_isPreviewDirty = true;
         }
 
-        const float_t bottomTop = origin.y + SR_MAX(available.y - bottomHeight, 60.f) + 4.f;
+        const float_t bottomTop = origin.y + SR_MAX(available.y - bottomHeight, 60.f * dpiScale) + 4.f * dpiScale;
 
         SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(SR_MATH_NS::FVector2(origin.x, bottomTop));
-        if (SR_IMMEDIATE_GUI_NS::BeginChild("##KeyInspector", SR_MATH_NS::FVector2(AnimationTimelineView::GetLabelWidth() - 6.f, bottomHeight - 8.f), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
+        if (SR_IMMEDIATE_GUI_NS::BeginChild("##KeyInspector", SR_MATH_NS::FVector2(AnimationTimelineView::GetLabelWidth() - 6.f * dpiScale, bottomHeight - 8.f * dpiScale), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
             DrawKeyInspector(*pClip);
         }
         SR_IMMEDIATE_GUI_NS::EndChild();
 
         SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(SR_MATH_NS::FVector2(m_axis.left, bottomTop));
         if (m_selection.hasTrack && m_selection.track.type == AnimationTrackType::Property) {
-            auto&& curveResult = m_curveView.Draw(*pClip, m_selection.track, m_axis, m_selection, GetSnap(), bottomHeight - 8.f, onBeforeChange);
+            auto&& curveResult = m_curveView.Draw(*pClip, m_selection.track, m_axis, m_selection, GetSnap(), bottomHeight - 8.f * dpiScale, onBeforeChange);
             if (curveResult.isChanged) {
                 ApplyEdit(*pClip, false);
             }
@@ -320,7 +322,7 @@ namespace SR_CORE_GUI_NS {
         if (isGraphClip) {
             m_graphClip = SR_MIN(m_graphClip, static_cast<uint32_t>(m_graphClips.size() - 1));
             SR_IMMEDIATE_GUI_NS::SameLine();
-            SR_IMMEDIATE_GUI_NS::PushItemWidth(260.f);
+            SR_IMMEDIATE_GUI_NS::PushItemWidth(260.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
             if (SR_IMMEDIATE_GUI_NS::BeginCombo("Clip", m_graphClips[m_graphClip].label.c_str())) {
                 for (uint32_t i = 0; i < m_graphClips.size(); ++i) {
                     if (SR_IMMEDIATE_GUI_NS::Selectable(m_graphClips[i].label.c_str(), i == m_graphClip) && i != m_graphClip) {
@@ -359,7 +361,7 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();
-        SR_IMMEDIATE_GUI_NS::PushItemWidth(80.f);
+        SR_IMMEDIATE_GUI_NS::PushItemWidth(80.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
         if (SR_IMMEDIATE_GUI_NS::DragFloat("Time", &m_time, 0.01f, 0.f, 10000.f)) {
             m_time = SR_MAX(m_time, 0.f);
             m_isPreviewDirty = true;
@@ -542,7 +544,7 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        if (SR_IMMEDIATE_GUI_NS::BeginChild("##AnimatableProperties", SR_MATH_NS::FVector2(380.f, 280.f), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
+        if (SR_IMMEDIATE_GUI_NS::BeginChild("##AnimatableProperties", SR_MATH_NS::FVector2(380.f, 280.f) * SR_IMMEDIATE_GUI_NS::GetDpiScale(), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
             for (auto&& path : m_addProperties) {
                 if (!SR_IMMEDIATE_GUI_NS::Selectable(path.c_str())) {
                     continue;
@@ -592,7 +594,7 @@ namespace SR_CORE_GUI_NS {
         else {
             SR_IMMEDIATE_GUI_NS::InputText("Filter", &m_boneFilter);
 
-            if (SR_IMMEDIATE_GUI_NS::BeginChild("##Bones", SR_MATH_NS::FVector2(320.f, 320.f), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
+            if (SR_IMMEDIATE_GUI_NS::BeginChild("##Bones", SR_MATH_NS::FVector2(320.f, 320.f) * SR_IMMEDIATE_GUI_NS::GetDpiScale(), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
                 auto&& hierarchy = pSkeleton->GetBoneHierarchy();
                 auto&& tracks = clip.GetBoneTracksMutable();
 
@@ -765,7 +767,7 @@ namespace SR_CORE_GUI_NS {
         const AnimationTrackRef track = m_selection.track;
         const bool isBone = track.IsBone();
 
-        SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f);
+        SR_IMMEDIATE_GUI_NS::PushItemWidth(150.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
 
         float_t time = AnimationTrackModel::GetKeyTime(clip, track, m_selection.key);
         if (SR_IMMEDIATE_GUI_NS::DragFloat("Time", &time, 0.01f, 0.f, 10000.f)) {

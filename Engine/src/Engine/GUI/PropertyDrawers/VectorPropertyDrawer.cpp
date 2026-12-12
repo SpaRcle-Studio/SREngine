@@ -23,11 +23,13 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        const SR_MATH_NS::FVector2 counterButtonWidth = { 40, context.fieldHeight };
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
+        const SR_MATH_NS::FVector2 counterButtonWidth = { 40 * dpiScale, context.fieldHeight };
         SR_MATH_NS::FVector2 buttonSize;
 
         if (context.pValue) {
-            const SR_MATH_NS::FVector2 mainButtonSize = { 30, context.fieldHeight };
+            const SR_MATH_NS::FVector2 mainButtonSize = { 30 * dpiScale, context.fieldHeight };
             buttonSize = { (context.fieldWidth - (counterButtonWidth.x + mainButtonSize.x)) / 3, context.fieldHeight };
 
             DrawFoldButton(m_isOpened, "", mainButtonSize, SR_MATH_NS::FVector2(5, 5));
@@ -112,7 +114,7 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::PushID(static_cast<int32_t>(index));
                 SR_UTILS_NS::Reflection::Value element = array.At(index).ToValue();
 
-                SR_MATH_NS::FVector2 itemButtonSize = { 40, context.fieldHeight };
+                SR_MATH_NS::FVector2 itemButtonSize = { 40 * dpiScale, context.fieldHeight };
 
                 SR_IMMEDIATE_GUI_NS::Button("{}"_format(index).c_str(), itemButtonSize);
 

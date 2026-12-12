@@ -23,10 +23,15 @@ namespace SR_IMMEDIATE_GUI_NS {
         ImGuiStyle g_unscaledStyle;
         bool g_unscaledStyleDirty = true;
         float_t g_styleScale = 0.f;
+        bool g_layoutScaled = false;
     }
 
     void OnStyleApplied() {
         g_unscaledStyleDirty = true;
+    }
+
+    float_t GetDpiScale() {
+        return g_styleScale > 0.f ? g_styleScale : 1.f;
     }
 
     void NewFrame() {
@@ -70,6 +75,38 @@ namespace SR_IMMEDIATE_GUI_NS {
         }
 
         ImGui::NewFrame();
+
+        /// Раскладка .ini хранит пиксели масштаба, при котором сохранена. Пересчитывается до первого Begin:
+        /// окна создаются из этих записей, а DpiScale главного окна известен только после ImGui::NewFrame.
+        const float_t viewportDpiScale = ImGui::GetMainViewport()->DpiScale;
+        if (!g_layoutScaled && viewportDpiScale > 0.f) {
+            static const SR_UTILS_NS::StringAtom layoutScaleKey = "EditorLayoutDpiScale";
+            const float_t layoutScale = SR_UTILS_NS::StoreUtils::User::GetFloat(layoutScaleKey, 1.f);
+            if (layoutScale > 0.f && !SR_EQUALS(layoutScale, viewportDpiScale)) {
+                const float_t ratio = viewportDpiScale / layoutScale;
+                ImGuiContext& context = *GImGui;
+                for (ImGuiWindowSettings* pSettings = context.SettingsWindows.begin(); pSettings != nullptr; pSettings = context.SettingsWindows.next_chunk(pSettings)) {
+                    if (pSettings->DockId != 0 || pSettings->IsChild) {
+                        continue;
+                    }
+                    pSettings->Pos = ImVec2ih(ImVec2(pSettings->Pos.x, pSettings->Pos.y) * ratio);
+                    pSettings->Size = ImVec2ih(ImVec2(pSettings->Size.x, pSettings->Size.y) * ratio);
+
+                    /// Уже созданные окна применили записи при загрузке
+                    ImGuiWindow* pWindow = ImGui::FindWindowByID(pSettings->ID);
+                    if (pWindow && !pWindow->DockIsActive) {
+                        const ImVec2 viewportPos = pSettings->ViewportId != 0
+                            ? ImVec2(pSettings->ViewportPos.x, pSettings->ViewportPos.y) : ImGui::GetMainViewport()->Pos;
+                        pWindow->Pos = viewportPos + ImVec2(pSettings->Pos.x, pSettings->Pos.y);
+                        pWindow->Size = ImVec2(pSettings->Size.x, pSettings->Size.y);
+                        pWindow->SizeFull = pWindow->Size;
+                    }
+                }
+                ImGui::MarkIniSettingsDirty();
+            }
+            SR_UTILS_NS::StoreUtils::User::SetFloat(layoutScaleKey, viewportDpiScale);
+            g_layoutScaled = true;
+        }
     }
 
     void Render() {
@@ -843,6 +880,10 @@ namespace SR_IMMEDIATE_GUI_NS {
         if (g.IO.IniFilename)
             ImGui::LoadIniSettingsFromDisk(g.IO.IniFilename);
         g.SettingsLoaded = true;
+
+        /// С диска читается раскладка по умолчанию, сохранённая без масштаба DPI
+        SR_UTILS_NS::StoreUtils::User::SetFloat("EditorLayoutDpiScale", 1.f);
+        g_layoutScaled = false;
     }
 
     void BeginDocking() {
@@ -1706,6 +1747,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     void Render() { }
     void NewFrame() { }
     void OnStyleApplied() { }
+    float_t GetDpiScale() { return 1.f; }
     void UpdatePlatformWindows() { }
     void RenderPlatformWindowsDefault() { }
 

@@ -218,7 +218,7 @@ namespace SR_CORE_GUI_NS {
         });
 
         const SR_MATH_NS::FVector2 dummySize = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
-        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(dummySize.x, dummySize.y > 0 ? dummySize.y : 200));
+        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(dummySize.x, dummySize.y > 0 ? dummySize.y : 200 * SR_IMMEDIATE_GUI_NS::GetDpiScale()));
 
         if (SR_IMMEDIATE_GUI_NS::IsItemClicked(SR_IMMEDIATE_GUI_NS::MouseButton::Right)) {
             m_componentSearchBuffer.clear();

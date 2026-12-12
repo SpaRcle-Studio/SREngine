@@ -75,7 +75,7 @@ namespace SR_CORE_GUI_NS {
                 DrawChild(pGameObject, -1);
             }
         }
-        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(0.0f, 10.0f)); ///Требуется, чтобы в конце древа всегда было пустое пространство для вызова контекстного меню
+        SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(0.0f, 10.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale())); ///Требуется, чтобы в конце древа всегда было пустое пространство для вызова контекстного меню
 
         if (!isPrefabLogic && SR_IMMEDIATE_GUI_NS::BeginDragDropTargetWindow("Hierarchy##Payload")) {
             if (auto&& pPayload = SR_IMMEDIATE_GUI_NS::AcceptDragDropPayload("Hierarchy##Payload")) {

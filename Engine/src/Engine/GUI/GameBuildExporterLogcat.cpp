@@ -122,7 +122,7 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::TextWrapped("%s", runtime.logcatMessage.c_str());
             }
         }
-        if (SR_IMMEDIATE_GUI_NS::BeginChild("LogcatOutput", SR_MATH_NS::FVector2(0.f, 300.f),
+        if (SR_IMMEDIATE_GUI_NS::BeginChild("LogcatOutput", SR_MATH_NS::FVector2(0.f, 300.f * SR_IMMEDIATE_GUI_NS::GetDpiScale()),
             static_cast<SR_IMMEDIATE_GUI_NS::ChildWindowFlags>(
                 SR_IMMEDIATE_GUI_NS::ChildWindowFlags::ResizeY | SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)))
         {

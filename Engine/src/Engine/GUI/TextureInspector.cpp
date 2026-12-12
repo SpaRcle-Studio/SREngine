@@ -72,7 +72,7 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::Separator();
 
-        const float_t windowWidth = SR_IMMEDIATE_GUI_NS::GetWindowSize().x - m_scrollBarWidth - 10.f;
+        const float_t windowWidth = SR_IMMEDIATE_GUI_NS::GetWindowSize().x - m_scrollBarWidth - 10.f * SR_IMMEDIATE_GUI_NS::GetDpiScale();
         if (const int32_t textureId = m_texture->GetId(); textureId != SR_ID_INVALID) {
             auto&& pDescriptor = GetManager()->GetContext()->GetPipeline()->GetOverlay(SR_GRAPH_NS::OverlayType::ImGui)->GetTextureDescriptorSet(textureId);
             const auto imageWidth = static_cast<float_t>(m_texture->GetWidth());

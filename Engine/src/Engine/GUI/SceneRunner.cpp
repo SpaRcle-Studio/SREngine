@@ -30,8 +30,9 @@ namespace SR_CORE_NS::GUI {
         auto&& pEngine = dynamic_cast<EditorGUI*>(GetManager())->GetEngine();
         auto&& pOverlay = pEngine->GetRenderContext()->GetPipeline()->GetOverlay(SR_GRAPH_NS::OverlayType::ImGui);
         auto&& pFont = pOverlay.DynamicCast<SR_GRAPH_NS::ImGuiOverlay>()->GetIconFont();
-        float_t iconSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE) * 4.0f;
-        int32_t framePadding = 3;
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        float_t iconSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE) * 4.0f * dpiScale;
+        int32_t framePadding = static_cast<int32_t>(3.f * dpiScale);
 
         auto&& pScene = pEngine->GetScene();
 
@@ -142,8 +143,8 @@ namespace SR_CORE_NS::GUI {
         }
 
         const float_t lineHeight = SR_IMMEDIATE_GUI_NS::GetFontSize() + SR_IMMEDIATE_GUI_NS::GetFramePadding().y * 2.0f;
-        const int32_t widgetSize = (framePadding * 2 + iconSize) + lineHeight + 10;
-        SetSize(SR_MATH_NS::IVector2(0, widgetSize));
+        const float_t widgetSize = (framePadding * 2 + iconSize) + lineHeight + 10.f * dpiScale;
+        SetSize(SR_MATH_NS::IVector2(0, static_cast<int32_t>(widgetSize / dpiScale)));
     }
 
     bool SceneRunner::PlayScene() {

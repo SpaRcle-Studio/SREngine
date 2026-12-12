@@ -291,7 +291,7 @@ namespace SR_CORE_NS::GUI {
     void FileBrowser::CurrentDirectoryPanel() {
         SR_TRACY_ZONE;
 
-        const float_t fontSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE);
+        const float_t fontSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE) * SR_IMMEDIATE_GUI_NS::GetDpiScale();
         const float_t panelHeight = fontSize * 1.6f;
 
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::FrameRounding, 0.0f);
@@ -354,7 +354,7 @@ namespace SR_CORE_NS::GUI {
 
             uint32_t index = 1;
 
-            const float_t fontSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE);
+            const float_t fontSize = SR_UTILS_NS::StoreUtils::User::GetFloat("EditorFontSize", SR_IMMEDIATE_GUI_NS::DEFAULT_FONT_SIZE) * SR_IMMEDIATE_GUI_NS::GetDpiScale();
             const float_t iconSize = fontSize * 6.0f * m_itemsScale;
 
             for (const auto &element : m_elements) {

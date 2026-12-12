@@ -52,6 +52,8 @@ namespace SR_CORE_GUI_NS {
     }
 
     void AssetsStore::Draw() {
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         if (SR_IMMEDIATE_GUI_NS::BeginChild("AssetList", SR_MATH_NS::FVector2(0, 0), SR_IMMEDIATE_GUI_NS::ChildWindowFlags::Borders)) {
             const float_t availX = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail().x;
 
@@ -59,10 +61,10 @@ namespace SR_CORE_GUI_NS {
             uint64_t index = 0;
             for (auto&& package : pSettings->GetPackages()) {
                 SR_IMMEDIATE_GUI_NS::PushID(index++);
-                if (DrawPackage(package, index == m_selectedAsset, SR_MATH_NS::FVector2(availX, 100.0f))) {
+                if (DrawPackage(package, index == m_selectedAsset, SR_MATH_NS::FVector2(availX, 100.0f * dpiScale))) {
                     m_selectedAsset = index;
                 }
-                SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(0, 6.0f));
+                SR_IMMEDIATE_GUI_NS::Dummy(SR_MATH_NS::FVector2(0, 6.0f * dpiScale));
                 SR_IMMEDIATE_GUI_NS::PopID();
             }
         }
@@ -70,6 +72,8 @@ namespace SR_CORE_GUI_NS {
     }
 
     bool AssetsStore::DrawPackage(const EditorPackage& package, bool selected, const SR_MATH_NS::FVector2& size) {
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         const bool isNotAvailable = package.url.empty();
         const bool isInstalling = IsPackageInstalling(package.name);
         const bool isInstalled = m_packagesPath.Concat(package.name).Concat("Resources").IsDir();
@@ -101,10 +105,10 @@ namespace SR_CORE_GUI_NS {
             SR_IMMEDIATE_GUI_NS::StyleColor::Border
         );
 
-        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, pos, end, bg, 6.0f);
-        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, pos, end, border, 6.0f);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, pos, end, bg, 6.0f * dpiScale);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, pos, end, border, 6.0f * dpiScale);
 
-        const float_t padding = 10.0f;
+        const float_t padding = 10.0f * dpiScale;
         const float_t iconSize = size.y - padding * 2.0f;
 
         const SR_MATH_NS::FVector2 iconMin(pos.x + padding, pos.y + padding);
@@ -116,10 +120,10 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        const float textX = iconMax.x + 14.0f;
+        const float textX = iconMax.x + 14.0f * dpiScale;
 
-        const SR_MATH_NS::FVector2 buttonSize(112.0f, 30.0f);
-        const float_t buttonPadding = 10.0f;
+        const SR_MATH_NS::FVector2 buttonSize(112.0f * dpiScale, 30.0f * dpiScale);
+        const float_t buttonPadding = 10.0f * dpiScale;
 
         const SR_MATH_NS::FVector2 buttonMin(end.x - buttonSize.x - buttonPadding, pos.y + buttonPadding);
         const SR_MATH_NS::FVector2 buttonMax(buttonMin.x + buttonSize.x, buttonMin.y + buttonSize.y);
@@ -153,8 +157,8 @@ namespace SR_CORE_GUI_NS {
         const auto defaultColor = isNotAvailable ? red : green;
         const auto hoveredColor = isNotAvailable ? redHovered : greenHovered;
 
-        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, buttonMin, buttonMax, buttonBg, 5.0f);
-        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, buttonMin, buttonMax, installHovered ? hoveredColor : defaultColor, 5.0f, SR_IMMEDIATE_GUI_NS::DrawFlags(), 1.5f);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, buttonMin, buttonMax, buttonBg, 5.0f * dpiScale);
+        SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, buttonMin, buttonMax, installHovered ? hoveredColor : defaultColor, 5.0f * dpiScale,SR_IMMEDIATE_GUI_NS::DrawFlags(), 1.5f);
 
         const char* installText = isNotAvailable ? "Coming soon..." :
             (isAddedToProject ? "Added" : (isInstalling ? "Installing..." : (isInstalled ? "Add" : "Install")));
@@ -169,12 +173,12 @@ namespace SR_CORE_GUI_NS {
             installText
         );
 
-        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(textX, pos.y + 12.0f),
+        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(textX, pos.y + 12.0f * dpiScale),
             SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text),
             package.name.c_str()
         );
 
-        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(textX, pos.y + 34.0f),
+        SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(textX, pos.y + 34.0f * dpiScale),
             SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::TextDisabled),
             package.description.c_str()
         );

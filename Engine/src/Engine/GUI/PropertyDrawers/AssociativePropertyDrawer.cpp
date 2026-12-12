@@ -35,10 +35,12 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyDisplayName().ToCStr());
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2());
 
-        const SR_MATH_NS::FVector2 counterButtonWidth = { 40, context.fieldHeight };
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
+        const SR_MATH_NS::FVector2 counterButtonWidth = { 40 * dpiScale, context.fieldHeight };
 
         if (context.pValue) {
-            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
+            DrawFoldButton(m_isOpened, "", SR_MATH_NS::FVector2(30 * dpiScale, context.fieldHeight), SR_MATH_NS::FVector2(5, 5));
         }
         else {
             DrawFoldTitle(context, feedback, m_isOpened, SR_MATH_NS::FVector2(SR_MAX(context.fieldTitleWidth, 0), context.fieldHeight), SR_MATH_NS::FVector2(1, 5));
@@ -62,7 +64,7 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::SameLine();
 
-        const SR_MATH_NS::FVector2 buttonSize = { 50, context.fieldHeight };
+        const SR_MATH_NS::FVector2 buttonSize = { 50 * dpiScale, context.fieldHeight };
 
         if (SR_IMMEDIATE_GUI_NS::Button("Add", buttonSize)) {
             BeginChange(context, feedback);
@@ -116,7 +118,7 @@ namespace SR_CORE_GUI_NS {
 
                 SR_UTILS_NS::Reflection::Value firstValue = key.Copy();
 
-                SR_MATH_NS::FVector2 spaceSize = { 40, context.fieldHeight };
+                SR_MATH_NS::FVector2 spaceSize = { 40 * dpiScale, context.fieldHeight };
                 if (isSetLike) {
                     spaceSize.x = context.fieldTitleWidth;
                 }

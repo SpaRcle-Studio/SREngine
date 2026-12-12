@@ -17,7 +17,7 @@
         <VulkanValidationErrorAsAssert Value="true"/>
         <VulkanValidation Value="false"/>
         <VulkanGPUAssist Value="false"/>
-        <VulkanTracy Value="true"/>
+        <VulkanTracy Value="false"/>
 
         <!-- Render -->
         <HeadlessPipeline Value="false"/>

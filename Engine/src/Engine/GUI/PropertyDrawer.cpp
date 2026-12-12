@@ -235,7 +235,7 @@ namespace SR_CORE_GUI_NS {
     void PropertyDrawerBase::DrawFoldArrow(bool isOpened, const SR_MATH_NS::FVector2& offset) {
         auto&& pWindow = SR_IMMEDIATE_GUI_NS::GetCurrentWindow();
         auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList(pWindow);
-        const auto arrowPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow) + offset;
+        const auto arrowPos = SR_IMMEDIATE_GUI_NS::GetWindowCursorPos(pWindow) + offset * SR_IMMEDIATE_GUI_NS::GetDpiScale();
         const auto direction = isOpened ? SR_IMMEDIATE_GUI_NS::Direction::Down : SR_IMMEDIATE_GUI_NS::Direction::Right;
         SR_IMMEDIATE_GUI_NS::RenderArrow(pDrawList, arrowPos, SR_IMMEDIATE_GUI_NS::GetColorU32(SR_IMMEDIATE_GUI_NS::StyleColor::Text), direction, 1.f);
     }
@@ -736,7 +736,7 @@ namespace SR_CORE_GUI_NS {
             if (!context.noHeader || nullable) {
                 const float_t totalWidth = context.fieldTitleWidth + context.fieldWidth;
                 const float_t titleWidth = context.noHeader ? 0.f :
-                    SR_MIN(context.fieldTitleWidth > 0.f ? context.fieldTitleWidth : 30.f, totalWidth);
+                    SR_MIN(context.fieldTitleWidth > 0.f ? context.fieldTitleWidth : 30.f * SR_IMMEDIATE_GUI_NS::GetDpiScale(), totalWidth);
                 float_t valueWidth = SR_MAX(totalWidth - titleWidth, 1.f);
                 if (!context.noHeader) {
                     DrawFoldButton(m_isOpened, context.fieldTitleWidth > 0.f && !displayName.empty() ? displayName.c_str() : "##Expand",

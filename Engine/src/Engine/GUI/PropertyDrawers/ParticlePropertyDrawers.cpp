@@ -12,10 +12,13 @@
 
 namespace SR_CORE_GUI_NS {
     static constexpr float_t ParticleCurveGraphHeight = 90.f;
-    static constexpr float_t ParticleFieldSpacing = 4.f;
+
+    static float_t GetParticleFieldSpacing() {
+        return 4.f * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+    }
 
     static float_t GetParticleModeWidth(const PropertyDrawerContext& context) {
-        return SR_MIN(context.fieldWidth * 0.35f, 120.f);
+        return SR_MIN(context.fieldWidth * 0.35f, 120.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
     }
 
     /// Строка под полем: на всю ширину свойства, но не шире окна - иначе уходит под полосу прокрутки
@@ -91,9 +94,9 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        SR_IMMEDIATE_GUI_NS::SameLine(0.f, ParticleFieldSpacing);
+        SR_IMMEDIATE_GUI_NS::SameLine(0.f, GetParticleFieldSpacing());
 
-        const float_t restWidth = SR_MAX(context.fieldWidth - modeWidth - ParticleFieldSpacing, 1.f);
+        const float_t restWidth = SR_MAX(context.fieldWidth - modeWidth - GetParticleFieldSpacing(), 1.f);
 
         switch (curve.mode) {
             case SR_GRAPH_NS::ParticleCurveMode::Constant: {
@@ -107,7 +110,7 @@ namespace SR_CORE_GUI_NS {
                 break;
             }
             case SR_GRAPH_NS::ParticleCurveMode::RandomBetweenConstants: {
-                const float_t halfWidth = SR_MAX((restWidth - ParticleFieldSpacing) * 0.5f, 1.f);
+                const float_t halfWidth = SR_MAX((restWidth - GetParticleFieldSpacing()) * 0.5f, 1.f);
                 float_t minimum = curve.constantMin;
                 float_t maximum = curve.constantMax;
 
@@ -116,7 +119,7 @@ namespace SR_CORE_GUI_NS {
                     beforeChange(true);
                     curve.constantMin = minimum;
                 }
-                SR_IMMEDIATE_GUI_NS::SameLine(0.f, ParticleFieldSpacing);
+                SR_IMMEDIATE_GUI_NS::SameLine(0.f, GetParticleFieldSpacing());
                 if (SR_IMMEDIATE_GUI_NS::DragFloat("##Max", &maximum, 0.01f)) {
                     beforeChange(true);
                     curve.constantMax = maximum;
@@ -134,7 +137,7 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::PopItemWidth();
 
                 const bool isRandom = curve.mode == SR_GRAPH_NS::ParticleCurveMode::RandomBetweenCurves;
-                const SR_MATH_NS::FVector2 graphSize(GetParticleFullWidth(context), ParticleCurveGraphHeight);
+                const SR_MATH_NS::FVector2 graphSize(GetParticleFullWidth(context), ParticleCurveGraphHeight * SR_IMMEDIATE_GUI_NS::GetDpiScale());
                 m_curveEditor.Draw("##Curve", curve.curveMin, isRandom ? &curve.curveMax : nullptr, graphSize, beforeChange);
                 break;
             }
@@ -195,9 +198,9 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        SR_IMMEDIATE_GUI_NS::SameLine(0.f, ParticleFieldSpacing);
+        SR_IMMEDIATE_GUI_NS::SameLine(0.f, GetParticleFieldSpacing());
 
-        const float_t restWidth = SR_MAX(context.fieldWidth - modeWidth - ParticleFieldSpacing, 1.f);
+        const float_t restWidth = SR_MAX(context.fieldWidth - modeWidth - GetParticleFieldSpacing(), 1.f);
 
         switch (gradient.mode) {
             case SR_GRAPH_NS::ParticleGradientMode::Color: {
@@ -211,7 +214,7 @@ namespace SR_CORE_GUI_NS {
                 break;
             }
             case SR_GRAPH_NS::ParticleGradientMode::RandomBetweenColors: {
-                const float_t halfWidth = SR_MAX((restWidth - ParticleFieldSpacing) * 0.5f, 1.f);
+                const float_t halfWidth = SR_MAX((restWidth - GetParticleFieldSpacing()) * 0.5f, 1.f);
                 SR_MATH_NS::FColor minimum = gradient.colorMin;
                 SR_MATH_NS::FColor maximum = gradient.colorMax;
 
@@ -220,7 +223,7 @@ namespace SR_CORE_GUI_NS {
                     beforeChange(true);
                     gradient.colorMin = minimum;
                 }
-                SR_IMMEDIATE_GUI_NS::SameLine(0.f, ParticleFieldSpacing);
+                SR_IMMEDIATE_GUI_NS::SameLine(0.f, GetParticleFieldSpacing());
                 if (SR_IMMEDIATE_GUI_NS::ColorEditAlpha("##Max", maximum, SR_IMMEDIATE_GUI_NS::ColorEditFlags::DefaultOptions)) {
                     beforeChange(true);
                     gradient.colorMax = maximum;

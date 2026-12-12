@@ -39,6 +39,10 @@ namespace SR_CORE_GUI_NS {
         key = SR_ID_INVALID;
     }
 
+    float_t AnimationTimelineView::GetLabelWidth() noexcept {
+        return 280.f * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+    }
+
     float_t AnimationTimelineView::Snap(float_t time, float_t snap) noexcept {
         if (snap <= 0.f) {
             return SR_MAX(time, 0.f);
@@ -51,20 +55,25 @@ namespace SR_CORE_GUI_NS {
     ) {
         AnimationEditResult result;
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        const float_t rowHeight = AnimationTimelineRowHeight * dpiScale;
+        const float_t rulerHeight = AnimationTimelineRulerHeight * dpiScale;
+        const float_t keyBaseSize = AnimationTimelineKeySize * dpiScale;
+
         SR_IMMEDIATE_GUI_NS::PushID("AnimationTimeline");
 
         const SR_MATH_NS::FVector2 origin = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
         const float_t scrollbarWidth = SR_IMMEDIATE_GUI_NS::GetScrollbarSize();
 
         axis.left = origin.x + GetLabelWidth();
-        axis.right = SR_MAX(origin.x + size.x - scrollbarWidth - 4.f, axis.left + 1.f);
+        axis.right = SR_MAX(origin.x + size.x - scrollbarWidth - 4.f * dpiScale, axis.left + 1.f);
 
         const SR_MATH_NS::FVector2 mouse = SR_IMMEDIATE_GUI_NS::GetMousePos();
 
         const SR_MATH_NS::FVector2 rulerMin(axis.left, origin.y);
-        const SR_MATH_NS::FVector2 rulerMax(axis.right, origin.y + AnimationTimelineRulerHeight);
+        const SR_MATH_NS::FVector2 rulerMax(axis.right, origin.y + rulerHeight);
         SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(rulerMin);
-        SR_IMMEDIATE_GUI_NS::InvisibleButton("##Ruler", SR_MATH_NS::FVector2(rulerMax.x - rulerMin.x, AnimationTimelineRulerHeight));
+        SR_IMMEDIATE_GUI_NS::InvisibleButton("##Ruler", SR_MATH_NS::FVector2(rulerMax.x - rulerMin.x, rulerHeight));
         if (SR_IMMEDIATE_GUI_NS::IsItemClicked(SR_IMMEDIATE_GUI_NS::MouseButton::Left)) {
             m_isScrubbing = true;
         }
@@ -81,14 +90,14 @@ namespace SR_CORE_GUI_NS {
 
         DrawRuler(SR_IMMEDIATE_GUI_NS::GetWindowDrawList(), axis, rulerMin, rulerMax, time);
 
-        SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(SR_MATH_NS::FVector2(origin.x, origin.y + AnimationTimelineRulerHeight));
-        const SR_MATH_NS::FVector2 rowsSize(size.x, SR_MAX(size.y - AnimationTimelineRulerHeight, AnimationTimelineRowHeight));
+        SR_IMMEDIATE_GUI_NS::SetCursorScreenPos(SR_MATH_NS::FVector2(origin.x, origin.y + rulerHeight));
+        const SR_MATH_NS::FVector2 rowsSize(size.x, SR_MAX(size.y - rulerHeight, rowHeight));
 
         if (SR_IMMEDIATE_GUI_NS::BeginChild("##Tracks", rowsSize, SR_IMMEDIATE_GUI_NS::ChildWindowFlags::None)) {
             auto&& pDrawList = SR_IMMEDIATE_GUI_NS::GetWindowDrawList();
             const SR_MATH_NS::FVector2 rowsOrigin = SR_IMMEDIATE_GUI_NS::GetCursorScreenPos();
             const auto tracksCount = static_cast<uint32_t>(tracks.size());
-            const float_t contentHeight = SR_MAX(static_cast<float_t>(tracksCount) * AnimationTimelineRowHeight, AnimationTimelineRowHeight);
+            const float_t contentHeight = SR_MAX(static_cast<float_t>(tracksCount) * rowHeight, rowHeight);
 
             SR_IMMEDIATE_GUI_NS::InvisibleButton("##TrackArea", SR_MATH_NS::FVector2(SR_MAX(size.x - scrollbarWidth, 1.f), contentHeight));
             const bool isHovered = SR_IMMEDIATE_GUI_NS::IsItemHovered();
@@ -96,7 +105,7 @@ namespace SR_CORE_GUI_NS {
             uint32_t hoveredRow = SR_ID_INVALID;
             uint32_t hoveredKey = SR_ID_INVALID;
             if (isHovered) {
-                const auto row = static_cast<int32_t>((mouse.y - rowsOrigin.y) / AnimationTimelineRowHeight);
+                const auto row = static_cast<int32_t>((mouse.y - rowsOrigin.y) / rowHeight);
                 if (row >= 0 && static_cast<uint32_t>(row) < tracksCount) {
                     hoveredRow = static_cast<uint32_t>(row);
                     if (mouse.x >= axis.left) {
@@ -149,8 +158,8 @@ namespace SR_CORE_GUI_NS {
 
             for (uint32_t row = 0; row < tracksCount; ++row) {
                 auto&& track = tracks[row];
-                const float_t top = rowsOrigin.y + static_cast<float_t>(row) * AnimationTimelineRowHeight;
-                const float_t bottom = top + AnimationTimelineRowHeight;
+                const float_t top = rowsOrigin.y + static_cast<float_t>(row) * rowHeight;
+                const float_t bottom = top + rowHeight;
                 const bool isSelectedTrack = selection.hasTrack && selection.track == track;
 
                 const uint32_t rowColor = isSelectedTrack ? AnimationTimelineColor(0.25f, 0.35f, 0.55f, 0.6f) :
@@ -158,7 +167,7 @@ namespace SR_CORE_GUI_NS {
                 SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, SR_MATH_NS::FVector2(origin.x, top), SR_MATH_NS::FVector2(axis.right, bottom), rowColor);
 
                 AnimationTrackModel::GetLabel(clip, track, m_label);
-                SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(origin.x + 6.f, top + 3.f), AnimationTimelineColor(0.85f, 0.85f, 0.88f, 1.f), m_label.c_str());
+                SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(origin.x + 6.f * dpiScale, top + 3.f * dpiScale), AnimationTimelineColor(0.85f, 0.85f, 0.88f, 1.f), m_label.c_str());
 
                 /// фон шкалы закрывает длинную подпись
                 SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, SR_MATH_NS::FVector2(axis.left, top), SR_MATH_NS::FVector2(axis.right, bottom),
@@ -177,13 +186,13 @@ namespace SR_CORE_GUI_NS {
                 const float_t centerY = (top + bottom) * 0.5f;
                 for (uint32_t key = 0; key < keysCount; ++key) {
                     const float_t x = axis.ToX(AnimationTrackModel::GetKeyTime(clip, track, key));
-                    if (x < axis.left - AnimationTimelineKeySize || x > axis.right + AnimationTimelineKeySize) {
+                    if (x < axis.left - keyBaseSize || x > axis.right + keyBaseSize) {
                         continue;
                     }
 
                     const bool isSelected = isSelectedTrack && selection.key == key;
                     const bool isKeyHovered = hoveredRow == row && hoveredKey == key;
-                    const float_t keySize = isSelected || isKeyHovered ? AnimationTimelineKeySize + 1.5f : AnimationTimelineKeySize;
+                    const float_t keySize = isSelected || isKeyHovered ? keyBaseSize + 1.5f * dpiScale : keyBaseSize;
                     const uint32_t color = isSelected ? AnimationTimelineColor(1.f, 0.9f, 0.3f, 1.f) : (isKeyHovered ? AnimationTimelineColor(1.f, 1.f, 1.f, 1.f) : keyColor);
 
                     SR_IMMEDIATE_GUI_NS::DrawListAddTriangleFilled(pDrawList, SR_MATH_NS::FVector2(x, centerY - keySize), SR_MATH_NS::FVector2(x - keySize, centerY), SR_MATH_NS::FVector2(x + keySize, centerY), color);
@@ -210,6 +219,8 @@ namespace SR_CORE_GUI_NS {
     }
 
     void AnimationTimelineView::DrawRuler(void* pDrawList, const AnimationTimeAxis& axis, const SR_MATH_NS::FVector2& min, const SR_MATH_NS::FVector2& max, float_t time) {
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(pDrawList, min, max, AnimationTimelineColor(0.1f, 0.1f, 0.12f, 1.f));
 
         static constexpr std::array<float_t, 11> steps = { 0.01f, 0.02f, 0.05f, 0.1f, 0.2f, 0.5f, 1.f, 2.f, 5.f, 10.f, 30.f };
@@ -217,7 +228,7 @@ namespace SR_CORE_GUI_NS {
 
         float_t step = steps.back();
         for (const float_t candidate : steps) {
-            if (candidate * pixelsPerSecond >= 70.f) {
+            if (candidate * pixelsPerSecond >= 70.f * dpiScale) {
                 step = candidate;
                 break;
             }
@@ -226,24 +237,24 @@ namespace SR_CORE_GUI_NS {
         const float_t firstTick = std::ceil(axis.start / step) * step;
         for (float_t tick = firstTick; tick <= axis.end + step * 0.001f; tick += step) {
             const float_t x = axis.ToX(tick);
-            SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, SR_MATH_NS::FVector2(x, max.y - 8.f), SR_MATH_NS::FVector2(x, max.y), AnimationTimelineColor(1.f, 1.f, 1.f, 0.4f));
+            SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, SR_MATH_NS::FVector2(x, max.y - 8.f * dpiScale), SR_MATH_NS::FVector2(x, max.y), AnimationTimelineColor(1.f, 1.f, 1.f, 0.4f));
 
             m_label.clear();
             SR_UTILS_NS::FormatTo(m_label, step < 0.1f ? "{:.2f}" : "{:.1f}", tick);
-            SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(x + 3.f, min.y + 2.f), AnimationTimelineColor(1.f, 1.f, 1.f, 0.55f), m_label.c_str());
+            SR_IMMEDIATE_GUI_NS::AddText(pDrawList, SR_MATH_NS::FVector2(x + 3.f * dpiScale, min.y + 2.f * dpiScale), AnimationTimelineColor(1.f, 1.f, 1.f, 0.55f), m_label.c_str());
         }
 
         const float_t timeX = axis.ToX(time);
         if (timeX >= axis.left && timeX <= axis.right) {
-            SR_IMMEDIATE_GUI_NS::DrawListAddTriangleFilled(pDrawList, SR_MATH_NS::FVector2(timeX - 6.f, min.y), SR_MATH_NS::FVector2(timeX + 6.f, min.y),
-                SR_MATH_NS::FVector2(timeX, min.y + 9.f), AnimationTimelineColor(1.f, 0.35f, 0.3f, 1.f));
+            SR_IMMEDIATE_GUI_NS::DrawListAddTriangleFilled(pDrawList, SR_MATH_NS::FVector2(timeX - 6.f * dpiScale, min.y), SR_MATH_NS::FVector2(timeX + 6.f * dpiScale, min.y),
+                SR_MATH_NS::FVector2(timeX, min.y + 9.f * dpiScale), AnimationTimelineColor(1.f, 0.35f, 0.3f, 1.f));
             SR_IMMEDIATE_GUI_NS::DrawListAddLine(pDrawList, SR_MATH_NS::FVector2(timeX, min.y), SR_MATH_NS::FVector2(timeX, max.y), AnimationTimelineColor(1.f, 0.35f, 0.3f, 1.f), 1.5f);
         }
     }
 
     uint32_t AnimationTimelineView::FindKey(const SR_ANIMATIONS_NS::AnimationClipData& clip, const AnimationTrackRef& track, const AnimationTimeAxis& axis, float_t mouseX) const {
         uint32_t nearest = SR_ID_INVALID;
-        float_t nearestDistance = AnimationTimelineKeyPickRadius;
+        float_t nearestDistance = AnimationTimelineKeyPickRadius * SR_IMMEDIATE_GUI_NS::GetDpiScale();
 
         const uint32_t keysCount = AnimationTrackModel::GetKeyCount(clip, track);
         for (uint32_t key = 0; key < keysCount; ++key) {

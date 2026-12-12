@@ -118,7 +118,8 @@ namespace SR_CORE_GUI_NS {
 
         void DrawPresetIcon(void* pDrawList, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::FVector2& size, 
                            const PresetData& preset, bool isSelected, bool isHovered) {
-            const float padding = 4.0f;
+            const float dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+            const float padding = 4.0f * dpiScale;
             const SR_MATH_NS::FVector2 innerSize = size - SR_MATH_NS::FVector2(padding * 2, padding * 2);
             const SR_MATH_NS::FVector2 innerPos = pos + SR_MATH_NS::FVector2(padding, padding);
             
@@ -209,7 +210,7 @@ namespace SR_CORE_GUI_NS {
                 preset.pivot.x * (anchorMaxPos.x - anchorMinPos.x),
                 preset.pivot.y * (anchorMaxPos.y - anchorMinPos.y)
             );
-            const float pivotSize = 4.0f;
+            const float pivotSize = 4.0f * dpiScale;
             SR_IMMEDIATE_GUI_NS::DrawListAddRectFilled(
                 pDrawList,
                 pivotPos - SR_MATH_NS::FVector2(pivotSize, pivotSize),
@@ -221,34 +222,36 @@ namespace SR_CORE_GUI_NS {
             if (preset.anchorMin.x != preset.anchorMax.x) {
                 // Horizontal stretch arrow
                 const float arrowY = (anchorMinPos.y + anchorMaxPos.y) * 0.5f;
-                const float arrowLen = 8.0f;
+                const float arrowLen = 8.0f * dpiScale;
+                const float arrowInset = 2.0f * dpiScale;
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(
                     pDrawList,
-                    SR_MATH_NS::FVector2(anchorMinPos.x + 2, arrowY),
-                    SR_MATH_NS::FVector2(anchorMinPos.x + 2 + arrowLen, arrowY),
+                    SR_MATH_NS::FVector2(anchorMinPos.x + arrowInset, arrowY),
+                    SR_MATH_NS::FVector2(anchorMinPos.x + arrowInset + arrowLen, arrowY),
                     ColorToU32(100, 150, 255, 255), 1.5f
                 );
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(
                     pDrawList,
-                    SR_MATH_NS::FVector2(anchorMaxPos.x - 2, arrowY),
-                    SR_MATH_NS::FVector2(anchorMaxPos.x - 2 - arrowLen, arrowY),
+                    SR_MATH_NS::FVector2(anchorMaxPos.x - arrowInset, arrowY),
+                    SR_MATH_NS::FVector2(anchorMaxPos.x - arrowInset - arrowLen, arrowY),
                     ColorToU32(100, 150, 255, 255), 1.5f
                 );
             }
             if (preset.anchorMin.y != preset.anchorMax.y) {
                 // Vertical stretch arrow
                 const float arrowX = (anchorMinPos.x + anchorMaxPos.x) * 0.5f;
-                const float arrowLen = 8.0f;
+                const float arrowLen = 8.0f * dpiScale;
+                const float arrowInset = 2.0f * dpiScale;
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(
                     pDrawList,
-                    SR_MATH_NS::FVector2(arrowX, anchorMinPos.y + 2),
-                    SR_MATH_NS::FVector2(arrowX, anchorMinPos.y + 2 + arrowLen),
+                    SR_MATH_NS::FVector2(arrowX, anchorMinPos.y + arrowInset),
+                    SR_MATH_NS::FVector2(arrowX, anchorMinPos.y + arrowInset + arrowLen),
                     ColorToU32(100, 150, 255, 255), 1.5f
                 );
                 SR_IMMEDIATE_GUI_NS::DrawListAddLine(
                     pDrawList,
-                    SR_MATH_NS::FVector2(arrowX, anchorMaxPos.y - 2),
-                    SR_MATH_NS::FVector2(arrowX, anchorMaxPos.y - 2 - arrowLen),
+                    SR_MATH_NS::FVector2(arrowX, anchorMaxPos.y - arrowInset),
+                    SR_MATH_NS::FVector2(arrowX, anchorMaxPos.y - arrowInset - arrowLen),
                     ColorToU32(100, 150, 255, 255), 1.5f
                 );
             }
@@ -288,8 +291,8 @@ namespace SR_CORE_GUI_NS {
                 AnchorPreset currentPreset = GetCurrentPreset(pTransformRect->GetAnchors(), pTransformRect->GetPivot());
                 int currentGridIdx = GetPresetGridIndex(currentPreset);
                 
-                const float buttonSize = 80.0f;
-                const float spacing = 2.0f;
+                const float buttonSize = 80.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+                const float spacing = 2.0f * SR_IMMEDIATE_GUI_NS::GetDpiScale();
                 
                 // Draw grid
                 for (int row = 0; row < 5; ++row) {
@@ -414,7 +417,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushID(context.pUID);
         SR_IMMEDIATE_GUI_NS::PushID(context.GetPropertyName().ToCStr());
 
-        SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2(0, 2));
+        SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing, SR_MATH_NS::FVector2(0, 2) * SR_IMMEDIATE_GUI_NS::GetDpiScale());
 
         const float_t dragSpeed = context.GetEditorParams().GetDragSpeed();
         const float_t presetButtonWidth = 80.0f * (context.lineHeight / 18.f);

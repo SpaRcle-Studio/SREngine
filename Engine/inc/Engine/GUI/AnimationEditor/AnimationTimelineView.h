@@ -48,7 +48,7 @@ namespace SR_CORE_GUI_NS {
         AnimationEditResult Draw(SR_ANIMATIONS_NS::AnimationClipData& clip, const SR_UTILS_NS::Vector<AnimationTrackRef>& tracks, AnimationTimeAxis& axis,
             AnimationEditorSelection& selection, float_t& time, float_t snap, const SR_MATH_NS::FVector2& size, const ChangeCallback& onBeforeChange);
 
-        SR_NODISCARD static float_t GetLabelWidth() noexcept { return 280.f; }
+        SR_NODISCARD static float_t GetLabelWidth() noexcept;
         SR_NODISCARD static float_t Snap(float_t time, float_t snap) noexcept;
 
     private:

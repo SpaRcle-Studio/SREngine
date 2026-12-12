@@ -436,7 +436,7 @@ namespace SR_CORE_GUI_NS {
 
             if (!pMeshDrawerPass && !pFramebufferPass) {
                 SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Text, SR_MATH_NS::FColor::Yellow());
-                SR_IMMEDIATE_GUI_NS::Dummy(10.f);
+                SR_IMMEDIATE_GUI_NS::Dummy(10.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
                 SR_IMMEDIATE_GUI_NS::SameLine();
                 if (SR_IMMEDIATE_GUI_NS::CollapsingHeader(pass.GetPassName())) {
                     SR_IMMEDIATE_GUI_NS::PopStyleColor();
@@ -462,7 +462,7 @@ namespace SR_CORE_GUI_NS {
 
             SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Text, pFramebufferPass ? SR_MATH_NS::FColor::Cyan() : SR_MATH_NS::FColor::White());
 
-            SR_IMMEDIATE_GUI_NS::Dummy(10.f);
+            SR_IMMEDIATE_GUI_NS::Dummy(10.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
             SR_IMMEDIATE_GUI_NS::SameLine();
 
             if (!SR_IMMEDIATE_GUI_NS::CollapsingHeader(pass.GetPassName())) {
