@@ -19,6 +19,7 @@
 #include <Graphics/Animations/AnimationClipPlayback.h>
 #include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/Skeleton.h>
+#include <Graphics/Animations/Animator.h>
 #include <Graphics/Animations/Retarget/RetargetReferencePoseDeltaAlgorithm.h>
 #include <Graphics/Animations/Retarget/RetargetIKCorrection.h>
 
@@ -464,6 +465,10 @@ namespace SR_CORE_NS::Tests {
         }
 
         if (!TestPropertyBindings()) {
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        if (!TestAnimatorClipControl()) {
             return SR_UTILS_NS::TestExecutionResult::Error;
         }
 
@@ -2311,6 +2316,79 @@ namespace SR_CORE_NS::Tests {
         }
 
         bindings.SetRoot(nullptr);
+        SceneDirtyTest::DestroyScene(pScene);
+
+        return success;
+    }
+
+    bool AnimationTest::TestAnimatorClipControl() const {
+        auto&& pScene = SceneDirtyTest::CreateScene();
+        auto&& pRoot = pScene->InstanceGameObject("Root");
+        auto&& pChild = pRoot->CreateChild("Child");
+
+        auto&& pClip = new SR_ANIMATIONS_NS::AnimationClipData();
+        pClip->SetSource(SR_ANIMATIONS_NS::AnimationClipSource::Authored);
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationPropertyCurve> curves;
+        auto&& curve = curves.emplace_back();
+        curve.path = "Child";
+        curve.component = "Transform";
+        curve.property = "translation.x";
+        curve.curve.keys.emplace_back(0.f, 0.f, SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        curve.curve.keys.emplace_back(1.f, 10.f, SR_ANIMATIONS_NS::AnimationInterpolation::Linear);
+        pClip->SetPropertyCurves(std::move(curves));
+
+        SR_UTILS_NS::Vector<SR_ANIMATIONS_NS::AnimationClipEvent> events;
+        auto&& event = events.emplace_back();
+        event.time = 0.5f;
+        event.name = "Half";
+        event.payload = "Payload";
+        pClip->SetEvents(std::move(events));
+
+        auto&& pAnimator = pRoot->AddComponent<SR_ANIMATIONS_NS::Animator>();
+        if (!pAnimator) {
+            SR_ERROR("AnimationTest::TestAnimatorClipControl() : failed to add an animator!");
+            SceneDirtyTest::DestroyScene(pScene);
+            return false;
+        }
+
+        pAnimator->GetClipSlot().SetEmbedded(SR_UTILS_NS::AssetData::Ptr(pClip));
+        pAnimator->SetQueueEvents(true);
+
+        auto&& isNear = [](float_t value, float_t expected) {
+            return SR_ABS(value - expected) < 1e-3f;
+        };
+
+        auto&& update = [&](float_t dt) {
+            pAnimator->Update(dt);
+            return pChild->GetTransform()->GetTranslation().x;
+        };
+
+        bool success = true;
+
+        if (!pAnimator->SetClipNormalizedTime(0.25f) || !isNear(pAnimator->GetClipNormalizedTime(), 0.25f) || !isNear(update(0.1f), 3.5f)) {
+            SR_ERROR("AnimationTest::TestAnimatorClipControl() : time set before the clip is compiled must apply on the first update!");
+            success = false;
+        }
+
+        if (!pAnimator->SetClipNormalizedTime(0.4f) || !isNear(update(0.2f), 6.f) || pAnimator->GetQueuedEventsCount() != 1 ||
+            pAnimator->GetQueuedEventName(0) != SR_UTILS_NS::StringAtom("Half") || pAnimator->GetQueuedEventPayload(0) != SR_UTILS_NS::StringAtom("Payload")
+        ) {
+            SR_ERROR("AnimationTest::TestAnimatorClipControl() : clip must continue from the set time and queue its events!");
+            success = false;
+        }
+
+        pAnimator->ClearQueuedEvents();
+        if (!pAnimator->SetClipNormalizedTime(0.1f) || !isNear(update(0.1f), 2.f) || pAnimator->GetQueuedEventsCount() != 0) {
+            SR_ERROR("AnimationTest::TestAnimatorClipControl() : jump of the clip time must not fire events of the skipped interval!");
+            success = false;
+        }
+
+        if (!isNear(pAnimator->GetClipNormalizedTime(), 0.2f)) {
+            SR_ERROR("AnimationTest::TestAnimatorClipControl() : wrong normalized time of the clip!");
+            success = false;
+        }
+
         SceneDirtyTest::DestroyScene(pScene);
 
         return success;
