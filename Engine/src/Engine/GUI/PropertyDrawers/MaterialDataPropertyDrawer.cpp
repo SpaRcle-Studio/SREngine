@@ -163,7 +163,8 @@ namespace SR_CORE_GUI_NS {
 
         propertyContext.fieldWidth -= propertyButtonSize.x;
 
-        const bool isNeedPick = property.type == SR_GRAPH_NS::ShaderVarType::Sampler2D;
+        const bool isTextureArray = property.type == SR_GRAPH_NS::ShaderVarType::Sampler2DArray;
+        const bool isNeedPick = property.type == SR_GRAPH_NS::ShaderVarType::Sampler2D || isTextureArray;
         const SR_MATH_NS::FVector2 propertyButtonSizeAdjusted = { propertyButtonSize.x * (isNeedPick ? 0.75f : 1.f), propertyButtonSize.y };
 
         if (SR_IMMEDIATE_GUI_NS::Button(property.displayName.c_str(), propertyButtonSizeAdjusted)) {
@@ -177,8 +178,8 @@ namespace SR_CORE_GUI_NS {
         if (isNeedPick) {
             SR_IMMEDIATE_GUI_NS::SameLine();
             if (SR_IMMEDIATE_GUI_NS::Button("...", SR_MATH_NS::FVector2(propertyButtonSize.x * 0.25f, propertyButtonSize.y))) {
-                const char* filterName = "Image files";
-                const char* filterValue = "png,jpg,jpeg,tga,bmp";
+                const char* filterName = isTextureArray ? "Texture arrays" : "Image files";
+                const char* filterValue = isTextureArray ? "srtexarray" : "png,jpg,jpeg,tga,bmp";
                 auto&& resourcesPath = SR_UTILS_NS::ResourceManager::Instance().GetResPath();
                 auto&& path = SR_UTILS_NS::FileDialog::Instance().OpenDialog(resourcesPath, { { filterName, filterValue } });
                 if (!path.empty()) {
@@ -190,7 +191,7 @@ namespace SR_CORE_GUI_NS {
 
                     wasReset = true;
                     SR_GTYPES_NS::Texture::Ptr pTexture = CoreResLoader::Load<SR_GTYPES_NS::Texture>(path);
-                    shaderData.SetData(property.id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), SR_GRAPH_NS::ShaderVarType::Sampler2D);
+                    shaderData.SetData(property.id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), property.type);
                 }
             }
         }
@@ -230,7 +231,8 @@ namespace SR_CORE_GUI_NS {
                 property.data->GetInt() = boolean ? 1 : 0;
                 break;
             }
-            case SR_GRAPH_NS::ShaderVarType::Sampler2D: {
+            case SR_GRAPH_NS::ShaderVarType::Sampler2D:
+            case SR_GRAPH_NS::ShaderVarType::Sampler2DArray: {
                 SR_IMMEDIATE_GUI_NS::SameLine();
                 SR_UTILS_NS::Path path;
                 if (auto&& pTexture = property.data->GetSampler()) {
@@ -241,7 +243,7 @@ namespace SR_CORE_GUI_NS {
                 feedback = m_pathDrawer->Draw(propertyContext);
                 if (feedback.isChanged) {
                     SR_GTYPES_NS::Texture::Ptr pTexture = path.empty() ? nullptr : CoreResLoader::Load<SR_GTYPES_NS::Texture>(path);
-                    shaderData.SetData(property.id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), SR_GRAPH_NS::ShaderVarType::Sampler2D);
+                    shaderData.SetData(property.id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), property.type);
                 }
 
                 auto&& pTexture = property.data->GetSampler();
