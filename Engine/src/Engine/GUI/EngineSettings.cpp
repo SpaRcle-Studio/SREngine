@@ -65,15 +65,7 @@ namespace SR_CORE_GUI_NS {
         float_t windowWidth = SR_IMMEDIATE_GUI_NS::GetWindowSize().x - m_scrollBarWidth;
 
         if (SR_IMMEDIATE_GUI_NS::Button("Save", { windowWidth * 0.2f, lineHeight })) {
-            SR_UTILS_NS::SRASerializer serializer;
-            m_cachedGraphicsSettings.Save(serializer);
-            auto&& path = SR_PLATFORM_NS::GetApplicationUserDataDirectory()
-                .Concat("User")
-                .Concat(SR_PLATFORM_NS::GetApplicationInfo().project)
-                .Concat("GraphicsSettings.sra");
-            if (!serializer.SaveToFile(path)) {
-                SR_ERROR("EngineSettings::DrawGraphicsSettings() : failed to save graphics settings to path: {}", path);
-            }
+            SR_GRAPH_NS::RenderContext::SaveGraphicsSettings(m_cachedGraphicsSettings);
         }
 
         SR_IMMEDIATE_GUI_NS::SameLine();

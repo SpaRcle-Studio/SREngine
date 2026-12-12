@@ -35,6 +35,8 @@ namespace SR_CORE_NS {
             SR_HTYPES_NS::Thread::Sleep(16);
             return SR_UTILS_NS::ThreadWorkerResult::Success;
         }
+        pEngine->ApplyPendingGraphicsSettings();
+
         if (pRenderContext) {
             pRenderContext->PrepareFrame();
             const auto pipeline = pRenderContext->GetPipeline();

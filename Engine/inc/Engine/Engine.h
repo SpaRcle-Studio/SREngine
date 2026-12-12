@@ -7,8 +7,11 @@
 
 #include <Engine/stdInclude.h>
 
+#include <Graphics/Settings/ActiveGraphicsSettings.h>
+
 #include <Utils/Types/RefObject.h>
 #include <Utils/Types/SafeQueue.h>
+#include <Utils/Types/Optional.h>
 
 namespace SR_GRAPH_NS {
     class Render;
@@ -125,6 +128,17 @@ namespace SR_CORE_NS {
         /// @method @evaluate
         SR_NODISCARD bool IsFullscreen() const;
 
+        /// Копия настроек графики с учетом еще не примененных SetGraphicsSettings
+        /// @method @evaluate
+        SR_NODISCARD SR_GRAPH_NS::ActiveGraphicsSettings GetGraphicsSettings() const;
+        /// Применяются в начале отрисовки следующего кадра: отправка прошлого кадра к этому моменту завершена
+        /// @method
+        void SetGraphicsSettings(const SR_GRAPH_NS::ActiveGraphicsSettings& settings);
+        /// Сохраняет GetGraphicsSettings в данные пользователя, при запуске они загружаются до создания шейдеров
+        /// @method
+        bool SaveGraphicsSettings() const;
+        void ApplyPendingGraphicsSettings();
+
         /// Команды запуска для игры - аргументы командной строки "+команда параметры" (CLIManager::GetLaunchCommands)
         /// @method @evaluate
         SR_NODISCARD uint32_t GetLaunchCommandsCount() const;
@@ -175,6 +189,7 @@ namespace SR_CORE_NS {
         SR_CORE_GUI_NS::EditorGUI* m_editor = nullptr;
 
         RenderContextPtr m_renderContext = { };
+        SR_UTILS_NS::Optional<SR_GRAPH_NS::ActiveGraphicsSettings> m_pendingGraphicsSettings;
 
         SR_UTILS_NS::Vector<WindowPtr> m_windows;
         /// std::optional<Utils::CursorLock> m_cursorLockOpt = std::nullopt;

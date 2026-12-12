@@ -605,6 +605,38 @@ namespace SR_CORE_NS {
         return pWindow && pWindow->IsFullScreen();
     }
 
+    SR_GRAPH_NS::ActiveGraphicsSettings Engine::GetGraphicsSettings() const {
+        if (m_pendingGraphicsSettings.has_value()) {
+            return m_pendingGraphicsSettings.value();
+        }
+
+        if (m_renderContext) {
+            return m_renderContext->GetActiveGraphicsSettings();
+        }
+
+        return SR_GRAPH_NS::ActiveGraphicsSettings();
+    }
+
+    void Engine::SetGraphicsSettings(const SR_GRAPH_NS::ActiveGraphicsSettings& settings) {
+        m_pendingGraphicsSettings = settings;
+    }
+
+    bool Engine::SaveGraphicsSettings() const {
+        return SR_GRAPH_NS::RenderContext::SaveGraphicsSettings(GetGraphicsSettings());
+    }
+
+    void Engine::ApplyPendingGraphicsSettings() {
+        if (!m_pendingGraphicsSettings.has_value()) {
+            return;
+        }
+
+        if (m_renderContext && m_renderContext->GetActiveGraphicsSettings() != m_pendingGraphicsSettings.value()) {
+            m_renderContext->SetGraphicsSettings(m_pendingGraphicsSettings.value());
+        }
+
+        m_pendingGraphicsSettings.reset();
+    }
+
     uint32_t Engine::GetLaunchCommandsCount() const {
         return static_cast<uint32_t>(SR_UTILS_NS::CLIManager::Instance().GetLaunchCommands().size());
     }
