@@ -205,6 +205,9 @@ namespace SR_CORE_NS {
         void UseModelMatrix(SR_GTYPES_NS::Shader& shader) override;
         void UseSSBO() override;
 
+        /// Раньше террейна: его пиксель дороже, и закрытую травой землю отбрасывает тест глубины
+        SR_NODISCARD int64_t GetRenderPriority() const noexcept override { return -1; }
+
         SR_NODISCARD int32_t GetVirtualUBO() const override { return m_virtualUBO; }
         /// Отсечение выполняется самим рендерером по ячейкам (см. UpdateLod), AABB объекта чанка для травы не подходит.
         SR_NODISCARD SR_GRAPH_NS::FrustumCullingType GetFrustumCullingType() const noexcept override { return SR_GRAPH_NS::FrustumCullingType::None; }

@@ -6,6 +6,11 @@
 
 #define SR_STANDARD_VERTEX_INSTANCED
 
+/// Альфа-тест без смешивания: покрытие пишет предварительный проход глубины этим же хуком, маски он не учитывает
+#if defined(HAS_ALPHA) && defined(DISABLE_BLENDING) && !defined(HAS_ALPHA_MASK) && !defined(DISABLE_DEPTH_WRITE)
+    #define SR_DEPTH_PREPASS
+#endif
+
 void fragment_depth_buffer_discard() {
 #ifdef HAS_ALPHA
     #ifdef STANDARD_SHADER_CUSTOM_SHADOW_ALPHA

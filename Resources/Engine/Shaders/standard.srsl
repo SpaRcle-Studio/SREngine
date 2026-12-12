@@ -84,9 +84,12 @@ void fragment() {
         diffuseColor.a *= maskAlpha;
     #endif
 
-    if (diffuseColor.a < alphaThreshold) {
-        discard;
-    }
+    /// После предварительного прохода покрытие уже задано хуком fragment_depth_buffer_discard
+    #if !defined(SR_DEPTH_PREPASS) || !defined(SR_DEFINE_DEPTH_PREPASSED)
+        if (diffuseColor.a < alphaThreshold) {
+            discard;
+        }
+    #endif
     float alpha = diffuseColor.a;
 #else
     float alpha = 1.0;
