@@ -32,11 +32,20 @@ namespace SR_CORE_NS::Tests {
             "-r:Root\n"
             "\t-a:layers\n"
             "\t\t-k:i\n"
-            "\t\t\t-v:d\n"
-            "\t\t\t\t-s:Engine/Textures/grid_prototype.png\n"
+            "\t\t\t-o:d\n"
+            "\t\t\t\t-v:path\n"
+            "\t\t\t\t\t-s:Engine/Textures/grid_prototype.png\n"
+            "\t\t\t\t-o:color\n"
+            "\t\t\t\t\t-v:x\n"
+            "\t\t\t\t\t\t-f:0.5\n"
+            "\t\t\t\t\t-v:y\n"
+            "\t\t\t\t\t\t-f:0.5\n"
+            "\t\t\t\t\t-v:z\n"
+            "\t\t\t\t\t\t-f:0.5\n"
             "\t\t-k:i\n"
-            "\t\t\t-v:d\n"
-            "\t\t\t\t-s:Engine/Textures/noise.png\n";
+            "\t\t\t-o:d\n"
+            "\t\t\t\t-v:path\n"
+            "\t\t\t\t\t-s:Engine/Textures/noise.png\n";
 
         const SR_UTILS_NS::StringView mismatchFile =
             "sra format\n"
@@ -45,11 +54,13 @@ namespace SR_CORE_NS::Tests {
             "-r:Root\n"
             "\t-a:layers\n"
             "\t\t-k:i\n"
-            "\t\t\t-v:d\n"
-            "\t\t\t\t-s:Engine/Textures/grid_prototype.png\n"
+            "\t\t\t-o:d\n"
+            "\t\t\t\t-v:path\n"
+            "\t\t\t\t\t-s:Engine/Textures/grid_prototype.png\n"
             "\t\t-k:i\n"
-            "\t\t\t-v:d\n"
-            "\t\t\t\t-s:Engine/Textures/uv.png\n";
+            "\t\t\t-o:d\n"
+            "\t\t\t\t-v:path\n"
+            "\t\t\t\t\t-s:Engine/Textures/uv.png\n";
 
         if (!folder.CreateDirectories() || !SR_UTILS_NS::FileSystem::WriteToFile(folder.Concat("Valid.srtexarray").View(), validFile)
             || !SR_UTILS_NS::FileSystem::WriteToFile(folder.Concat("Mismatch.srtexarray").View(), mismatchFile)) {
@@ -76,6 +87,20 @@ namespace SR_CORE_NS::Tests {
             || std::memcmp(pArray->GetData() + layerSize, pSecond->GetData(), layerSize) != 0) {
             SR_ERROR("TextureArrayTest::Run() : the second layer does not match its source image");
             return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        auto&& pFirst = SR_GRAPH_NS::TextureLoader::Load("Engine/Textures/grid_prototype.png", info);
+        if (!pFirst) {
+            SR_ERROR("TextureArrayTest::Run() : failed to load the first layer source image");
+            return SR_UTILS_NS::TestExecutionResult::Error;
+        }
+
+        for (uint64_t i = 0; i < layerSize; ++i) {
+            const int32_t expected = (i % info.channels) < 3 ? (pFirst->GetData()[i] + 1) / 2 : pFirst->GetData()[i];
+            if (std::abs(static_cast<int32_t>(pArray->GetData()[i]) - expected) > 1) {
+                SR_ERROR("TextureArrayTest::Run() : the layer color is not applied: byte {} is {}, expected {}", i, pArray->GetData()[i], expected);
+                return SR_UTILS_NS::TestExecutionResult::Error;
+            }
         }
 
         {

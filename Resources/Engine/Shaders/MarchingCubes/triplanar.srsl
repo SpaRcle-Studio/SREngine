@@ -1,5 +1,7 @@
-/// Трипланарный материал террейна marching cubes: три материала (id 0, 1, 2 - почва, камень, песок),
-/// у каждого альбедо, опционально нормаль (HAS_NORMAL, OpenGL-формат) и ARM (HAS_ORM: r - AO, g - roughness, b - metallic).
+/// Трипланарный материал террейна marching cubes: до четырёх материалов палитры чанка (material-weights.srsl).
+/// Вид материала - слой массивов текстур с номером, равным id материала: альбедо (оттенок - TextureArrayLayer::color),
+/// опционально нормаль (HAS_NORMAL, OpenGL-формат) и ARM (HAS_ORM: r - AO, g - roughness, b - metallic).
+/// Стоимость пикселя зависит от числа материалов в точке, а не от числа материалов в мире.
 /// Против повторяемости: два масштаба текстур (ближний и дальний, плавно по дистанции) и макровариация яркости.
 ///
 /// Покров поверх материалов - в шейдере, который подключает этот файл: он объявляет TRIPLANAR_CUSTOM_SURFACE
@@ -9,19 +11,10 @@
 ///     vec3 triplanarSurfaceOrm(vec3 orm);
 
 [[uniform], [public]] float textureScale = 0.25; // повторений текстуры на метр вблизи
-[[uniform], [public]] sampler2D soilTex;
-[[uniform], [public]] sampler2D stoneTex;
-[[uniform], [public]] sampler2D sandTex;
-[[uniform], [public]] sampler2D soilNormal;
-[[uniform], [public]] sampler2D stoneNormal;
-[[uniform], [public]] sampler2D sandNormal;
-[[uniform], [public]] sampler2D soilARM;
-[[uniform], [public]] sampler2D stoneARM;
-[[uniform], [public]] sampler2D sandARM;
+[[uniform], [public]] sampler2DArray albedoArray;
+[[uniform], [public]] sampler2DArray normalArray;
+[[uniform], [public]] sampler2DArray armArray;
 [[uniform], [public]] float blendSharpness = 0.25; // ширина перехода между материалами с учётом рельефа текстур
-[[uniform], [public]] vec3 soilColor = vec3(1.0, 1.0, 1.0); // множитель цвета материалов: без текстур задаёт цвет целиком
-[[uniform], [public]] vec3 stoneColor = vec3(1.0, 1.0, 1.0);
-[[uniform], [public]] vec3 sandColor = vec3(1.0, 1.0, 1.0);
 [[uniform], [public]] float textureWrapPeriod = 1024.0; // период заворачивания мировых координат в метрах, 0 - без заворачивания
 /// Дальний масштаб - доля ближнего. Переход между ними - от farTextureStart до farTextureEnd метров
 [[uniform], [public]] float farTextureScale = 0.2;
@@ -33,7 +26,6 @@
 [[uniform], [public]] float terrainNormalStrength = 1.0;
 
 #include <Engine/Shaders/Common/world-shape.srsl>
-#include <Engine/Shaders/MarchingCubes/material-weights.srsl>
 
 /// ------------------------------------------ общие величины фрагмента ------------------------------------------
 /// Глобальных переменных в SRSL нет, поэтому каждый хук standard.srsl считает их сам - это дёшево
@@ -63,46 +55,54 @@ float triplanarFarFactor() {
     return smoothstep(farTextureStart, max(farTextureEnd, farTextureStart + 0.001), viewDistance);
 }
 
-/// Веса почвы, камня и песка в точке
-vec3 triplanarVertexWeights() {
-    vec3 weights = vec3(terrainMaterialWeight(0u), terrainMaterialWeight(1u), terrainMaterialWeight(2u));
-    return weights / max(weights.x + weights.y + weights.z, 0.0001);
+/// Слои массивов слотов палитры (id материалов)
+vec4 triplanarSlotLayers() {
+    return vec4(uvec4(MATERIAL_INDICES));
+}
+
+/// Веса слотов палитры; пустой слот (id 255) не рисуется
+vec4 triplanarSlotWeights() {
+    uvec4 ids = uvec4(MATERIAL_INDICES);
+    vec4 weights = max(MATERIAL_WEIGHTS, vec4(0.0));
+    vec4 used = vec4(step(float(ids.x), 254.5), step(float(ids.y), 254.5), step(float(ids.z), 254.5), step(float(ids.w), 254.5));
+    weights = weights * used;
+    return weights / max(weights.x + weights.y + weights.z + weights.w, 0.0001);
 }
 
 /// Height blend: в зоне перехода материал с более "высоким" рельефом проступает раньше
-vec3 triplanarHeightBlend(vec3 weights, vec3 heights) {
-    vec3 h = weights + heights * weights;
-    float hMax = max(max(h.x, h.y), h.z) - max(blendSharpness, 0.001);
-    vec3 b = max(h - vec3(hMax), vec3(0.0));
-    return b / max(b.x + b.y + b.z, 0.0001);
+vec4 triplanarHeightBlend(vec4 weights, vec4 heights) {
+    vec4 h = weights + heights * weights;
+    float hMax = max(max(h.x, h.y), max(h.z, h.w)) - max(blendSharpness, 0.001);
+    vec4 b = max(h - vec4(hMax), vec4(0.0));
+    return b / max(b.x + b.y + b.z + b.w, 0.0001);
 }
 
 /// ------------------------------------------ выборки ------------------------------------------
 
-vec4 triplanarSampleScale(sampler2D tex, vec3 position, vec3 axis, float scale) {
+vec4 triplanarSampleScale(sampler2DArray tex, vec3 position, vec3 axis, float scale, float layer) {
     vec3 p = position * scale;
     vec4 result = vec4(0.0);
     if (axis.x > 0.0) {
-        result = result + texture(tex, p.zy) * axis.x;
+        result = result + texture(tex, vec3(p.zy, layer)) * axis.x;
     }
     if (axis.y > 0.0) {
-        result = result + texture(tex, p.xz) * axis.y;
+        result = result + texture(tex, vec3(p.xz, layer)) * axis.y;
     }
     if (axis.z > 0.0) {
-        result = result + texture(tex, p.xy) * axis.z;
+        result = result + texture(tex, vec3(p.xy, layer)) * axis.z;
     }
     return result;
 }
 
 /// Переход от ближнего масштаба к дальнему: в полосе перехода читаются оба
-vec4 triplanarSample(sampler2D tex, vec3 position, vec3 axis, float far) {
+vec4 triplanarSample(sampler2DArray tex, vec3 position, vec3 axis, float far, float layer) {
     vec4 nearValue = vec4(0.0);
     vec4 farValue = vec4(0.0);
     if (far < 1.0) {
-        nearValue = triplanarSampleScale(tex, position, axis, textureScale);
+        nearValue = triplanarSampleScale(tex, position, axis, textureScale, layer);
     }
     if (far > 0.0) {
-        farValue = triplanarSampleScale(tex, position, axis, textureScale * farTextureScale);
+        farValue = triplanarSampleScale(tex, position, axis, textureScale * farTextureScale, layer);
     }
     return mix(nearValue, farValue, far);
 }
@@ -116,23 +116,23 @@ vec3 triplanarUnpackNormal(vec4 encoded) {
 }
 
 /// Нормаль из карты в мировых осях: whiteout-смешивание с нормалью поверхности для каждой проекции, с учётом знака оси
-vec3 triplanarNormalScale(sampler2D tex, vec3 position, vec3 axis, float scale) {
+vec3 triplanarNormalScale(sampler2DArray tex, vec3 position, vec3 axis, float scale, float layer) {
     vec3 n = normalize(NORMAL);
     vec3 p = position * scale;
     vec3 result = vec3(0.0);
 
     if (axis.x > 0.0) {
-        vec3 tx = triplanarUnpackNormal(texture(tex, p.zy));
+        vec3 tx = triplanarUnpackNormal(texture(tex, vec3(p.zy, layer)));
         tx = vec3(tx.xy + n.zy, tx.z * n.x);
         result = result + tx.zyx * axis.x;
     }
     if (axis.y > 0.0) {
-        vec3 ty = triplanarUnpackNormal(texture(tex, p.xz));
+        vec3 ty = triplanarUnpackNormal(texture(tex, vec3(p.xz, layer)));
         ty = vec3(ty.xy + n.xz, ty.z * n.y);
         result = result + ty.xzy * axis.y;
     }
     if (axis.z > 0.0) {
-        vec3 tz = triplanarUnpackNormal(texture(tex, p.xy));
+        vec3 tz = triplanarUnpackNormal(texture(tex, vec3(p.xy, layer)));
         tz = vec3(tz.xy + n.xy, tz.z * n.z);
         result = result + tz.xyz * axis.z;
     }
@@ -140,14 +140,14 @@ vec3 triplanarNormalScale(sampler2D tex, vec3 position, vec3 axis, float scale) 
     return result;
 }
 
-vec3 triplanarNormal(sampler2D tex, vec3 position, vec3 axis, float far) {
+vec3 triplanarNormal(sampler2DArray tex, vec3 position, vec3 axis, float far, float layer) {
     vec3 nearValue = vec3(0.0);
     vec3 farValue = vec3(0.0);
     if (far < 1.0) {
-        nearValue = triplanarNormalScale(tex, position, axis, textureScale);
+        nearValue = triplanarNormalScale(tex, position, axis, textureScale, layer);
     }
     if (far > 0.0) {
-        farValue = triplanarNormalScale(tex, position, axis, textureScale * farTextureScale);
+        farValue = triplanarNormalScale(tex, position, axis, textureScale * farTextureScale, layer);
     }
     return mix(nearValue, farValue, far);
 }
@@ -192,25 +192,30 @@ vec4 fragment_diffuse(vec2 tiledUV) {
     vec3 position = triplanarPosition();
     vec3 axis = triplanarAxisWeights();
     float far = triplanarFarFactor();
-    vec3 weights = triplanarVertexWeights();
+    vec4 weights = triplanarSlotWeights();
+    vec4 layers = triplanarSlotLayers();
 
-    vec4 soil = vec4(0.0);
-    vec4 stone = vec4(0.0);
-    vec4 sand = vec4(0.0);
+    vec4 color0 = vec4(0.0);
+    vec4 color1 = vec4(0.0);
+    vec4 color2 = vec4(0.0);
+    vec4 color3 = vec4(0.0);
     if (weights.x > 0.001) {
-        soil = triplanarSample(soilTex, position, axis, far) * vec4(soilColor, 1.0);
+        color0 = triplanarSample(albedoArray, position, axis, far, layers.x);
     }
     if (weights.y > 0.001) {
-        stone = triplanarSample(stoneTex, position, axis, far) * vec4(stoneColor, 1.0);
+        color1 = triplanarSample(albedoArray, position, axis, far, layers.y);
     }
     if (weights.z > 0.001) {
-        sand = triplanarSample(sandTex, position, axis, far) * vec4(sandColor, 1.0);
+        color2 = triplanarSample(albedoArray, position, axis, far, layers.z);
+    }
+    if (weights.w > 0.001) {
+        color3 = triplanarSample(albedoArray, position, axis, far, layers.w);
     }
 
-    vec3 heights = vec3(dot(soil.rgb, vec3(0.333)), dot(stone.rgb, vec3(0.333)), dot(sand.rgb, vec3(0.333)));
-    vec3 b = triplanarHeightBlend(weights, heights);
+    vec4 heights = vec4(dot(color0.rgb, vec3(0.333)), dot(color1.rgb, vec3(0.333)), dot(color2.rgb, vec3(0.333)), dot(color3.rgb, vec3(0.333)));
+    vec4 b = triplanarHeightBlend(weights, heights);
     /// не "color": так называется uniform standard.srsl, а uniform-поля в GLSL глобальные
-    vec4 terrainColor = soil * b.x + stone * b.y + sand * b.z;
+    vec4 terrainColor = color0 * b.x + color1 * b.y + color2 * b.z + color3 * b.w;
 
     // макровариация: крупные пятна светлее/темнее разбивают повторение тайлов вдали
     if (macroVariation > 0.0 && macroSize > 0.0) {
@@ -241,17 +246,21 @@ vec3 triplanarMaterialNormal() {
     vec3 position = triplanarPosition();
     vec3 axis = triplanarAxisWeights();
     float far = triplanarFarFactor();
-    vec3 b = triplanarHeightBlend(triplanarVertexWeights(), vec3(0.5));
+    vec4 b = triplanarHeightBlend(triplanarSlotWeights(), vec4(0.5));
+    vec4 layers = triplanarSlotLayers();
 
     vec3 result = vec3(0.0);
     if (b.x > 0.0) {
-        result = result + triplanarNormal(soilNormal, position, axis, far) * b.x;
+        result = result + triplanarNormal(normalArray, position, axis, far, layers.x) * b.x;
     }
     if (b.y > 0.0) {
-        result = result + triplanarNormal(stoneNormal, position, axis, far) * b.y;
+        result = result + triplanarNormal(normalArray, position, axis, far, layers.y) * b.y;
     }
     if (b.z > 0.0) {
-        result = result + triplanarNormal(sandNormal, position, axis, far) * b.z;
+        result = result + triplanarNormal(normalArray, position, axis, far, layers.z) * b.z;
+    }
+    if (b.w > 0.0) {
+        result = result + triplanarNormal(normalArray, position, axis, far, layers.w) * b.w;
     }
     if (dot(result, result) < 0.000001) {
         return normalize(NORMAL);
@@ -275,20 +284,21 @@ vec3 triplanarMaterialOrm() {
     vec3 position = triplanarPosition();
     vec3 axis = triplanarAxisWeights();
     float far = triplanarFarFactor();
-    vec3 b = triplanarHeightBlend(triplanarVertexWeights(), vec3(0.5));
+    vec4 b = triplanarHeightBlend(triplanarSlotWeights(), vec4(0.5));
+    vec4 layers = triplanarSlotLayers();
 
     vec3 result = vec3(0.0);
     if (b.x > 0.0) {
-        vec4 soilOrm = triplanarSample(soilARM, position, axis, far);
-        result = result + soilOrm.rgb * b.x;
+        result = result + triplanarSample(armArray, position, axis, far, layers.x).rgb * b.x;
     }
     if (b.y > 0.0) {
-        vec4 stoneOrm = triplanarSample(stoneARM, position, axis, far);
-        result = result + stoneOrm.rgb * b.y;
+        result = result + triplanarSample(armArray, position, axis, far, layers.y).rgb * b.y;
     }
     if (b.z > 0.0) {
-        vec4 sandOrm = triplanarSample(sandARM, position, axis, far);
-        result = result + sandOrm.rgb * b.z;
+        result = result + triplanarSample(armArray, position, axis, far, layers.z).rgb * b.z;
+    }
+    if (b.w > 0.0) {
+        result = result + triplanarSample(armArray, position, axis, far, layers.w).rgb * b.w;
     }
     return result;
 #else

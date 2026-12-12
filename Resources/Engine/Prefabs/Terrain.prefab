@@ -98,21 +98,21 @@ use numeric depth: false
 																-k:i
 																	-o:d
 																		-v:id
-																			-s:sandTex
+																			-s:albedoArray
 																		-v:type
-																			-s:Sampler2D
+																			-s:Sampler2DArray
 																-k:i
 																	-o:d
 																		-v:id
-																			-s:soilTex
+																			-s:normalArray
 																		-v:type
-																			-s:Sampler2D
+																			-s:Sampler2DArray
 																-k:i
 																	-o:d
 																		-v:id
-																			-s:stoneTex
+																			-s:armArray
 																		-v:type
-																			-s:Sampler2D
+																			-s:Sampler2DArray
 							-k:i
 								-o:d
 									-v:type
