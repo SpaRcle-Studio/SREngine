@@ -107,6 +107,8 @@ namespace SR_IMMEDIATE_GUI_NS {
         for (const auto& [var, color] : m_colorSettings) {
             ImGui::GetStyle().Colors[static_cast<int>(var)] = ColorToImVec4(color);
         }
+
+        SR_IMMEDIATE_GUI_NS::OnStyleApplied();
     }
 
     void ImGUITheme::StoreCurrentTheme() {

@@ -20,9 +20,37 @@ namespace SR_IMMEDIATE_GUI_NS {
     namespace {
         bool g_fontsRebuildPending = false;
         SR_UTILS_NS::Path g_themePath;
+        ImGuiStyle g_unscaledStyle;
+        bool g_unscaledStyleDirty = true;
+        float_t g_styleScale = 0.f;
+    }
+
+    void OnStyleApplied() {
+        g_unscaledStyleDirty = true;
     }
 
     void NewFrame() {
+        if (g_unscaledStyleDirty) {
+            g_unscaledStyle = ImGui::GetStyle();
+            g_unscaledStyleDirty = false;
+            g_styleScale = 0.f;
+        }
+
+        /// ScaleAllSizes округляет размеры, поэтому стиль каждый раз масштабируется из исходного, а не из текущего.
+        const float_t dpiScale = ImGui::GetMainViewport()->DpiScale > 0.f ? ImGui::GetMainViewport()->DpiScale : 1.f;
+        if (!SR_EQUALS(dpiScale, g_styleScale)) {
+            ImGuiStyle& style = ImGui::GetStyle();
+            const float_t fontScaleMain = style.FontScaleMain;
+            const float_t fontScaleDpi = style.FontScaleDpi;
+
+            style = g_unscaledStyle;
+            style.ScaleAllSizes(dpiScale);
+            style.FontScaleMain = fontScaleMain;
+            style.FontScaleDpi = fontScaleDpi;
+
+            g_styleScale = dpiScale;
+        }
+
         if (g_fontsRebuildPending) {
             ImGuiIO& io = ImGui::GetIO();
 
@@ -996,6 +1024,7 @@ namespace SR_IMMEDIATE_GUI_NS {
         io.ConfigWindowsResizeFromEdges = true;
         io.ConfigViewportsNoDecoration = true;
         io.ConfigWindowsMoveFromTitleBarOnly = true;
+        io.ConfigDpiScaleFonts = true;
         io.IniFilename = INI_FILE_PATH.CStr();
 
         if (context.viewportsEnabled) {
@@ -1676,6 +1705,7 @@ namespace SR_IMMEDIATE_GUI_NS {
 #ifndef SR_USE_IMGUI
     void Render() { }
     void NewFrame() { }
+    void OnStyleApplied() { }
     void UpdatePlatformWindows() { }
     void RenderPlatformWindowsDefault() { }
 

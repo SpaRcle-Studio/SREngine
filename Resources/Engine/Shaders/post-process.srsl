@@ -15,6 +15,22 @@ DepthTest false;
 
 [[shared]] vec2 uv;
 
+// сцена при масштабе рендера ниже 1 меньше целевого буфера, а сэмплеры кадровых буферов NEAREST - билинейка вручную
+vec3 sampleSceneColor(vec2 coord) {
+    vec2 size = vec2(textureSize(colorMap, 0));
+    if (size.x >= TARGET_RESOLUTION.x && size.y >= TARGET_RESOLUTION.y) {
+        return texture(colorMap, coord).rgb;
+    }
+    vec2 pixel = coord * size - 0.5;
+    vec2 base = floor(pixel);
+    vec2 f = pixel - base;
+    vec3 c00 = textureLod(colorMap, (base + vec2(0.5, 0.5)) / size, 0.0).rgb;
+    vec3 c10 = textureLod(colorMap, (base + vec2(1.5, 0.5)) / size, 0.0).rgb;
+    vec3 c01 = textureLod(colorMap, (base + vec2(0.5, 1.5)) / size, 0.0).rgb;
+    vec3 c11 = textureLod(colorMap, (base + vec2(1.5, 1.5)) / size, 0.0).rgb;
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
 //#ifndef SR_HDR
 //    #undef SR_AUTO_EXPOSURE
 //#endif
@@ -240,12 +256,12 @@ void fragment() {
         float intensity = 0.005 * chromaticAberrationIntensity;
         vec2 dir = uv - vec2(0.5, 0.5);
         float dist = length(dir);
-        color.r = texture(colorMap, uv + dir * (intensity) * dist).r;
-        color.g = texture(colorMap, uv + dir * (0.0) * dist).g;
-        color.b = texture(colorMap, uv + dir * (-intensity) * dist).b;
+        color.r = sampleSceneColor(uv + dir * (intensity) * dist).r;
+        color.g = sampleSceneColor(uv + dir * (0.0) * dist).g;
+        color.b = sampleSceneColor(uv + dir * (-intensity) * dist).b;
     }
     else {
-        color = texture(colorMap, uv).rgb;
+        color = sampleSceneColor(uv);
     }
 
     //color = applyGlitch(color, uv);

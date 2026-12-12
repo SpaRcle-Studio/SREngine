@@ -1,0 +1,137 @@
+ShaderType PostProcessing;
+
+PolygonMode Fill;
+CullMode Back;
+DepthCompare LessOrEqual;
+PrimitiveTopology TriangleList;
+BlendEnabled false;
+DepthWrite false;
+DepthTest false;
+
+[[shared]] vec2 uv;
+[[uniform]] sampler2D colorMap;
+
+#define USE_COLOR_INDEX_0
+
+// сэмплеры кадровых буферов NEAREST: выборки только в центры текселей, значение на краю - среднее пары текселей
+vec4 fxaaFetch(vec2 pixel, vec2 size) {
+    return textureLod(colorMap, (pixel + 0.5) / size, 0.0);
+}
+
+float fxaaLuma(vec2 pixel, vec2 size) {
+    return dot(fxaaFetch(pixel, size).rgb, vec3(0.299, 0.587, 0.114));
+}
+
+float fxaaEdgeDelta(vec2 pixel, vec2 across, vec2 size, float edgeLuma) {
+    return 0.5 * (fxaaLuma(pixel, size) + fxaaLuma(pixel + across, size)) - edgeLuma;
+}
+
+void fragment() {
+    vec2 size = vec2(textureSize(colorMap, 0));
+    vec2 pixel = floor(uv * size);
+
+    vec4 center = fxaaFetch(pixel, size);
+    float m = dot(center.rgb, vec3(0.299, 0.587, 0.114));
+    float n = fxaaLuma(pixel + vec2(0.0, 1.0), size);
+    float e = fxaaLuma(pixel + vec2(1.0, 0.0), size);
+    float s = fxaaLuma(pixel + vec2(0.0, -1.0), size);
+    float w = fxaaLuma(pixel + vec2(-1.0, 0.0), size);
+
+    float highest = max(max(max(n, e), max(s, w)), m);
+    float lowest = min(min(min(n, e), min(s, w)), m);
+    float range = highest - lowest;
+
+    if (range < max(0.0312, 0.125 * highest)) {
+        COLOR_INDEX_0 = center;
+        return;
+    }
+
+    float ne = fxaaLuma(pixel + vec2(1.0, 1.0), size);
+    float nw = fxaaLuma(pixel + vec2(-1.0, 1.0), size);
+    float se = fxaaLuma(pixel + vec2(1.0, -1.0), size);
+    float sw = fxaaLuma(pixel + vec2(-1.0, -1.0), size);
+
+    float average = (2.0 * (n + e + s + w) + ne + nw + se + sw) / 12.0;
+    float subpixel = smoothstep(0.0, 1.0, clamp(abs(average - m) / range, 0.0, 1.0));
+    float subpixelBlend = subpixel * subpixel * 0.75;
+
+    float horizontal = 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e) + abs(nw + sw - 2.0 * w);
+    float vertical = 2.0 * abs(e + w - 2.0 * m) + abs(ne + nw - 2.0 * n) + abs(se + sw - 2.0 * s);
+
+    vec2 across = vec2(1.0, 0.0);
+    vec2 along = vec2(0.0, 1.0);
+    float positiveLuma = e;
+    float negativeLuma = w;
+    if (horizontal >= vertical) {
+        across = vec2(0.0, 1.0);
+        along = vec2(1.0, 0.0);
+        positiveLuma = n;
+        negativeLuma = s;
+    }
+
+    float oppositeLuma = positiveLuma;
+    float gradient = abs(positiveLuma - m);
+    if (gradient < abs(negativeLuma - m)) {
+        across = -across;
+        oppositeLuma = negativeLuma;
+        gradient = abs(negativeLuma - m);
+    }
+
+    float edgeLuma = 0.5 * (m + oppositeLuma);
+    float gradientThreshold = 0.25 * gradient;
+
+    float positiveDistance = 0.0;
+    float positiveDelta = 0.0;
+    float stepSize = 1.0;
+    for (int i = 0; i < 10; ++i) {
+        if (i >= 5) {
+            stepSize = 2.0;
+        }
+        if (i >= 8) {
+            stepSize = 4.0;
+        }
+        positiveDistance += stepSize;
+        positiveDelta = fxaaEdgeDelta(pixel + along * positiveDistance, across, size, edgeLuma);
+        if (abs(positiveDelta) >= gradientThreshold) {
+            break;
+        }
+    }
+
+    float negativeDistance = 0.0;
+    float negativeDelta = 0.0;
+    stepSize = 1.0;
+    for (int i = 0; i < 10; ++i) {
+        if (i >= 5) {
+            stepSize = 2.0;
+        }
+        if (i >= 8) {
+            stepSize = 4.0;
+        }
+        negativeDistance += stepSize;
+        negativeDelta = fxaaEdgeDelta(pixel - along * negativeDistance, across, size, edgeLuma);
+        if (abs(negativeDelta) >= gradientThreshold) {
+            break;
+        }
+    }
+
+    float shortestDistance = positiveDistance;
+    float nearEndDelta = positiveDelta;
+    if (negativeDistance < positiveDistance) {
+        shortestDistance = negativeDistance;
+        nearEndDelta = negativeDelta;
+    }
+
+    // смешивание вдоль края только со стороны, где край уходит от яркости центра
+    float edgeBlend = 0.0;
+    if ((nearEndDelta < 0.0) != (m - edgeLuma < 0.0)) {
+        edgeBlend = 0.5 - shortestDistance / (positiveDistance + negativeDistance);
+    }
+
+    float blend = max(subpixelBlend, edgeBlend);
+    COLOR_INDEX_0 = mix(center, fxaaFetch(pixel + across, size), blend);
+}
+
+void vertex() {
+    uv = vec2(float((VERTEX_INDEX << 1) & 2), float(VERTEX_INDEX & 2));
+    OUT_POSITION = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}

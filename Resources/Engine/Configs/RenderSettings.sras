@@ -199,13 +199,17 @@ use tabs: true
 						6-s:Medium
 					5-o:second
 						6-v:preScale
-							7-f:0.7
+							7-f:0.5
 						6-v:sampleCount
 							7-i:32
 				4-k:item
 					5-v:first
 						6-s:High
 					5-o:second
+						6-v:preScale
+							7-f:0.5
+						6-v:sampleCount
+							7-i:64
 			3-a:bloomQualityPresets
 			3-a:SSRQualityPresets
 			3-a:defaultPlatformGraphicsSettings

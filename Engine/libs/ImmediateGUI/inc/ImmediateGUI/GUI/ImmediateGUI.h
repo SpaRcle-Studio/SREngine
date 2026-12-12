@@ -94,6 +94,8 @@ namespace SR_GRAPH_GUI_NS {
         inline constexpr float_t DEFAULT_FONT_SIZE = 14.0f;
 
         SR_IMMEDIATE_GUI_DLL_API extern void NewFrame();
+        /// Вызывается после записи стиля в немасштабированных размерах: следующий кадр заново применит масштаб DPI.
+        SR_IMMEDIATE_GUI_DLL_API extern void OnStyleApplied();
         SR_IMMEDIATE_GUI_DLL_API extern void Render();
         SR_IMMEDIATE_GUI_DLL_API extern void UpdatePlatformWindows();
         SR_IMMEDIATE_GUI_DLL_API extern void RenderPlatformWindowsDefault();
