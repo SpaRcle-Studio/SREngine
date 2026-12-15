@@ -51,9 +51,11 @@ namespace SR_PHYSICS_NS {
         ContactReportCallback* m_contactCallback = nullptr;
         physx::PxControllerManager* m_controllerManager = nullptr;
 
-        std::vector<physx::PxActor*> m_dynamicActors;
-        std::vector<physx::PxActor*> m_staticActors;
-        std::vector<physx::PxActor*> m_actors;
+        SR_UTILS_NS::Vector<physx::PxActor*> m_dynamicActors;
+        SR_UTILS_NS::Vector<physx::PxActor*> m_staticActors;
+        SR_UTILS_NS::Vector<physx::PxActor*> m_actors;
+
+        bool m_isEmptySceneSimulated = false;
 
     };
 }

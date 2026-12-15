@@ -11,6 +11,7 @@
 #include <Graphics/Pipeline/Pipeline.h>
 
 #include <Utils/Common/StoreUtils.h>
+#include <Utils/Platform/Platform.h>
 
 #include <Codegen/SubmitState.generated.hpp>
 
@@ -34,6 +35,14 @@ namespace SR_CORE_NS {
                     if (std::chrono::steady_clock::now() < deadline) {
                         SR_TRACY_ZONE_N("Framerate limit");
                         SR_TRACY_ZONE_COLOR(0xFFAA33);
+
+                        /// Таймер ОС просыпается с опозданием до полумиллисекунды, остаток дожидается цикл
+                        constexpr auto wakeUpError = std::chrono::microseconds(600);
+                        const auto sleepTime = std::chrono::duration_cast<std::chrono::microseconds>(deadline - std::chrono::steady_clock::now()) - wakeUpError;
+                        if (sleepTime.count() > 0) {
+                            SR_PLATFORM_NS::SleepPrecise(static_cast<uint64_t>(sleepTime.count()));
+                        }
+
                         while (std::chrono::steady_clock::now() < deadline) {
                             std::this_thread::yield();
                         }

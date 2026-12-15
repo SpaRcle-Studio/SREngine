@@ -220,12 +220,20 @@ namespace SR_PHYSICS_NS {
             return false;
         }
 
+        const bool isEmpty = m_scene->getNbActors(physx::PxActorTypeFlag::eRIGID_DYNAMIC | physx::PxActorTypeFlag::eRIGID_STATIC) == 0;
+        /// События потери контакта удалённых тел PhysX отдаёт в шаге после удаления
+        if (isEmpty && m_isEmptySceneSimulated) {
+            return true;
+        }
+
         m_scene->simulate(step);
 
         if (!m_scene->fetchResults(true)) {
             SR_ERROR("PhysXPhysicsWorld::StepSimulation() : failed to fetch results!");
             return false;
         }
+
+        m_isEmptySceneSimulated = isEmpty;
 
         return true;
     }
