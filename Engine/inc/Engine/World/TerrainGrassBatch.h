@@ -71,6 +71,11 @@ namespace SR_CORE_NS {
         void SetLeader(TerrainGrassRenderer* pLeader);
         SR_NODISCARD bool IsLeader(const TerrainGrassRenderer* pRenderer) const;
 
+        /// Изменились инстансы или диапазоны отрисовки рендерера: без этого Prepare повторяет прежние вызовы
+        void MarkCommandsDirty() noexcept { ++m_revision; }
+        /// Изменилось положение или "вверх" чанка: без этого PrepareChunks оставляет прежние значения
+        void MarkChunksDirty() noexcept { m_isChunksDirty = true; }
+
         /// Поток рендера, во время записи командного буфера. Заливает изменённую траву чанков и собирает вызовы
         /// по ступеням (tierIndexCounts - индексов на инстанс). false - рисовать нечего
         bool Prepare(SR_GRAPH_NS::Pipeline* pPipeline, const std::array<uint32_t, 3>& tierIndexCounts);
@@ -109,6 +114,7 @@ namespace SR_CORE_NS {
         struct Member {
             TerrainGrassRenderer* pRenderer = nullptr;
             uint32_t slot = InvalidSlot;
+            bool isDrawn = false;
         };
 
         struct SortedCommand {
@@ -124,6 +130,8 @@ namespace SR_CORE_NS {
         void InsertFreeRegion(Region region);
         bool Grow(SR_GRAPH_NS::Pipeline* pPipeline, uint32_t requiredInstances);
         bool Upload(SR_GRAPH_NS::Pipeline* pPipeline, Member& member);
+        bool UploadMembers(SR_GRAPH_NS::Pipeline* pPipeline);
+        void RebuildCommands(const std::array<uint32_t, 3>& tierIndexCounts);
         void UpdateRetired(SR_GRAPH_NS::Pipeline* pPipeline);
         SR_NODISCARD uint32_t GetFrame(SR_GRAPH_NS::Pipeline* pPipeline) const;
         SR_NODISCARD static int32_t AllocateEmptyVBO(SR_GRAPH_NS::Pipeline* pPipeline, uint64_t size);
@@ -154,6 +162,14 @@ namespace SR_CORE_NS {
         std::array<uint32_t, SR_MAX_FRAMES_IN_FLIGHT> m_commandsCapacity = { };
         int32_t m_commandsVBO = SR_ID_INVALID;
 
+        std::atomic<uint64_t> m_revision = 1;
+        /// Значения, по которым собраны m_commands
+        uint64_t m_commandsRevision = 0;
+        std::array<uint32_t, 3> m_commandsIndexCounts = { };
+        uint64_t m_commandsVersion = 0;
+        std::array<uint64_t, SR_MAX_FRAMES_IN_FLIGHT> m_uploadedCommandsVersions = { };
+
+        std::atomic<bool> m_isChunksDirty = true;
         SR_UTILS_NS::Vector<TerrainGrassChunkGPU> m_chunks;
         SR_UTILS_NS::Vector<TerrainGrassChunkGPU> m_chunksScratch;
         uint64_t m_chunksVersion = 0;

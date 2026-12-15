@@ -98,10 +98,13 @@ use numeric depth: false
 
 `TransformRect` (как в Unity): `anchors` (`min`/`max` от 0 до 1 в родителе; без поля — центр 0.5), `pivot` 0.5, `translation`, `size`, `offsetMin`/`offsetMax` (лево-низ и право-верх), `localPriority` (порядок отрисовки среди соседей).
 - Якоря в точке: `translation` — позиция от якоря, `size` — размер, `offsetMin = translation - size/2`, `offsetMax = translation + size/2`. Редактор хранит все три — писать согласованно.
+- Перекрывающимся элементам нужен разный приоритет (`localPriority` прибавляется к приоритету родителя): при равном порядок отрисовки случаен от запуска к запуску. Кнопки под курсором выбираются по тому же приоритету, поэтому окно закрывает собой то, что под ним, только со своим `UIButton` на подложке.
+- Место элемента на экране из скрипта — `layoutRect` (общие координаты холста, `x`/`y` — левый нижний угол): `GetGlobalTranslation` у `TransformRect` положения не содержит.
 - Растянутые якоря (`min` пустой, `max` 1/1): `offsetMin`/`offsetMax` — отступы от краёв родителя, `size = offsetMax - offsetMin` (при заполнении без отступов — пустой `-o:size`).
 
 Элементы:
 - `Sprite`: `material` из файла и `pixelsPerUnitMultiplier` 5.68 для текстуры `Engine/Textures/UI/Rounded Filled 512px Border.png`. Цвет — в материале, поэтому на каждый цвет свой `.mat` (см. «Материал»). Встроенный материал (`-v:mode -s:Embedded`) работает, но раздувает файл.
+  Картинка без рамки — `spriteMode Simple`, текстура из скрипта — `SetTexturePath`; в `.meta` текстуры интерфейса нужен `imageType UI`, без него она читается как sRGB и темнеет.
 - `TextMesh`: `text`, `fontSize`, `horizontalAlignment`/`verticalAlignment` (`Left|Center|Right`, `Top|Middle|Bottom`), `wordWrap`, материал `Engine/Materials/UI/text-mesh.mat` (белый); перевод и разметка — `textId` и `richText` ([Localization.md](Localization.md)).
 - `UIButton` (образец — `Engine/Prefabs/Button.prefab`): объекты состояний `idle`/`hovered`/`pressed`/`selected`/`disabled` — включён только объект текущего состояния (заданные выключать в файле: `isEnabled false`). Подложка — `Sprite` на самой кнопке, `hovered`/`pressed` — дочерние спрайты на всё поле кнопки, подпись — дочерний `TextMesh` с `localPriority 2`.
 - `UIInputField`: `textComponent` — ссылка на дочерний `TextMesh`, `maxLength`, `deactivateOnSubmit`.

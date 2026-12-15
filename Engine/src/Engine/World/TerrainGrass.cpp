@@ -6,6 +6,7 @@
 #include <Engine/World/Terrain.h>
 #include <Engine/World/TerrainGrassBender.h>
 
+#include <Graphics/Material/BaseMaterial.h>
 #include <Graphics/Render/RenderScene.h>
 
 #include <Utils/ECS/GameObject.h>
@@ -211,7 +212,10 @@ namespace SR_CORE_NS {
         m_renderers.clear();
         m_generations.clear();
         m_sources.clear();
-        m_pLeader = nullptr;
+        if (m_pLeader) {
+            m_pLeader->SetLeader(false);
+            m_pLeader = nullptr;
+        }
         m_trails.clear();
         m_benderData.clear();
         if (m_pBenders) {
@@ -589,6 +593,7 @@ namespace SR_CORE_NS {
         /// Участок общего буфера освобождается, когда его перестанут читать закешированные командные буферы
         pRenderer->SetBatch(TerrainGrassBatch::Ptr());
         if (m_pLeader == pRenderer) {
+            m_pLeader->SetLeader(false);
             m_pLeader = nullptr;
         }
     }
@@ -850,28 +855,31 @@ namespace SR_CORE_NS {
             return;
         }
 
-        const auto isInRenderQueue = [](const SR_HTYPES_NS::Ref<TerrainGrassRenderer>& pRenderer) {
-            return pRenderer && pRenderer->IsActive() && pRenderer->IsRenderObjectRegistered() && !pRenderer->IsWaitReRegister();
-        };
+        if (!m_pLeader || !m_pLeader->IsActive() || !m_pLeader->IsRenderObjectRegistered()) {
+            if (m_pLeader) {
+                m_pLeader->SetLeader(false);
+                m_pLeader = nullptr;
+            }
 
-        if (!isInRenderQueue(m_pLeader)) {
-            SR_HTYPES_NS::Ref<TerrainGrassRenderer> pLeader;
             for (auto&& pRenderer : m_renderers) {
-                if (isInRenderQueue(pRenderer)) {
-                    pLeader = pRenderer;
+                if (!pRenderer || !pRenderer->IsActive() || !pRenderer->TryGetRenderScene()) {
+                    continue;
+                }
+
+                auto&& pMaterial = pRenderer->GetMaterial();
+                if (pMaterial && !pMaterial->IsValid()) {
+                    continue;
+                }
+
+                pRenderer->SetLeader(true);
+                if (pRenderer->IsRenderObjectRegistered()) {
+                    m_pLeader = pRenderer;
                     break;
                 }
+                pRenderer->SetLeader(false);
             }
 
-            if (pLeader != m_pLeader) {
-                m_pLeader = pLeader;
-                m_pBatch->SetLeader(m_pLeader.Get());
-                if (m_pLeader) {
-                    if (auto&& pRenderScene = m_pLeader->TryGetRenderScene()) {
-                        pRenderScene->SetDirty();
-                    }
-                }
-            }
+            m_pBatch->SetLeader(m_pLeader.Get());
         }
 
         /// SSBO текущего кадра (приминающие точки, положения чанков) заливаются при обновлении uniform'ов ведущего

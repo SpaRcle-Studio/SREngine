@@ -186,12 +186,17 @@ namespace SR_CORE_NS {
         /// Поток сцены. Материал режима выставляет TerrainGrass: шейдеры травинок и пучков строят разную геометрию
         void SetRenderMode(TerrainGrassRenderMode mode);
         SR_NODISCARD TerrainGrassRenderMode GetRenderMode() const noexcept { return m_renderMode; }
+        /// Поток сцены. Траву всех чанков рисует ведущий, поэтому в очередях рендера состоит только он
+        void SetLeader(bool isLeader);
 
         SR_NODISCARD uint32_t GetInstancesCount() const noexcept { return m_instancesCount; }
         SR_NODISCARD uint32_t GetDrawnInstancesCount() const noexcept { return m_drawnCount; }
         SR_NODISCARD bool HasInstances() const noexcept { return m_instancesCount > 0; }
 
+        void OnEnable() override;
+        void OnDisable() override;
         void OnDestroy() override;
+        void OnMatrixDirty() override;
         void FreeVideoMemory() override;
         bool Bind() override;
         void Draw() override;
@@ -214,6 +219,9 @@ namespace SR_CORE_NS {
 
         SR_NODISCARD SR_UTILS_NS::VertexLayoutDescriptionsRef GetShaderVertexLayoutDescriptions() const noexcept override;
 
+    protected:
+        SR_NODISCARD bool IsRegistrationAllowed() const noexcept override { return m_isLeader; }
+
     private:
         struct DrawRange {
             uint32_t start = 0;
@@ -229,6 +237,8 @@ namespace SR_CORE_NS {
         /// Под m_mutex.
         void RebuildRanges();
         void MarkRenderDirty();
+        /// Изменился набор вызовов: вместе с командными буферами пересобираются команды TerrainGrassBatch
+        void MarkCommandsDirty();
 
     private:
         mutable std::mutex m_mutex;
@@ -246,6 +256,7 @@ namespace SR_CORE_NS {
         TerrainGrassBatch::Ptr m_pBatch;
         SR_MATH_NS::FVector3 m_up = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
         bool m_isDataDirty = false;
+        bool m_isLeader = false;
 
         std::atomic<uint32_t> m_instancesCount = 0;
         std::atomic<uint32_t> m_drawnCount = 0;

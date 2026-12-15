@@ -99,7 +99,7 @@ namespace SR_CORE_NS {
             m_drawnCount = 0;
             m_isDataDirty = true;
         }
-        MarkRenderDirty();
+        MarkCommandsDirty();
     }
 
     void TerrainGrassRenderer::ClearInstances() {
@@ -119,7 +119,7 @@ namespace SR_CORE_NS {
             /// Участок в общем буфере освободит ближайшая отрисовка травы
             m_isDataDirty = true;
         }
-        MarkRenderDirty();
+        MarkCommandsDirty();
     }
 
     bool TerrainGrassCullCone::IsVisible(const SR_MATH_NS::AABB& bounds) const noexcept {
@@ -206,7 +206,7 @@ namespace SR_CORE_NS {
         }
 
         if (changed) {
-            MarkRenderDirty();
+            MarkCommandsDirty();
         }
 
         return changed;
@@ -260,6 +260,56 @@ namespace SR_CORE_NS {
         if (auto&& pRenderScene = TryGetRenderScene()) {
             pRenderScene->SetDirty();
         }
+    }
+
+    void TerrainGrassRenderer::MarkCommandsDirty() {
+        TerrainGrassBatch::Ptr pBatch;
+        {
+            std::lock_guard lock(m_mutex);
+            pBatch = m_pBatch;
+        }
+
+        if (pBatch) {
+            pBatch->MarkCommandsDirty();
+        }
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::SetLeader(bool isLeader) {
+        m_isLeader = isLeader;
+
+        if (!isLeader) {
+            UnRegisterRenderObject();
+            return;
+        }
+
+        if (IsRenderObjectRegistered()) {
+            return;
+        }
+
+        /// Вне очереди рендерер не узнаёт о пересоздании кадровых буферов, и его дескрипторы могут ссылаться на удалённые
+        MarkMaterialDirty();
+        ReRegisterRenderObject();
+    }
+
+    void TerrainGrassRenderer::OnEnable() {
+        Super::OnEnable();
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::OnDisable() {
+        Super::OnDisable();
+        MarkRenderDirty();
+    }
+
+    void TerrainGrassRenderer::OnMatrixDirty() {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_pBatch) {
+                m_pBatch->MarkChunksDirty();
+            }
+        }
+        Super::OnMatrixDirty();
     }
 
     bool TerrainGrassRenderer::Bind() {
@@ -636,6 +686,9 @@ namespace SR_CORE_NS {
                 return;
             }
             m_up = up;
+            if (m_pBatch) {
+                m_pBatch->MarkChunksDirty();
+            }
         }
         MarkUniformsDirty();
     }
@@ -747,6 +800,9 @@ namespace SR_CORE_NS {
             }
 
             m_isDataDirty = !m_pendingInstances.empty();
+            if (m_pBatch) {
+                m_pBatch->MarkCommandsDirty();
+            }
         }
 
         auto&& uboManager = SR_GRAPH_NS::Memory::UBOManager::Instance();

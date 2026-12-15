@@ -68,6 +68,8 @@ namespace SR_CORE_NS {
         }
 
         m_members.emplace_back(Member { .pRenderer = pRenderer, .slot = slot });
+        MarkCommandsDirty();
+        MarkChunksDirty();
         return true;
     }
 
@@ -90,6 +92,8 @@ namespace SR_CORE_NS {
 
             m_retiredSlots.emplace_back(RetiredSlot { .slot = m_members[i].slot });
             m_members.erase(m_members.begin() + static_cast<int64_t>(i));
+            MarkCommandsDirty();
+            MarkChunksDirty();
             break;
         }
 
@@ -290,24 +294,8 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    bool TerrainGrassBatch::Prepare(SR_GRAPH_NS::Pipeline* pPipeline, const std::array<uint32_t, 3>& tierIndexCounts) {
+    bool TerrainGrassBatch::UploadMembers(SR_GRAPH_NS::Pipeline* pPipeline) {
         SR_TRACY_ZONE;
-
-        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
-            return false;
-        }
-
-        std::lock_guard lock(m_mutex);
-
-        if (!m_pPipeline) {
-            m_pPipeline = pPipeline;
-        }
-
-        UpdateRetired(pPipeline);
-
-        if (m_VBO == SR_ID_INVALID && !Grow(pPipeline, 0)) {
-            return false;
-        }
 
         /// Нет места даже после освобождений: буфер растёт, и вся трава заливается в новый заново
         for (uint32_t attempt = 0; attempt < 2; ++attempt) {
@@ -334,13 +322,19 @@ namespace SR_CORE_NS {
             }
         }
 
+        return true;
+    }
+
+    void TerrainGrassBatch::RebuildCommands(const std::array<uint32_t, 3>& tierIndexCounts) {
+        SR_TRACY_ZONE;
+
         m_sortedCommands.clear();
         for (auto&& member : m_members) {
-            auto&& renderer = *member.pRenderer;
-            if (!renderer.IsActive() || renderer.m_isSuppressed) {
+            if (!member.isDrawn) {
                 continue;
             }
 
+            auto&& renderer = *member.pRenderer;
             std::lock_guard rendererLock(renderer.m_mutex);
             if (renderer.m_isDataDirty || renderer.m_regionCount == 0) {
                 continue;
@@ -377,6 +371,52 @@ namespace SR_CORE_NS {
             m_commands.emplace_back(sorted.command);
         }
 
+        ++m_commandsVersion;
+    }
+
+    bool TerrainGrassBatch::Prepare(SR_GRAPH_NS::Pipeline* pPipeline, const std::array<uint32_t, 3>& tierIndexCounts) {
+        SR_TRACY_ZONE;
+
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return false;
+        }
+
+        std::lock_guard lock(m_mutex);
+
+        if (!m_pPipeline) {
+            m_pPipeline = pPipeline;
+        }
+
+        UpdateRetired(pPipeline);
+
+        const uint64_t revision = m_revision;
+        bool isChanged = m_commandsRevision != revision || m_commandsIndexCounts != tierIndexCounts;
+
+        if (m_VBO == SR_ID_INVALID) {
+            if (!Grow(pPipeline, 0)) {
+                return false;
+            }
+            isChanged = true;
+        }
+
+        if (isChanged && !UploadMembers(pPipeline)) {
+            return false;
+        }
+
+        for (auto&& member : m_members) {
+            const bool isDrawn = member.pRenderer->IsActive() && !member.pRenderer->m_isSuppressed;
+            if (member.isDrawn != isDrawn) {
+                member.isDrawn = isDrawn;
+                isChanged = true;
+            }
+        }
+
+        if (isChanged) {
+            RebuildCommands(tierIndexCounts);
+            m_commandsRevision = revision;
+            m_commandsIndexCounts = tierIndexCounts;
+        }
+
         m_commandsVBO = SR_ID_INVALID;
         if (m_commands.empty()) {
             return false;
@@ -397,11 +437,21 @@ namespace SR_CORE_NS {
             const uint32_t capacity = std::max<uint32_t>(count + count / 2, 64);
             commandsVBO = AllocateEmptyVBO(pPipeline, static_cast<uint64_t>(capacity) * sizeof(TerrainGrassDrawCommand));
             m_commandsCapacity[frame] = commandsVBO == SR_ID_INVALID ? 0 : capacity;
+            m_uploadedCommandsVersions[frame] = 0;
         }
 
-        if (commandsVBO != SR_ID_INVALID && pPipeline->WriteVBO(commandsVBO, m_commands.data(), count * sizeof(TerrainGrassDrawCommand))) {
-            m_commandsVBO = commandsVBO;
+        if (commandsVBO == SR_ID_INVALID) {
+            return true;
         }
+
+        if (m_uploadedCommandsVersions[frame] != m_commandsVersion) {
+            if (!pPipeline->WriteVBO(commandsVBO, m_commands.data(), count * sizeof(TerrainGrassDrawCommand))) {
+                return true;
+            }
+            m_uploadedCommandsVersions[frame] = m_commandsVersion;
+        }
+
+        m_commandsVBO = commandsVBO;
 
         return true;
     }
@@ -413,27 +463,30 @@ namespace SR_CORE_NS {
 
         std::lock_guard lock(m_mutex);
 
-        m_chunksScratch.assign(m_nextSlot, TerrainGrassChunkGPU());
-        for (auto&& member : m_members) {
-            if (member.slot == InvalidSlot) {
-                continue;
+        /// Флаг снимается до чтения матриц: изменение во время сбора попадёт в следующий
+        if (m_isChunksDirty.exchange(false)) {
+            m_chunksScratch.assign(m_nextSlot, TerrainGrassChunkGPU());
+            for (auto&& member : m_members) {
+                if (member.slot == InvalidSlot) {
+                    continue;
+                }
+
+                auto&& renderer = *member.pRenderer;
+                auto&& chunk = m_chunksScratch[member.slot];
+                if (auto&& pTransform = renderer.GetTransform()) SR_LIKELY_ATTRIBUTE {
+                    chunk.origin = pTransform->GetMatrix().GetTranslate();
+                }
+
+                std::lock_guard rendererLock(renderer.m_mutex);
+                chunk.up = renderer.m_up;
             }
 
-            auto&& renderer = *member.pRenderer;
-            auto&& chunk = m_chunksScratch[member.slot];
-            if (auto&& pTransform = renderer.GetTransform()) SR_LIKELY_ATTRIBUTE {
-                chunk.origin = pTransform->GetMatrix().GetTranslate();
+            const bool isChanged = m_chunksScratch.size() != m_chunks.size() ||
+                (!m_chunks.empty() && memcmp(m_chunksScratch.data(), m_chunks.data(), m_chunks.size() * sizeof(TerrainGrassChunkGPU)) != 0);
+            if (isChanged) {
+                m_chunks.swap(m_chunksScratch);
+                ++m_chunksVersion;
             }
-
-            std::lock_guard rendererLock(renderer.m_mutex);
-            chunk.up = renderer.m_up;
-        }
-
-        const bool isChanged = m_chunksScratch.size() != m_chunks.size() ||
-            (!m_chunks.empty() && memcmp(m_chunksScratch.data(), m_chunks.data(), m_chunks.size() * sizeof(TerrainGrassChunkGPU)) != 0);
-        if (isChanged) {
-            m_chunks.swap(m_chunksScratch);
-            ++m_chunksVersion;
         }
 
         const uint32_t frame = GetFrame(pPipeline);
