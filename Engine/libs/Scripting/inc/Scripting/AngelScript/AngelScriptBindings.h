@@ -75,6 +75,9 @@ namespace SR_SCRIPTING_NS {
             const SR_UTILS_NS::Reflection::TypeInfo* pTypeInfo = nullptr;
             const SR_UTILS_NS::SRClassMeta* pMeta = nullptr;
             bool isGeneratedContainer = false;
+            /// в порядке m_types
+            SR_UTILS_NS::Vector<Type*> bases;
+            SR_UTILS_NS::Vector<Type*> derived;
 
             SR_NODISCARD bool IsValue() const {
                 return pTypeInfo->IsMath() || pTypeInfo->IsString() ||
@@ -175,6 +178,7 @@ namespace SR_SCRIPTING_NS {
         bool RegisterListConstructor(Type& type, Call* pGeneral);
         bool RegisterWrapperMembers(Type& type);
         bool RegisterContainerMembers(Type& type);
+        void CollectInheritance();
         bool RegisterCasts(Type& type);
         bool RegisterReflectedProperties(Type& type, SR_UTILS_NS::Set<SR_UTILS_NS::String>& registered);
         bool RegisterReflectedMethods(Type& type, SR_UTILS_NS::Set<SR_UTILS_NS::String>& registered);

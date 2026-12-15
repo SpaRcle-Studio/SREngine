@@ -30,6 +30,12 @@
 - `SSBOInstance::ResetCounter()` на незамапленном буфере сам мапит, флашит и анмапит — `FlushCounter()` после него без `Map` → ассерт `SSBO is not mapped`.
 - `Pipeline::GetPixelRangeResult` отдаёт каналы байтовых форматов в **0..255**, даже в `FColor`: `IColorBufferPass::GetMeshByColor` декодирует ID целочисленно (нормализуется только цвет в шейдер, `GetMeshColor`).
 
+## Загрузка текстур
+
+- Текстуры и массивы `.srtexarray` с `loadMode: Async` (по умолчанию) декодируются задачами `TaskManager`. До `CanBeUsed()` размеры, `IsArray()` и число слоёв недействительны, в слоте — заглушка той же размерности. Декодированные 2D-текстуры Vulkan создаёт в `VulkanPipeline::PrepareFrame` — сколько успевает за бюджет кадра.
+- Буферы пикселей выделять `TextureLoader::AllocatePixels`/`FreePixels`: `malloc` и `new` отладочной CRT заполняют блок под общей блокировкой кучи, и один буфер в десятки мегабайт останавливает все потоки.
+- Тяжёлые сторонние библиотеки (stb, msdfgen, glslang, AngelScript, meshoptimizer) подключаются `SR_ADD_OPTIMIZED_SUBDIRECTORY` (`Engine/cmake/OptimizedDependency.cmake`) и оптимизированы и в Debug. Проверяемые итераторы `std::` в их циклах всё равно берут общую блокировку процесса: в коде, который идёт в нескольких потоках, — индексы или указатели.
+
 ## Компьют
 
 - `ComputeShader::EndCompute()` вызывает `WaitComputeIdle()` — SSBO можно читать сразу. Асинхронно — между `Pipeline::BeginAsyncCompute` и `SubmitAsyncCompute` (Vulkan: свой пул семейства compute, фенс на задачу); готовность — `IsAsyncComputeComplete`, затем `ReleaseAsyncCompute`. Ресурсы задачи (SSBO, дескрипторы экземпляра `ComputeShader`) до завершения не трогать; между зависимыми диспатчами — `WriteMemoryBarrier(ComputeToCompute)`. `BeginAsyncCompute` вернул `SR_ID_INVALID` — API не поддерживает, вычисления синхронные.

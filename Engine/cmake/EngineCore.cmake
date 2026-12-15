@@ -97,6 +97,8 @@ if (SR_COMMON_GIT_METADATA)
     message(STATUS "[SpaRcle Engine] Git metadata will be embedded in the build")
 endif()
 
+include(${CORE_ROOT_DIR}/cmake/OptimizedDependency.cmake)
+
 message(STATUS "[SpaRcle Engine] Configuring Utils module")
 add_subdirectory(libs/Utils)
 

@@ -60,6 +60,7 @@ namespace SR_SCRIPTING_NS {
             m_inspector.End();
             m_pPausedContext = nullptr;
             m_pStepContext = nullptr;
+            m_pPendingModule = nullptr;
             m_functions.clear();
         }
     }
@@ -458,6 +459,7 @@ namespace SR_SCRIPTING_NS {
             Reply(request, DebugAdapterProtocol::Object("body"), "A source.path is required.");
             return;
         }
+        CollectModuleLocations();
         auto&& breakpoints = m_breakpoints[path];
         breakpoints.clear();
         auto body = DebugAdapterProtocol::Object("body");
@@ -508,10 +510,23 @@ namespace SR_SCRIPTING_NS {
         m_locations.clear();
         m_sectionPaths.clear();
         m_functions.clear();
-        for (uint32_t i = 0; pModule && i < pModule->GetFunctionCount(); ++i) {
+        m_pPendingModule = pModule;
+        if (m_attached) {
+            CollectModuleLocations();
+            RefreshBreakpoints();
+        }
+    }
+
+    void AngelScriptDebugger::CollectModuleLocations() {
+        auto&& pModule = m_pPendingModule;
+        if (!pModule) {
+            return;
+        }
+        SR_TRACY_ZONE;
+        for (uint32_t i = 0; i < pModule->GetFunctionCount(); ++i) {
             CollectLocations(pModule->GetFunctionByIndex(i));
         }
-        for (uint32_t i = 0; pModule && i < pModule->GetObjectTypeCount(); ++i) {
+        for (uint32_t i = 0; i < pModule->GetObjectTypeCount(); ++i) {
             auto&& pType = pModule->GetObjectTypeByIndex(i);
             for (uint32_t j = 0; j < pType->GetMethodCount(); ++j) {
                 CollectLocations(pType->GetMethodByIndex(j, false));
@@ -521,7 +536,7 @@ namespace SR_SCRIPTING_NS {
                 CollectLocations(pType->GetBehaviourByIndex(j, &behaviour));
             }
         }
-        RefreshBreakpoints();
+        m_pPendingModule = nullptr;
     }
 
     void AngelScriptDebugger::RefreshBreakpoints() {

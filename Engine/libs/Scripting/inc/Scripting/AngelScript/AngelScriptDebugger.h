@@ -57,6 +57,7 @@ namespace SR_SCRIPTING_NS {
         SR_UTILS_NS::SerializationNode DescribeBreakpoint(const Breakpoint& breakpoint) const;
         void BindBreakpoint(Breakpoint& breakpoint, const SR_UTILS_NS::String& path);
         void CollectLocations(asIScriptFunction* pFunction);
+        void CollectModuleLocations();
         void RefreshBreakpoints();
 
     private:
@@ -84,6 +85,8 @@ namespace SR_SCRIPTING_NS {
         SR_UTILS_NS::Map<SR_UTILS_NS::String, SR_UTILS_NS::Set<int32_t>> m_locations;
         SR_UTILS_NS::Map<const char*, SR_UTILS_NS::Path> m_sectionPaths;
         SR_UTILS_NS::Set<asIScriptFunction*> m_functions;
+        /// Модуль, строки которого еще не собраны: нужны только подключенному клиенту
+        asIScriptModule* m_pPendingModule = nullptr;
         SR_UTILS_NS::Vector<SR_UTILS_NS::SerializationNode> m_requests;
     };
 }

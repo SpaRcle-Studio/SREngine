@@ -646,6 +646,8 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
+        CollectInheritance();
+
         for (auto&& pType : m_types) {
             if (!pType->isGeneratedContainer && pType->pTypeInfo->kind != SR_UTILS_NS::Reflection::TypeKind::NativeHandle && !RegisterMembers(*pType)) {
                 return false;
@@ -1022,12 +1024,50 @@ namespace SR_SCRIPTING_NS {
         return true;
     }
 
-    bool AngelScriptBindings::RegisterCasts(Type& type) {
-        for (auto&& pTarget : m_types) {
-            if (!pTarget->pMeta || pTarget == &type || !type.pMeta->IsInherited(pTarget->pMeta->GetFactoryName())) {
+    void AngelScriptBindings::CollectInheritance() {
+        SR_TRACY_ZONE;
+
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint32_t> typeIndices;
+        for (uint32_t i = 0; i < m_types.size(); ++i) {
+            if (m_types[i]->pMeta) {
+                typeIndices[m_types[i]->pMeta->GetFactoryName()] = i;
+            }
+        }
+
+        SR_UTILS_NS::Vector<const SR_UTILS_NS::SRClassMeta*> metas;
+        SR_UTILS_NS::SortedVector<uint32_t> baseIndices;
+
+        for (uint32_t i = 0; i < m_types.size(); ++i) {
+            auto&& pType = m_types[i];
+            if (!pType->pMeta) {
                 continue;
             }
 
+            baseIndices.clear();
+            metas.clear();
+            metas.emplace_back(pType->pMeta);
+
+            while (!metas.empty()) {
+                const SR_UTILS_NS::SRClassMeta* pMeta = metas.back();
+                metas.pop_back();
+
+                for (auto&& pBase : pMeta->GetBaseMetas()) {
+                    metas.emplace_back(pBase);
+                    if (auto&& pIt = typeIndices.find(pBase->GetFactoryName()); pIt != typeIndices.end() && pIt->second != i) {
+                        baseIndices.insert(pIt->second);
+                    }
+                }
+            }
+
+            for (auto&& baseIndex : baseIndices) {
+                pType->bases.emplace_back(m_types[baseIndex]);
+                m_types[baseIndex]->derived.emplace_back(pType);
+            }
+        }
+    }
+
+    bool AngelScriptBindings::RegisterCasts(Type& type) {
+        for (auto&& pTarget : type.bases) {
             auto&& pBinding = AllocateCall(pTarget);
             const auto pDeclaration = pTarget->name + "@ opImplCast()";
 
@@ -1036,11 +1076,7 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        for (auto&& pTarget : m_types) {
-            if (!pTarget->pMeta || pTarget == &type || !pTarget->pMeta->IsInherited(type.pMeta->GetFactoryName())) {
-                continue;
-            }
-
+        for (auto&& pTarget : type.derived) {
             auto&& pBinding = AllocateCall(pTarget);
             const auto pDeclaration = pTarget->name + "@ opCast()";
 
@@ -1055,7 +1091,7 @@ namespace SR_SCRIPTING_NS {
     bool AngelScriptBindings::RegisterReflectedProperties(Type& type, SR_UTILS_NS::Set<SR_UTILS_NS::String>& registered) {
         SR_TRACY_ZONE;
         bool success = true;
-        SR_UTILS_NS::Set<SR_UTILS_NS::String> propertyNames;
+        SR_UTILS_NS::Set<SR_UTILS_NS::StringAtom> propertyNames;
         type.pMeta->ForEachProperty([&](const SR_UTILS_NS::Reflection::Property& property, uint64_t) {
             propertyNames.insert(property.GetName());
         });

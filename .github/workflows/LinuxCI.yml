@@ -35,12 +35,12 @@ jobs:
       - name: Configure APT mirrors and network retries
         run: |
           # Use independent DNS domains before the default Ubuntu mirrors.
-          sudo tee /etc/apt/apt-mirrors.txt > /dev/null <<'EOF'
-          https://mirrors.edge.kernel.org/ubuntu/
-          https://mirrors.mit.edu/ubuntu/
-          https://archive.ubuntu.com/ubuntu/
-          https://security.ubuntu.com/ubuntu/
-          EOF
+          # Without priorities apt picks mirrors in random order; the separator must be a tab.
+          printf '%s\tpriority:%s\n' \
+            https://mirrors.edge.kernel.org/ubuntu/ 1 \
+            https://archive.ubuntu.com/ubuntu/ 2 \
+            https://security.ubuntu.com/ubuntu/ 3 \
+            | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
           sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null <<'EOF'
           Acquire::Retries "3";
           Acquire::http::Timeout "30";
@@ -58,12 +58,12 @@ jobs:
           # wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc
           # sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
 
-          bash CI/retry.sh sudo apt-get update
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
 
           bash CI/retry.sh sudo apt-get install -y software-properties-common
           sudo add-apt-repository -y --no-update universe
 
-          bash CI/retry.sh sudo apt-get update
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
           
           echo "===== APT SOURCES ====="
           grep -rE '^(deb|URIs:)' /etc/apt/ || true
@@ -110,7 +110,7 @@ jobs:
       - name: Install LLVM, libc++ and gcc-13.
         timeout-minutes: 30
         run: |
-          bash CI/retry.sh sudo apt-get update
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
           bash CI/retry.sh sudo apt-get install -y wget gnupg lsb-release
           bash CI/retry.sh wget --timeout=30 --tries=1 -O llvm.sh https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh

@@ -17,12 +17,12 @@ jobs:
       - name: Install runtime dependencies
         run: |
           # Use independent DNS domains before the default Ubuntu mirrors.
-          sudo tee /etc/apt/apt-mirrors.txt > /dev/null <<'EOF'
-          https://mirrors.edge.kernel.org/ubuntu/
-          https://mirrors.mit.edu/ubuntu/
-          https://archive.ubuntu.com/ubuntu/
-          https://security.ubuntu.com/ubuntu/
-          EOF
+          # Without priorities apt picks mirrors in random order; the separator must be a tab.
+          printf '%s\tpriority:%s\n' \
+            https://mirrors.edge.kernel.org/ubuntu/ 1 \
+            https://archive.ubuntu.com/ubuntu/ 2 \
+            https://security.ubuntu.com/ubuntu/ 3 \
+            | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
           sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null <<'EOF'
           Acquire::Retries "5";
           Acquire::http::Timeout "30";
@@ -99,12 +99,12 @@ jobs:
       - name: Installing dependencies.
         run: |
           # Use independent DNS domains before the default Ubuntu mirrors.
-          sudo tee /etc/apt/apt-mirrors.txt > /dev/null <<'EOF'
-          https://mirrors.edge.kernel.org/ubuntu/
-          https://mirrors.mit.edu/ubuntu/
-          https://archive.ubuntu.com/ubuntu/
-          https://security.ubuntu.com/ubuntu/
-          EOF
+          # Without priorities apt picks mirrors in random order; the separator must be a tab.
+          printf '%s\tpriority:%s\n' \
+            https://mirrors.edge.kernel.org/ubuntu/ 1 \
+            https://archive.ubuntu.com/ubuntu/ 2 \
+            https://security.ubuntu.com/ubuntu/ 3 \
+            | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
           sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null <<'EOF'
           Acquire::Retries "3";
           Acquire::http::Timeout "30";
@@ -113,12 +113,12 @@ jobs:
           EOF
           # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
           grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
-          bash CI/retry.sh sudo apt-get update
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
 
           bash CI/retry.sh sudo apt-get install -y software-properties-common libtbb-dev
           sudo add-apt-repository -y --no-update universe
 
-          bash CI/retry.sh sudo apt-get update
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
 
           echo "Installing build-essential..."
           bash CI/retry.sh sudo apt-get install -y build-essential

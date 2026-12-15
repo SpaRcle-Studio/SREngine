@@ -76,6 +76,10 @@ namespace SR_SCRIPTING_NS {
         m_initializationAttempted = true;
         m_initializing = true;
         SR_LOG("AngelScriptRuntime::EnsureInitialized() : initializing AngelScript.");
+    #if defined(SR_MSVC) && defined(_DEBUG)
+        /// malloc отладочной CRT берет общую блокировку кучи, а компилятор выделяет сотни тысяч мелких блоков
+        asSetGlobalMemoryFunctions(_malloc_base, _free_base);
+    #endif
         m_pEngine = asCreateScriptEngine();
 
         if (!m_pEngine) {
@@ -486,10 +490,11 @@ namespace SR_SCRIPTING_NS {
         auto&& pCandidate = builder.GetModule();
         auto fail = [&]() {
             SR_ERROR("AngelScriptRuntime::BuildModule() : module {} failed; previous module retained: {}.", moduleName, m_pModule != nullptr);
-            pCandidate->Discard();
         #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
+            /// до Discard: поток клиента отладчика читает функции модуля
             m_pDebugger->ModuleBuilt(m_pModule);
         #endif
+            pCandidate->Discard();
             m_hasErrors = true;
 
             return false;
