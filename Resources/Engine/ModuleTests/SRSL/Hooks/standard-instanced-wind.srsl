@@ -1,0 +1,5 @@
+#define HAS_WIND
+#define HAS_ALPHA
+#define DISABLE_BLENDING
+
+#include <Engine/Shaders/standard-instanced.srsl>

@@ -130,6 +130,8 @@ namespace SR_PHYSICS_NS {
         SR_MATH_NS::FVector3 m_gravity = SR_MATH_NS::FVector3(0.f, -9.81f, 0.f);
         /// @property @drag(0.01f)
         SR_MATH_NS::FVector3 m_wind;
+        /// @property @drag(0.01f) @range(0.f, 10.f) @tooltip(Ускорение от ветра мира на каждый м/с его скорости. Действует только в сцене с компонентом WorldWind)
+        float_t m_windInfluence = 0.2f;
         /// @property @range(0.f, 1.f) @drag(0.001f) @tooltip(Доля скорости которая теряется за 1/60 секунды. Не зависит от частоты кадров и подшагов)
         float_t m_damping = 0.02f;
         /// @property @range(0.f, 1.f) @drag(0.01f) @tooltip(Гашение скорости ткани относительно коллайдера в момент касания. Убирает рывки от ног не делая всю симуляцию вязкой)

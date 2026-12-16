@@ -6,6 +6,7 @@
 #include <Physics/CollisionShape.h>
 
 #include <Utils/ECS/Transform.h>
+#include <Utils/World/WorldWind.h>
 #include <Utils/DebugDraw.h>
 
 #include <Codegen/BoneDynamicsSystem.generated.hpp>
@@ -336,6 +337,9 @@ namespace SR_PHYSICS_NS {
         XPBDSolverParams params;
         params.gravity = m_gravity;
         params.force = m_wind;
+        if (auto&& pWind = m_windInfluence > 0.f ? SR_UTILS_NS::WorldWind::Find(TryGetScene()) : nullptr) {
+            params.force += pWind->GetVelocityAt(GetTransform()->GetMatrix().GetTranslate()) * m_windInfluence;
+        }
         params.damping = m_damping;
         params.contactDamping = m_contactDamping;
         params.maxAngle = m_mode == BoneDynamicsMode::Chain ? m_maxAngle : 0.f;

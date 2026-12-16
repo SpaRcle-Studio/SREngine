@@ -1,5 +1,5 @@
 /// Общее для травы террейна (TerrainGrassRenderer): травинки (terrain-grass.srsl) и пучки (terrain-grass-cards.srsl).
-/// Подключается после world-shape.srsl. Инстанс: CUSTOM0 = (корень относительно положения чанка, номер чанка + rank),
+/// Подключается после world-shape.srsl и wind.srsl. Инстанс: CUSTOM0 = (корень относительно положения чанка, номер чанка + rank),
 /// CUSTOM1 = (нормаль террейна, random), CUSTOM2 = (кланп A, кланп B, шум сухости, шум оттенка) - считаются при генерации.
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
@@ -80,18 +80,14 @@ struct GrassBender {
 [[uniform], [public]] float shadowDistance = 40.0;
 [[uniform], [public]] float shadowFadeLength = 10.0;
 
-/// ветер. TIME приходит в миллисекундах, отсюда timeScale.
-[[uniform], [public]] vec2 windDirection = vec2(1.0, 0.35);
-[[uniform], [public]] float windStrength = 0.3;
-[[uniform], [public]] float windScale = 0.03;
-[[uniform], [public]] float windSpeed = 4.0;
-[[uniform], [public]] float windSwayStrength = 0.12;
+/// Отклик на ветер мира (Common/wind.srsl): наклон, раскачка и дрожь в долях высоты при силе ветра 1
+[[uniform], [public]] float windStrength = 0.18;
+[[uniform], [public]] float windSwayStrength = 0.1;
 [[uniform], [public]] float windSwaySpeed = 1.8;
 [[uniform], [public]] float windWaveFrequency = 0.35;
-[[uniform], [public]] float windFlutterStrength = 0.035;
+[[uniform], [public]] float windFlutterStrength = 0.028;
 [[uniform], [public]] float windFlutterSpeed = 9.0;
 [[uniform], [public]] float windSheen = 0.35;
-[[uniform], [public]] float timeScale = 0.001;
 
 /// приминание
 [[uniform], [public]] float bendFlatten = 0.55;
@@ -107,12 +103,6 @@ float grassReadChunk(float packed) {
     return packed - chunk;
 }
 
-float grassHash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-
 float grassHash11(float p) {
     p = fract(p * 0.1031);
     p *= p + 33.33;
@@ -120,26 +110,8 @@ float grassHash11(float p) {
     return fract(p);
 }
 
-/// value noise [0, 1]
-float grassNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-
-    float a = grassHash21(i);
-    float b = grassHash21(i + vec2(1.0, 0.0));
-    float c = grassHash21(i + vec2(0.0, 1.0));
-    float d = grassHash21(i + vec2(1.0, 1.0));
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float grassFbm2(vec2 p) {
-    return grassNoise(p) * 0.65 + grassNoise(p * 2.13 + vec2(17.1, 3.7)) * 0.35;
-}
-
-/// Оси мира, задающие плоскость шума и ветра: две оси, наименее совпадающие с grassUp (как в TerrainGrass::Generate).
-/// Для плоского мира - X и Z, т.е. прежние root.xz
+/// Оси мира, от которых отсчитывается поворот травинок: две оси, наименее совпадающие с grassUp (как в TerrainGrass::Generate).
+/// Для плоского мира - X и Z
 vec3 grassAxisU() {
     vec3 a = abs(grassUp);
     if (a.x > a.y && a.x > a.z) {
@@ -157,10 +129,6 @@ vec3 grassAxisV() {
         return vec3(0.0, 1.0, 0.0);
     }
     return vec3(0.0, 0.0, 1.0);
-}
-
-vec2 grassPlane(vec3 p) {
-    return vec2(dot(p, grassAxisU()), dot(p, grassAxisV()));
 }
 
 /// Доля рисуемых травинок, как TerrainGrassLodParams::GetDrawKeepFraction

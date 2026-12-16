@@ -35,6 +35,7 @@ DepthTest true;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/wind.srsl>
 #include <Engine/Shaders/Common/water.srsl>
 
 // Цвет света, рассеянного толщей воды у мелководья и на глубине
@@ -44,7 +45,7 @@ DepthTest true;
 [[uniform], [public]] float absorption = 0.35;
 // Толщина воды (м), на которой цвет мелководья переходит в цвет глубины
 [[uniform], [public]] float deepDistance = 6.0;
-// Волны: длина самой крупной (м), высота наклона, скорость
+// Волны: длина самой крупной (м), высота наклона при ветре 5 м/с (в штиль - четверть), скорость
 [[uniform], [public]] float waveLength = 6.0;
 [[uniform], [public]] float waveSteepness = 0.12;
 [[uniform], [public]] float waveSpeed = 1.0;
@@ -348,11 +349,13 @@ vec3 waterWaveGradient(vec3 position, float detail) {
     vec3 warped = position + warp;
 
     float wavelength = max(waveLength, 0.05);
-    float amplitude = 1.0;
+    float amplitude = 0.25 + 0.75 * min(windForce(windGust(position)), 2.5);
     for (int i = 0; i < 8; i++) {
         float k = 6.2831853 / wavelength;
         // Волны короче нескольких пикселей вдали не видны и только мерцают
         float weight = amplitude * clamp(detail * 8.0 - float(i), 0.0, 1.0);
+        // Волна бежит против directions[i]: идущие по ветру выше встречных
+        weight = weight * (1.0 - 0.5 * dot(directions[i], windVelocity.xyz));
         float speed = sqrt(9.8 / k);
         float phase = dot(warped, directions[i]) * k + time * speed * k;
         gradient = gradient + directions[i] * (cos(phase) * k * weight);

@@ -27,6 +27,7 @@ BlendEnabled false;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/wind.srsl>
 #include <Engine/Shaders/Common/terrain-grass-common.srsl>
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
@@ -105,7 +106,7 @@ void vertex() {
         float clumpB = CUSTOM2.y;
 
         /// Ветер не должен прыгать при сдвиге начала координат (FloatingOrigin)
-        vec2 rootPlane = grassPlane(worldProceduralPosition(root));
+        vec3 rootPosition = worldProceduralPosition(root);
 
         /// ---- сухость: пятна по шуму + отдельные сухие травинки
         float dry = smoothstep(0.5, 0.85, CUSTOM2.z) * dryAmount;
@@ -196,19 +197,16 @@ void vertex() {
         /// Крупное поле порывов бежит по траве вдоль направления ветра (волны), травинки раскачиваются
         /// вокруг наклона с фазой, зависящей от позиции (волна переходит от травинки к травинке),
         /// и мелко дрожат поперёк ветра. Сила раскачки растёт в порывах.
-        vec2 windDir2 = normalize(windDirection);
-        vec3 windDir = axisU * windDir2.x + axisV * windDir2.y;
-        windDir = normalize(windDir - up * dot(windDir, up) + vec3(0.00001));
+        vec3 windDir = normalize(windAlong(up) + vec3(0.00001));
         vec3 windSide = normalize(cross(up, windDir));
 
-        float time = TIME * timeScale;
-        vec2 windUV = rootPlane * windScale - windDir2 * (time * windSpeed * windScale);
-        float gust = smoothstep(0.3, 0.8, grassFbm2(windUV));
+        float gust = windGust(rootPosition);
+        float force = windForce(gust);
 
-        float lean = windStrength * (0.2 + 0.8 * gust);
-        float swayPhase = dot(rootPlane, windDir2) * windWaveFrequency - time * windSwaySpeed + rnd * 1.7;
-        float sway = sin(swayPhase) * windSwayStrength * (0.35 + gust);
-        float flutter = sin(time * windFlutterSpeed + rnd * 6.2831853 + rootPlane.x * 1.7 + rootPlane.y * 1.3) * windFlutterStrength * (0.3 + gust);
+        float lean = windStrength * force;
+        float swayPhase = dot(rootPosition, windDir) * windWaveFrequency - windMotion.y * windSwaySpeed + rnd * 1.7;
+        float sway = windWave(swayPhase) * windSwayStrength * force;
+        float flutter = windWave(windMotion.y * windFlutterSpeed + rnd * 6.2831853 + dot(rootPosition, vec3(1.7, 1.1, 1.3))) * windFlutterStrength * force;
 
         /// высокие травинки гнутся сильнее, короткие жёстче
         float flex = clamp(height / max(bladeHeightMax, 0.01), 0.3, 1.3) / stiffness;

@@ -545,6 +545,27 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        /// Ветер разгоняет частицу до своей скорости и не мешает ей падать
+        pEffect->main.gravityModifier = 1.f;
+        pEffect->externalForces.windInfluence = 4.f;
+        context.pForceFields = nullptr;
+        context.gravity = SR_MATH_NS::FVector3(0.f, -10.f, 0.f);
+        context.wind = SR_MATH_NS::FVector3(6.f, 0.f, 0.f);
+
+        SR_GRAPH_NS::ParticleSimulation windSimulation;
+        windSimulation.Play(*pEffect, context);
+        windSimulation.Emit(*pEffect, context, 1);
+
+        for (uint32_t i = 0; i < 180; ++i) {
+            windSimulation.Simulate(*pEffect, context);
+        }
+
+        auto&& windVelocity = windSimulation.GetParticles().velocities[0];
+        if (!SR_EQUALS_T(windVelocity.x, 6.f, 0.01f) || windVelocity.y > -25.f) {
+            SR_ERROR("ParticleTest::TestExternalForces() : wind velocity is wrong, got ({}, {}, {})!", windVelocity.x, windVelocity.y, windVelocity.z);
+            return false;
+        }
+
         return true;
     }
 

@@ -1,0 +1,118 @@
+/// Ветер мира (SR_UTILS_NS::WorldWind): направление, порывы и их сила в точке. Подключается после world-shape.srsl.
+/// Без компонента в сцене дует слабый ветер по умолчанию. Те же формулы порывов - WindState в WorldWind.cpp.
+///
+/// Объекты качает windBend: материал с HAS_WIND у standard.srsl и standard-instanced.srsl. Параметры материала - ниже.
+///
+/// position - процедурная координата (worldProceduralPosition): поле порывов не прыгает при сдвиге начала координат.
+
+#ifndef SR_WIND_SRSL
+#define SR_WIND_SRSL
+
+/// xyz - направление (единичное), w - средняя скорость, м/с
+[[uniform(SHARED)]] vec4 windVelocity;
+/// xyz - снос поля порывов в ячейках, w - 1 / размер порыва
+[[uniform(SHARED)]] vec4 windGusts;
+/// x - сила порывов 0..1, y - часы колебаний (с, период 2 * pi * 1000), z - сила ветра: 1 при 5 м/с
+[[uniform(SHARED)]] vec4 windMotion;
+
+vec4 windMod289(vec4 x) {
+    return x - floor(x * (1.0 / 289.0)) * 289.0;
+}
+
+vec4 windPermute(vec4 x) {
+    return windMod289((x * 34.0 + 10.0) * x);
+}
+
+/// Value noise [0, 1] с периодом 289 ячеек. Хеш по модулю 289 точен во float
+float windNoise(vec3 p) {
+    vec3 cell = floor(p);
+    vec3 f = p - cell;
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec3 c = cell - floor(cell * (1.0 / 289.0)) * 289.0;
+
+    vec4 plane = windPermute(windPermute(vec4(c.x, c.x + 1.0, c.x, c.x + 1.0)) + vec4(c.y, c.y, c.y + 1.0, c.y + 1.0));
+    vec4 low = windPermute(plane + vec4(c.z));
+    vec4 high = windPermute(plane + vec4(c.z + 1.0));
+
+    vec4 z = mix(low, high, u.z);
+    vec2 y = mix(z.xy, z.zw, u.y);
+    return mix(y.x, y.y, u.x) / 289.0;
+}
+
+/// Случайное число точки, одно на куб со стороной 1 м
+float windRandom(vec3 position) {
+    vec3 cell = floor(position);
+    vec3 c = cell - floor(cell * (1.0 / 289.0)) * 289.0;
+    vec4 h = windPermute(windPermute(windPermute(vec4(c.x)) + vec4(c.y)) + vec4(c.z));
+    return h.x / 289.0;
+}
+
+/// Синус от большой фазы: точность sin на GPU гарантирована только у нуля
+float windWave(float phase) {
+    return sin(phase - floor(phase / 6.2831853) * 6.2831853);
+}
+
+/// 0 - затишье, 1 - порыв
+float windGust(vec3 position) {
+    return smoothstep(0.25, 0.75, windNoise(position * windGusts.w - windGusts.xyz));
+}
+
+/// Сила ветра в точке с порывом gust: в среднем 1 при 5 м/с
+float windForce(float gust) {
+    return windMotion.z * (1.0 + (gust - 0.5) * windMotion.x);
+}
+
+/// Направление ветра вдоль поверхности с верхом up
+vec3 windAlong(vec3 up) {
+    vec3 tangent = windVelocity.xyz - up * dot(windVelocity.xyz, up);
+    return tangent / max(length(tangent), 0.0001);
+}
+
+#ifdef HAS_WIND
+
+/// Наклон объекта: сдвиг верха = windBendAmount * высота * высота (м) при силе ветра 1. У дерева в 12 м 0.0015 - это 20 см,
+/// у колоса в 1.2 м 0.08 - 11 см. Части одного объекта (кора и листва) обязаны иметь одинаковые windBendAmount и windSway
+[[uniform], [public]] float windBendAmount = 0.0015;
+/// Доля наклона, на которую объект раскачивается вокруг него, и частота раскачки
+[[uniform], [public]] float windSway = 0.5;
+[[uniform], [public]] float windSwayRate = 1.3;
+/// Дрожь листвы, м
+[[uniform], [public]] float windFlutter = 0.0;
+/// Дальше этого расстояния объект неподвижен: качания уже не видно, а вершин много
+[[uniform], [public]] float windDistance = 150.0;
+
+/// Вершина worldPosition объекта с основанием origin и осью axis, согнутая ветром. Основание остаётся на месте
+vec3 windBend(vec3 worldPosition, vec3 origin, vec3 axis) {
+    float fade = 1.0 - smoothstep(windDistance * 0.7, windDistance, length(origin - VIEW_POSITION));
+    if (fade <= 0.0 || windMotion.z <= 0.0) {
+        return worldPosition;
+    }
+
+    vec3 up = axis / max(length(axis), 0.0001);
+    vec3 local = worldPosition - origin;
+    float height = max(dot(local, up), 0.0);
+
+    vec3 position = worldProceduralPosition(origin);
+    float force = windForce(windGust(position)) * fade;
+    float random = windRandom(position) * 6.2831853;
+    float clock = windMotion.y;
+
+    vec3 along = windAlong(worldUp(origin - VIEW_POSITION));
+    float sway = windWave(clock * windSwayRate + random) * 0.7 + windWave(clock * windSwayRate * 2.3 + random * 3.0) * 0.3;
+
+    /// дальше своей высоты объект не ложится
+    float amount = min(windBendAmount * height * height * force * (1.0 + windSway * sway), height * 0.7);
+    vec3 bent = worldPosition + along * amount - up * (amount * amount / max(2.0 * height, 0.01));
+
+    if (windFlutter > 0.0) {
+        float phase = dot(local, vec3(2.1, 1.3, 1.7)) + random;
+        vec3 shake = along * windWave(clock * 5.0 + phase) + up * (windWave(clock * 6.7 + phase * 1.3) * 0.6);
+        bent = bent + shake * (windFlutter * force * min(height, 1.0));
+    }
+
+    return bent;
+}
+
+#endif
+
+#endif

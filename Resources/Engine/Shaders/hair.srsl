@@ -3,6 +3,8 @@
 
 #include <Engine/Shaders/Common/standard-header.srsl>
 #include <Engine/Shaders/Common/standard-vertex.srsl>
+#include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/wind.srsl>
 
 AlphaCoverage true;
 
@@ -53,7 +55,7 @@ vec3 CalculateVertexPosition() {
 
     float phase = time * windSpeed + id * 10.0 + dot(tiledUV, vec2(21.7, 9.2));
 
-    float wind = sin(phase) * windStrength * strandWeight;
+    float wind = sin(phase) * windStrength * strandWeight * windMotion.z;
 
     //vec3 windDir = normalize((inverse(matrix) * vec4(WIND_DIRECTION, 0.0)).xyz);
     vec3 windDir = WIND_DIRECTION;

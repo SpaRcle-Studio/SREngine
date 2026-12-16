@@ -3,7 +3,7 @@
 
 [[uniform(SHARED)]] vec4 cloudsShapeParams;   // coverage, density, cloudType, shapeScale
 [[uniform(SHARED)]] vec4 cloudsLayerParams;   // bottomHeight, thickness, maxDistance, -
-[[uniform(SHARED)]] vec4 cloudsWindParams;    // windDir.xy, windSpeed, -
+[[uniform(SHARED)]] vec4 cloudsWindParams;    // xyz - на сколько метров облака снесло ветром
 [[uniform(SHARED)]] vec4 cloudsLightParams;   // absorption, ambient, silverLining, powder
 [[uniform(SHARED)]] vec4 cloudsDetailParams;  // detailScale, detailStrength, primarySteps, lightSteps
 
@@ -155,8 +155,7 @@ float cloudsHeightGradient(float h, float type) {
 }
 
 vec3 cloudsWindOffset() {
-    float t = TIME * 0.001 * cloudsWindParams.z;
-    return vec3(cloudsWindParams.x, 0.0, cloudsWindParams.y) * t;
+    return -cloudsWindParams.xyz;
 }
 
 // шум периодичен по ячейкам, поэтому координаты можно сдвигать на целые периоды без видимой разницы.

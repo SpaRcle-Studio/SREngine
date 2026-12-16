@@ -8,6 +8,14 @@
 - Шейдеры: uniform `WORLD_SHAPE` (`MeshDrawerPass`, `PostProcessPass`, `SkyboxPass`), функции `Common/world-shape.srsl` (`worldUp/worldHeight(offset)`, `worldCameraUp/Height`, `worldAboveHorizon`, `worldHorizonDir`), `offset` = мировая − `VIEW_POSITION`. Сфера: xyz — центр относительно камеры, w — радиус; плоский: w = 0, y — `groundHeight`; нулевой uniform — земля на Y = 0. Ветвление по uniform, не макросом. Новый проход, рисующий небо, туман или освещение, обязан задавать `WORLD_SHAPE`. Файл под guard `SR_WORLD_SHAPE_SRSL` — подключать повторно можно.
 - `SR_UTILS_NS::FloatingOrigin`: uniform `WORLD_ORIGIN` (vec3) в тех же проходах. Процедурика по мировой позиции (шум облаков и тумана, triplanar, ветер и кланпы травы) берёт координаты через `worldProceduralPosition(worldPos)` (сфера — относительно центра, плоский — `worldPos + WORLD_ORIGIN`), иначе узоры прыгают при сдвиге мира.
 
+## Ветер
+
+- `SR_UTILS_NS::WorldWind` (`Utils/World/WorldWind.h`) — один источник ветра на сцену: направление, скорость, порывы. Своих направления и скорости ветра у систем быть не должно, только отклик на общий (`windScale` облаков и тумана, `externalForces.windInfluence` частиц, `windInfluence` костей, `windStrength` травы). Без компонента — ветер 5 м/с из `FindState`; кости без компонента ветра не получают.
+- Узор, плывущий по ветру, сдвигается на `WindState::travel` (интеграл скорости), не на `TIME * скорость`: иначе при каждой смене скорости он прыгает на `TIME * Δскорость`.
+- `RenderScene` берёт `WindState` раз в кадр в `Update`; `UseWindUniforms` зовут `MeshDrawerPass`, `SkyboxPass`, `PostProcessPass`. Новый проход со своими общими uniform'ами, рисующий меши с ветром, обязан звать его же, иначе они застынут.
+- `Common/wind.srsl`: `windGust(position)`, `windForce(gust)` (1 при 5 м/с), `windAlong(up)`; `position` — `worldProceduralPosition`. Поле порывов считают и шейдер, и CPU (`WindState::GetGust`): формулы и хеш по модулю 289 менять только вместе. Часы `windMotion.y` сбрасываются раз в 2π·1000 с, поэтому частоты колебаний — кратные 0.001.
+- Объекты качает define `HAS_WIND` материала `standard`/`standard-instanced` (не `HAS_SKELETON`): сдвиг вершины растёт как квадрат высоты над началом координат модели, поэтому оно должно быть у корня. Материалы одного объекта (кора и листва) обязаны иметь одинаковые `windBendAmount`, `windSway`, `windSwayRate`, иначе части разойдутся. Гнутся только вершины: длинному стержню нужны промежуточные.
+
 ## Небо и атмосфера
 
 - Небо рисует `SkyboxPass` или `SkyboxComponent` обычным проходом мешей (`MeshDrawerPass`). Поэтому uniform'ы неба (`SKY_ROTATION`, `SKY_BODY_*`, `SKY_REFERENCE_BODY`, атмосфера) выставляет `LightSystem::UseSkyUniforms`, а не проход — иначе в одном из путей они нулевые.
@@ -19,7 +27,7 @@
 
 ## Облака и туман
 
-- На сфере высота точная (`worldHeight`), слой — пересечение со сферой `R + h` (`cloudsRaySphere`), погода — 3D-шум (проекция на XZ вытягивает полосы); плоский мир — искривлённая плоскость с `CLOUDS_PLANET_RADIUS`. Ветер — фиксированный мировой вектор.
+- На сфере высота точная (`worldHeight`), слой — пересечение со сферой `R + h` (`cloudsRaySphere`), погода — 3D-шум (проекция на XZ вытягивает полосы); плоский мир — искривлённая плоскость с `CLOUDS_PLANET_RADIUS`.
 - Шаг марша `clamp(t * 2/primarySteps, thickness/primarySteps/4, длина/шаги)` растёт с дистанцией: равномерный шаг по лучу внутри слоя у горизонта слишком крупный (ступени и шум джиттера).
 - Местная погода — зоны `VolumetricClouds::SetZone` (`CLOUDS_ZONE_COUNT/CLOUDS_ZONES/CLOUDS_ZONE_SHAPES`, массивы на 16): центр в координатах `worldProceduralPosition`, смешиваются по порядку индексов (`cloudsLocalShape`). Форма считается раз на выборку луча и передаётся в марш к свету; в `cloudsBaseDensity` её не считать — цикл по зонам умножится на `lightSteps`. Зоны не сериализуются, их выставляет игра.
 - `VolumetricClouds::overcast` применяет `LightSystem::ApplyOvercast` после выбора светил: гасит прямой свет, диски, тени и звёзды, обесцвечивает окружение. Направленный свет пересчитывается не каждый кадр, поэтому смена пасмурности сама вызывает пересчёт — так же и для любого нового внешнего множителя света.

@@ -32,6 +32,7 @@ BlendEnabled false;
 #endif
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/wind.srsl>
 #include <Engine/Shaders/Common/terrain-grass-common.srsl>
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
@@ -152,7 +153,7 @@ void vertex() {
         float clumpB = CUSTOM2.y;
 
         /// Ветер не должен прыгать при сдвиге начала координат (FloatingOrigin)
-        vec2 rootPlane = grassPlane(worldProceduralPosition(root));
+        vec3 rootPosition = worldProceduralPosition(root);
 
         /// ---- вершина пучка
         int tier = VERTEX_INDEX / GRASS_TIER_VERTEX_BASE;
@@ -238,19 +239,16 @@ void vertex() {
         lean = normalize(lean - up * dot(lean, up) + vec3(0.00001));
 
         /// ---- ветер (как у травинок), весь пучок качается вместе
-        vec2 windDir2 = normalize(windDirection);
-        vec3 windDir = axisU * windDir2.x + axisV * windDir2.y;
-        windDir = normalize(windDir - up * dot(windDir, up) + vec3(0.00001));
+        vec3 windDir = normalize(windAlong(up) + vec3(0.00001));
         vec3 windSide = normalize(cross(up, windDir));
 
-        float time = TIME * timeScale;
-        vec2 windUV = rootPlane * windScale - windDir2 * (time * windSpeed * windScale);
-        float gust = smoothstep(0.3, 0.8, grassFbm2(windUV));
+        float gust = windGust(rootPosition);
+        float force = windForce(gust);
 
-        float windLean = windStrength * (0.2 + 0.8 * gust);
-        float swayPhase = dot(rootPlane, windDir2) * windWaveFrequency - time * windSwaySpeed + rnd * 1.7;
-        float sway = sin(swayPhase) * windSwayStrength * (0.35 + gust);
-        float flutter = sin(time * windFlutterSpeed + rnd * 6.2831853 + rootPlane.x * 1.7 + rootPlane.y * 1.3) * windFlutterStrength * (0.3 + gust);
+        float windLean = windStrength * force;
+        float swayPhase = dot(rootPosition, windDir) * windWaveFrequency - windMotion.y * windSwaySpeed + rnd * 1.7;
+        float sway = windWave(swayPhase) * windSwayStrength * force;
+        float flutter = windWave(windMotion.y * windFlutterSpeed + rnd * 6.2831853 + dot(rootPosition, vec3(1.7, 1.1, 1.3))) * windFlutterStrength * force;
 
         float flex = clamp(height / max(cardHeightMax, 0.01), 0.3, 1.3);
         vec3 windOffset = (windDir * (windLean + sway) + windSide * flutter) * flex;

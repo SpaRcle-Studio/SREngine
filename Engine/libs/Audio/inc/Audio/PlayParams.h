@@ -10,6 +10,7 @@
 
 #include <Utils/Math/Vector3.h>
 #include <Utils/Math/Vector6.h>
+#include <Utils/Types/StringAtom.h>
 
 namespace SR_AUDIO_NS {
     SR_ENUM_NS_CLASS_T(PlayParamType, uint8_t,
@@ -105,7 +106,7 @@ namespace SR_AUDIO_NS {
         PlayParamChangeChecker<SR_MATH_NS::FVector3> direction;
         PlayParamChangeChecker<SR_MATH_NS::FVector3> velocity;
         PlayParamChangeChecker<SR_MATH_NS::FVector6> orientation;
-        PlayParamChangeChecker<std::string> device;
+        PlayParamChangeChecker<SR_UTILS_NS::StringAtom> device;
 
     };
 }

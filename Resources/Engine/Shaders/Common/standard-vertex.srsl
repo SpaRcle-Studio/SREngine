@@ -1,5 +1,10 @@
 [[shared]] mat3 TBN;
 
+#ifdef HAS_WIND
+    #include <Engine/Shaders/Common/world-shape.srsl>
+    #include <Engine/Shaders/Common/wind.srsl>
+#endif
+
 void vertex() {
 #ifdef SR_STANDARD_VERTEX_INSTANCED
     /// Инстанс (TerrainScatterRenderer): CUSTOM0..2 - строки аффинной матрицы 3x4, перенос в w
@@ -23,6 +28,10 @@ void vertex() {
     VERTEX = (modelMatrix * vec4(CalculateVertexPosition(), 1.0)).xyz;
 #else
     VERTEX = (modelMatrix * vec4(VERTEX, 1.0)).xyz;
+#endif
+
+#ifdef HAS_WIND
+    VERTEX = windBend(VERTEX, (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
 #endif
 
 #ifdef SR_DEFINE_CASCADED_SHADOW_MAP_PASS
