@@ -8,7 +8,7 @@
 # Usage: python .claude/scripts/tracy_record.py <name> [--project <.srproject>] [--scene <scene>] [--command "host 27658"]
 #                                               [--ready-flag player.spawned] [--settle N] [--route "<steps>"]
 #                                               [--config auto|debug|release|release-monolithic] [--dir <build dir>]
-#                                               [--size WxH] [--show] [--out <dir>]
+#                                               [--size WxH] [--show] [--out <dir>] [--startup S]
 #   <name>    the capture is <out>/<name>.tracy, next to it <name>.png (last frame) and the engine log
 #   --route   steps separated by ";":
 #               wait S           idle S seconds
@@ -18,6 +18,7 @@
 #               release          release all keys
 #               key KEY S        press a key for S seconds
 #               console LINE     game console command
+#   --startup record from the launch of the engine for S seconds plus the route: loading of resources and scenes
 #   --show    put the window on the screen (by default it is left of all monitors)
 
 import argparse
@@ -127,10 +128,14 @@ def IsConnected(pid):
     return False
 
 
-def StartCapture(path, seconds, logPath):
+def StartCapture(path, seconds, logPath, isEngineRunning=True):
     with open(logPath, "wb") as output:
         process = subprocess.Popen([CAPTURE_TOOL, "-o", path, "-f", "-a", "127.0.0.1", "-p", str(CAPTURE_PORT), "-s", str(seconds)],
                                    stdout=output, stderr=output)
+
+    # Without a client the tool repeats the connection by itself
+    if not isEngineRunning:
+        return process
 
     # The output of tracy-capture redirected to a file is buffered until it exits, so it cannot tell about the connection
     deadline = time.monotonic() + CONNECT_TIMEOUT
@@ -158,10 +163,11 @@ def Main():
     parser.add_argument("--size", default="1280x720")
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--out", default=DEFAULT_OUTPUT)
+    parser.add_argument("--startup", type=int, default=0)
     arguments = parser.parse_args()
 
     steps = ParseRoute(arguments.route)
-    seconds = math.ceil(EstimateDuration(steps)) + 1
+    seconds = arguments.startup + math.ceil(EstimateDuration(steps)) + 1
     executable, source = FindBuildExecutable(arguments.config, arguments.dir)
 
     outputDirectory = os.path.abspath(arguments.out)
@@ -176,7 +182,8 @@ def Main():
 
     os.environ["TRACY_PORT"] = str(CAPTURE_PORT)
 
-    capture = None
+    captureLogPath = os.path.join(logDirectory, "tracy-capture.txt")
+    capture = StartCapture(capturePath, seconds, captureLogPath, isEngineRunning=False) if arguments.startup > 0 else None
     engine = Engine.Launch(project=arguments.project, scene=arguments.scene, windowRect=WindowRect(arguments.size, arguments.show),
                            commands=arguments.command, executable=executable, logDirectory=logDirectory, output=subprocess.DEVNULL)
     try:
@@ -185,7 +192,8 @@ def Main():
         engine.WaitSeconds(arguments.settle)
         engine.WaitIdle(timeout=120.0)
 
-        capture = StartCapture(capturePath, seconds, os.path.join(logDirectory, "tracy-capture.txt"))
+        if capture is None:
+            capture = StartCapture(capturePath, seconds, captureLogPath)
         started = time.monotonic()
         RunRoute(engine, steps)
         routeDuration = time.monotonic() - started

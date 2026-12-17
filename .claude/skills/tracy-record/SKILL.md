@@ -15,6 +15,7 @@ Build first (`/build`) if sources changed. From the repo root, foreground with `
 python .claude/scripts/tracy_record.py <name> --project C:/Work/SREngineProjects/Voidworks/.srproject --scene Voidworks/Scenes/Planet.scene --command "host 27658" --ready-flag player.spawned [--settle 15] [--route "<steps>"] [--size 1280x720] [--show]
 ```
 - Result: `%TEMP%\srengine-tracy\captures\<name>.tracy`, `<name>.png` (last frame), `<name>_logs\`. The same name overwrites. The executable is the one of the user's current configuration; `--config` only if asked.
+- `--startup S` records from the launch of the engine for S seconds plus the route: loading of resources and scenes is not in a usual capture.
 - The script uses its own Tracy port, so a running engine or profiler of the user is not touched, but it loads the machine: if the user has the engine open, say that the numbers are noisy.
 - Route steps (`wait`, `turn`, `look`, `hold`, `release`, `key`, `console`) are described at the top of the script. The default route stands, turns around and runs: standing shows the cost of updates, turning — of command buffer rebuilds. Another situation (buildings, items, weather) — game console commands before or inside the route.
 - `WARNING: ... the capture ended before it` — the capture does not cover the route, record again.
