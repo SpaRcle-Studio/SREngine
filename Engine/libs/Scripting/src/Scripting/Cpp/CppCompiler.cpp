@@ -378,7 +378,7 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        if (!SR_UTILS_NS::Path(std::string_view(outModulePath)).CreateDirectories()) {
+        if (!SR_UTILS_NS::Path(outModulePath).CreateDirectories()) {
             SR_ERROR("CppCompiler::Compile() : failed to create output folder: {}", outModulePath);
             return false;
         }
@@ -488,8 +488,8 @@ namespace SR_SCRIPTING_NS {
             if (context.isDebug) {
                 command += " /DEBUG /PDB:\"" + outPdbPath + "\"";
             }
-            command += " /LIBPATH:\"" + SR_UTILS_NS::StringUtils::ReplaceAll(m_windowsSDKLibPath.Concat("ucrt/x64").ToString(), "/"sv, "\\"sv) + "\" ";
-            command += " /LIBPATH:\"" + SR_UTILS_NS::StringUtils::ReplaceAll(m_windowsSDKLibPath.Concat("um/x64").ToString(), "/"sv, "\\"sv) + "\" ";
+            command += " /LIBPATH:\"" + SR_UTILS_NS::StringUtils::ReplaceAll(m_windowsSDKLibPath.Concat("ucrt/x64").ToString(), SR_UTILS_NS::StringView("/"), SR_UTILS_NS::StringView("\\")) + "\" ";
+            command += " /LIBPATH:\"" + SR_UTILS_NS::StringUtils::ReplaceAll(m_windowsSDKLibPath.Concat("um/x64").ToString(), SR_UTILS_NS::StringView("/"), SR_UTILS_NS::StringView("\\")) + "\" ";
         }
 
         SR_LOG("CppCompiler::Compile() : command: " + command);

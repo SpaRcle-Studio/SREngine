@@ -76,7 +76,7 @@ namespace SR_AUDIO_NS {
             SRHalt("CreateWaveDataProvider() : data is null or empty!");
             return nullptr;
         }
-        const char* ext = path.GetExtensionView().data();
+        const char* ext = path.GetExtensionView().c_str();
 
         if (SR_STRCMPI(ext, "mp3") == 0) {
             return new MP3DataProvider(data);

@@ -173,7 +173,7 @@ namespace SpaRcle::AI {
         pInstance->pNetwork->ForEachNeuron([&](auto id, Neuron& neuron) {
             NeuronRenderData renderData;
             renderData.position = neuron.position + SR_MATH_NS::FVector3(40.0f, 0.0f, 0.0f);
-            renderData.color = SR_MATH_NS::FColor::RGBFromHash(std::hash<SR_MATH_NS::FVector3>()(renderData.position)) / 255.f;
+            renderData.color = SR_MATH_NS::FColor::RGBFromHash(SR_HASH(renderData.position)) / 255.f;
             m_neuronRenderDataCache.emplace_back(renderData);
 
             for (auto& [toId, synapse] : neuron.outputSynapses) {
@@ -181,8 +181,8 @@ namespace SpaRcle::AI {
                 SynapseRenderData synapseData;
                 synapseData.from = neuron.position + SR_MATH_NS::FVector3(40.0f, 0.0f, 0.0f);
                 synapseData.to = toNeuron.position + SR_MATH_NS::FVector3(40.0f, 0.0f, 0.0f);
-                synapseData.startColor = SR_MATH_NS::FColor::RGBFromHash(std::hash<SR_MATH_NS::FVector3>()(synapseData.to)) / 255.f;
-                synapseData.endColor = SR_MATH_NS::FColor::RGBFromHash(std::hash<SR_MATH_NS::FVector3>()(synapseData.from)) / 255.f;
+                synapseData.startColor = SR_MATH_NS::FColor::RGBFromHash(SR_HASH(synapseData.to)) / 255.f;
+                synapseData.endColor = SR_MATH_NS::FColor::RGBFromHash(SR_HASH(synapseData.from)) / 255.f;
                 m_synapseRenderDataCache.emplace_back(synapseData);
             }
         });

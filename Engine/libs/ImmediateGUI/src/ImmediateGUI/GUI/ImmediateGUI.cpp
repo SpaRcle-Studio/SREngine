@@ -526,17 +526,17 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImGui::TreeNodeBehavior(id, flags, label.c_str());
     }
 
-    bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) {
+    bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) {
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
 
-        const bool result = ImageButtonInternal(imageId.data(), pDescriptor, size, framePadding, flags);
+        const bool result = ImageButtonInternal(imageId, pDescriptor, size, framePadding, flags);
 
         ImGui::PopStyleColor();
 
         return result;
     }
 
-    bool ImageButtonInternal(std::string_view &&imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) {
+    bool ImageButtonInternal(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) {
         ImGuiContext& g = *GImGui;
         ImGuiWindow* window = g.CurrentWindow;
         if (window->SkipItems)
@@ -557,7 +557,7 @@ namespace SR_IMMEDIATE_GUI_NS {
 
         /// Default is to use texture ID as ID. User can still push string/integer prefixes.
         ImGui::PushID((void*)(intptr_t)pDescriptor);
-        const ImGuiID id = window->GetID(imageId.data());
+        const ImGuiID id = window->GetID(imageId.c_str());
         ImGui::PopID();
 
         const ImVec2 padding = (framePadding >= 0) ? ImVec2((float)framePadding, (float)framePadding) : g.Style.FramePadding;
@@ -650,12 +650,12 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImageButton("##image", pDescriptor, size, framePadding);
     }
 
-    bool ImageButtonDouble(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) {
-        return ImageButton(imageId.data(), pDescriptor, size, framePadding, ButtonFlags::PressedOnDoubleClick);
+    bool ImageButtonDouble(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) {
+        return ImageButton(imageId, pDescriptor, size, framePadding, ButtonFlags::PressedOnDoubleClick);
     }
 
-    bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) {
-        return ImageButton(imageId.data(), pDescriptor, size, framePadding, ButtonFlags::None);
+    bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) {
+        return ImageButton(imageId, pDescriptor, size, framePadding, ButtonFlags::None);
     }
 
     int ImTextCharToUtf8(char* pBuffer, int32_t bufSize, uint32_t c) {
@@ -1764,13 +1764,13 @@ namespace SR_IMMEDIATE_GUI_NS {
     bool Combo(const char* label, int* current_item, bool(*items_getter)(void* data, int idx, const char** out_text), void* data, int items_count, int popup_max_height_in_items) { return false; }
     bool Begin(const char* name, bool* p_open, WindowFlags flags) { return false; }
     bool Splitter(bool split_vertically, float thickness, float* size1, float* size2, float min_size1, float min_size2, float splitter_long_axis_size) { return false; }
-    bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) { return false; }
-    bool ImageButtonDouble(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) { return false; }
+    bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) { return false; }
+    bool ImageButtonDouble(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) { return false; }
     bool ImageButton(void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding) { return false; }
     bool ImageButton(void* pDescriptor, const SR_MATH_NS::FVector2& size) { return false; }
     bool BeginDragDropTargetWindow(const char* payloadType) { return false; }
-    bool ImageButtonInternal(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags) { return false; }
-    bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) { return false; }
+    bool ImageButtonInternal(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags) { return false; }
+    bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) { return false; }
     bool CollapsingHeader(SR_UTILS_NS::StringView label, TreeNodeFlags flags) { return false; }
     int ImTextCharToUtf8(char* buf, int32_t bufSize, uint32_t c) { return 0; }
     SR_MATH_NS::FVector2 DrawTexture(const void* pDescriptor, const SR_MATH_NS::FVector2& size, bool imposition) { return SR_MATH_NS::FVector2(0.0f, 0.0f); }

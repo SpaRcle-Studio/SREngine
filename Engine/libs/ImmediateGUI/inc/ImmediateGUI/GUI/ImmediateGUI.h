@@ -579,13 +579,13 @@ namespace SR_GRAPH_GUI_NS {
 
         SR_IMMEDIATE_GUI_DLL_API extern bool Begin(const char* name, bool* p_open = nullptr, WindowFlags flags = WindowFlags::None);
         SR_IMMEDIATE_GUI_DLL_API extern bool Splitter(bool split_vertically, float thickness, float* size1, float* size2, float min_size1, float min_size2, float splitter_long_axis_size = -1.0f);
-        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding);
-        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButtonDouble(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding);
+        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding);
+        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButtonDouble(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding);
         SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding);
         SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(void* pDescriptor, const SR_MATH_NS::FVector2& size);
         SR_IMMEDIATE_GUI_DLL_API extern bool BeginDragDropTargetWindow(const char* payloadType);
-        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButtonInternal(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags);
-        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags);
+        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButtonInternal(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags);
+        SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(SR_UTILS_NS::StringView imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags);
         SR_IMMEDIATE_GUI_DLL_API extern bool CollapsingHeader(SR_UTILS_NS::StringView label, TreeNodeFlags flags = TreeNodeFlags::CollapsingHeader);
         SR_IMMEDIATE_GUI_DLL_API extern int ImTextCharToUtf8(char* buf, int32_t bufSize, uint32_t c);
         SR_IMMEDIATE_GUI_DLL_API extern SR_MATH_NS::FVector2 DrawTexture(const void* pDescriptor, const SR_MATH_NS::FVector2& size, bool imposition);

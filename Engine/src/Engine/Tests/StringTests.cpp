@@ -7,6 +7,7 @@
 #include <Utils/Common/LexicalCast.h>
 #include <Utils/Common/StringUtils.h>
 #include <Utils/Common/ToString.h>
+#include <Utils/Lexer/LexerUtils.h>
 #include <Utils/Localization/Encoding.h>
 #include <Utils/Types/UnicodeString.h>
 
@@ -21,6 +22,8 @@ namespace SR_CORE_NS::Tests {
         if (!TestModification())     { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestOwnDataArguments()) { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestStringView())       { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestHash())             { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestPathHash())         { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestCodeUnitString())   { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestToString())         { return SR_UTILS_NS::TestExecutionResult::Error; }
 
@@ -207,6 +210,10 @@ namespace SR_CORE_NS::Tests {
             SR_ERROR("StringTest::TestStringView() : find_last_of returned a wrong position!");
             return false;
         }
+        if (SR_UTILS_NS::StringView("\t\tab").find_first_not_of('\t') != 2 || view.find_first_not_of('a', 1) != 1 || SR_UTILS_NS::StringView("\t").find_first_not_of('\t') != SR_UTILS_NS::StringView::npos) {
+            SR_ERROR("StringTest::TestStringView() : find_first_not_of returned a wrong position!");
+            return false;
+        }
 
         SR_UTILS_NS::StringView prefix = view;
         SR_UTILS_NS::StringView suffix = view;
@@ -219,6 +226,84 @@ namespace SR_CORE_NS::Tests {
 
         if (view.substr(2, 1) != "b" || !view.substr(10).empty() || !view.starts_with("a,") || !view.ends_with(",c")) {
             SR_ERROR("StringTest::TestStringView() : wrong substr, starts_with or ends_with!");
+            return false;
+        }
+
+        static constexpr SR_UTILS_NS::StringView constant = "text";
+        static_assert(constant.size() == 4 && !constant.empty() && constant[1] == 'e' && constant == "text" && constant != "test");
+
+        const SR_UTILS_NS::String null;
+        const SR_UTILS_NS::StringView nullView = null;
+        if (nullView.data() == nullptr || nullView != SR_UTILS_NS::StringView() || nullView < SR_UTILS_NS::StringView()) {
+            SR_ERROR("StringTest::TestStringView() : a view of an empty string must be null-terminated and equal to an empty view!");
+            return false;
+        }
+
+        const SR_UTILS_NS::StringView cyrillic = "\xD0\x96";
+        if (!(SR_UTILS_NS::StringView("z") < cyrillic) || cyrillic < SR_UTILS_NS::StringView("z")) {
+            SR_ERROR("StringTest::TestStringView() : characters must be compared as unsigned!");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// The values are stored in caches and assets: they must not depend on the platform or change between versions.
+    bool StringTest::TestHash() const {
+        static_assert(SR_UTILS_NS::ComputeHash(SR_UTILS_NS::StringView("foobar")) == 0x85944171f73967e8ULL);
+
+        const SR_UTILS_NS::String text = "foobar";
+        const SR_UTILS_NS::StringView view = text;
+        if (SR_HASH_STR(text) != 0x85944171f73967e8ULL || SR_HASH_STR_VIEW(view) != 0x85944171f73967e8ULL || SR_HASH_STR("foobar") != 0x85944171f73967e8ULL) {
+            SR_ERROR("StringTest::TestHash() : wrong hash of a string!");
+            return false;
+        }
+        if (SR_HASH(text) != SR_HASH_STR(text) || SR_HASH(view) != SR_HASH_STR(text) || SR_UTILS_NS::StringAtom(view).GetHash() != SR_HASH_STR(text)) {
+            SR_ERROR("StringTest::TestHash() : the hash must not depend on the string type!");
+            return false;
+        }
+        if (SR_HASH_STR("") != 0xcbf29ce484222325ULL || SR_HASH(SR_UTILS_NS::String()) != SR_HASH_STR("") || SR_HASH(SR_UTILS_NS::StringView()) != SR_HASH_STR("")) {
+            SR_ERROR("StringTest::TestHash() : wrong hash of an empty string!");
+            return false;
+        }
+        if (SR_HASH_STR("\xD0\x96") != 0x0af5f207b744ebbbULL) {
+            SR_ERROR("StringTest::TestHash() : wrong hash of a string with non-ASCII characters!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool StringTest::TestPathHash() const {
+        const uint64_t firstHash = SR_UTILS_NS::Path("dir/first").GetHash();
+        const uint64_t secondHash = SR_UTILS_NS::Path("dir/second").GetHash();
+
+        SR_UTILS_NS::Path path = "dir/first";
+        if (path.GetHash() != firstHash || firstHash == secondHash) {
+            SR_ERROR("StringTest::TestPathHash() : wrong hash of a path!");
+            return false;
+        }
+
+        path = "dir/second";
+        const bool isCharactersHashValid = path.GetHash() == secondHash;
+        path = SR_UTILS_NS::String("dir/first");
+        const bool isStringHashValid = path.GetHash() == firstHash;
+        path = SR_UTILS_NS::StringView("dir/second");
+        const bool isViewHashValid = path.GetHash() == secondHash;
+        if (!isCharactersHashValid || !isStringHashValid || !isViewHashValid) {
+            SR_ERROR("StringTest::TestPathHash() : the hash was not updated after an assignment!");
+            return false;
+        }
+
+        path.GetInternalUnsafeString() = "dir/first";
+        if (path.GetHash() != firstHash) {
+            SR_ERROR("StringTest::TestPathHash() : the hash was not updated after a change of the internal string!");
+            return false;
+        }
+
+        const SR_UTILS_NS::Path moved = std::move(path);
+        if (moved.GetHash() != firstHash || path.GetHash() != SR_UTILS_NS::Path().GetHash()) {
+            SR_ERROR("StringTest::TestPathHash() : wrong hash after a move!");
             return false;
         }
 
@@ -255,7 +340,7 @@ namespace SR_CORE_NS::Tests {
         }
 
         SR_UTILS_NS::String restored;
-        SR_UTILS_NS::Localization::UtfToUtf<char, char32_t>(restored, unicode.View());
+        SR_UTILS_NS::Localization::UtfToUtf<char, char32_t>(restored, unicode.begin(), unicode.end());
         if (restored != source) {
             SR_ERROR("StringTest::TestCodeUnitString() : UTF-32 was not restored to the same text: {}", restored);
             return false;
@@ -345,6 +430,20 @@ namespace SR_CORE_NS::Tests {
         }
         if (!SR_EQUALS(SR_UTILS_NS::LexicalCast<float_t>(digits.substr(2, 2)), 34.f)) {
             SR_ERROR("LexicalCastTest::TestViewBounds() : a floating point number was read past the end of the view!");
+            return false;
+        }
+
+        const SR_UTILS_NS::StringView mixed = "-12.5px";
+        if (!SR_MATH_NS::IsNumber(mixed.substr(0, 5)) || SR_MATH_NS::IsNumber(mixed) || SR_MATH_NS::IsNumber(SR_UTILS_NS::StringView())) {
+            SR_ERROR("LexicalCastTest::TestViewBounds() : IsNumber must check exactly the characters of the view!");
+            return false;
+        }
+        if (!SR_MATH_NS::IsIntegerNumber(mixed.substr(0, 3)) || SR_MATH_NS::IsIntegerNumber(mixed.substr(0, 5)) || SR_MATH_NS::IsIntegerNumber(SR_UTILS_NS::StringView())) {
+            SR_ERROR("LexicalCastTest::TestViewBounds() : IsIntegerNumber must check exactly the characters of the view!");
+            return false;
+        }
+        if (SR_UTILS_NS::LexerDetails::IsIdentifier("1abc") || !SR_UTILS_NS::LexerDetails::IsIdentifier("abc1")) {
+            SR_ERROR("LexicalCastTest::TestViewBounds() : an identifier must not start with a digit!");
             return false;
         }
 

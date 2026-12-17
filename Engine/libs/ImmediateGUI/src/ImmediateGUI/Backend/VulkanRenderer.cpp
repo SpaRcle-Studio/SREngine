@@ -107,7 +107,7 @@ namespace SR_IMMEDIATE_GUI_NS {
             { VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,       1000 }
         };
 
-        static std::string_view GetVulkanResultString(VkResult result) {
+        static SR_UTILS_NS::StringView GetVulkanResultString(VkResult result) {
             switch (result) {
                 case VK_SUCCESS: return "VK_SUCCESS";
                 case VK_NOT_READY: return "VK_NOT_READY";

@@ -21,6 +21,8 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestModification() const;
         SR_NODISCARD bool TestOwnDataArguments() const;
         SR_NODISCARD bool TestStringView() const;
+        SR_NODISCARD bool TestHash() const;
+        SR_NODISCARD bool TestPathHash() const;
         SR_NODISCARD bool TestCodeUnitString() const;
         SR_NODISCARD bool TestToString() const;
 

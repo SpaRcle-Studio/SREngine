@@ -84,7 +84,7 @@ namespace SR_CORE_GUI_NS {
         else if (value.GetTypeInfo().kind == SR_UTILS_NS::Reflection::TypeKind::UnicodeString) {
             if (auto&& pUnicodeString = value.Cast<SR_UTILS_NS::UnicodeString>()) {
                 m_buffer.clear();
-                SR_UTILS_NS::Localization::UtfToUtf<char, char32_t>(m_buffer, pUnicodeString->View());
+                SR_UTILS_NS::Localization::UtfToUtf<char, char32_t>(m_buffer, pUnicodeString->begin(), pUnicodeString->end());
 
                 if (isTextBox) {
                     SR_IMMEDIATE_GUI_NS::InputTextMultiline("##Input", &m_buffer, SR_MATH_NS::FVector2(context.fieldWidth, 100));

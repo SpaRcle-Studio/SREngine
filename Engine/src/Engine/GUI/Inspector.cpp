@@ -599,9 +599,9 @@ namespace SR_CORE_GUI_NS {
             return pComponent;
         };
 
-        SR_HTYPES_NS::Function<bool(const ComponentCategory&, std::string_view)> checkMatch;
+        SR_HTYPES_NS::Function<bool(const ComponentCategory&, SR_UTILS_NS::StringView)> checkMatch;
 
-        checkMatch = [&checkMatch](const ComponentCategory& checkCategory, std::string_view search) -> bool {
+        checkMatch = [&checkMatch](const ComponentCategory& checkCategory, SR_UTILS_NS::StringView search) -> bool {
             const bool hasComponents = std::ranges::any_of(checkCategory.components, [&](auto&& info) {
                 return SR_UTILS_NS::StringUtils::CheckSearchMatch(search, info.name) || SR_UTILS_NS::StringUtils::CheckSearchMatch(search, info.displayName);
             });
