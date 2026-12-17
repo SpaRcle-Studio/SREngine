@@ -405,7 +405,8 @@ namespace SR_CORE_NS {
             }
 
             /// Запущенная сцена и ее копия для запуска хранят игровое состояние, а не редактируемое
-            if (m_engineScene && m_engineScene->pScene && !m_isActive
+            const bool isDropped = std::exchange(m_isEditedSceneDropped, false);
+            if (m_engineScene && m_engineScene->pScene && !m_isActive && !isDropped
                 && !m_engineScene->pScene->GetPath().Contains(SR_WORLD_NS::Scene::RuntimeScenePath)) {
                 m_engineScene->pScene->SaveScene();
             }

@@ -12,14 +12,29 @@
 
 ```
 <Project>/
-  .srproject              ProjectSettings (sra): projectName, mainScene, packages, enableCppScripts, buildExcludedPaths, buildProfiles, networkVersion, localizationFolder
+  .srproject              ProjectSettings (sra): projectName, mainScene, packages, enableCppScripts, buildExcludedPaths, buildProfiles, networkVersion, localizationFolder, modsFolder
   Resources/
     as.predefined         объявления API для скриптов, генерирует движок, руками не править
     <Project>/...         ресурсы игры (Scenes, Scripts, Shaders, Prefabs, Materials)
+    Mods/<Мод>/           мод игры: mod.json и своя папка Resources/<Project>/...
 ```
 
 - Запуск — путь к `.srproject` аргументом командной строки (`CLIManager`). `Resources` проекта монтируется в VFS поверх ресурсов движка (приоритет 100 против 0, движок — только чтение): `Engine/...` — из движка, `<Project>/...` — из проекта. Подпапка с именем проекта нужна, чтобы не перекрыть файлы движка. `mainScene` — путь от `Resources`; без C++ скриптов `enableCppScripts: false`.
 - Аргументы `+команда параметры` (до следующего `+`/`-`) движок не разбирает и отдаёт игре строками (`CLIManager::GetLaunchCommands`, скриптам — `Engine::GetLaunchCommandsCount/GetLaunchCommand`).
+
+## Моды
+
+`ModManager` (`Utils/Mods`), включается полем `modsFolder` в `.srproject` (путь от `Resources`, обычно `Mods`). Образец — Voidworks: в `Resources/Voidworks` каркас игры, весь контент — мод `Mods/Base`.
+
+- `mod.json`: `id` (a-z, 0-9, `_`, `-`), `version` (`1.2.3`), `name`, `description`, `priority` (число, по умолчанию 0), `dependencies` и `optionalDependencies` (`{ "id": "условие" }`, условия через пробел: `">=1.0 <2.0"`, `"*"`), `conflicts` (список id).
+- Порядок загрузки (`ModResolver`): мод — после всех своих зависимостей, остальные — по возрастанию `priority`, затем по id. Следующий переопределяет предыдущих. Мод без нужной зависимости, с конфликтом или в цикле не загружается, как и все, кто от него зависит; причина — ошибкой в логе и в `GetError`.
+- Где ищутся моды: `modsFolder` проекта (файлы можно править), папка `Mods` данных пользователя и папка `--extra-mods <папка>` (только чтение). `--no-mods` — запуск без модов. Включённость и приоритет хранит `mods.json` данных пользователя (`SetEnabled`, `SetPriority`, `SaveSettings`), применяются после перезапуска.
+- `Resources` мода монтируется поверх ресурсов проекта (`VFS::MountOverlay`): пути в модах те же, что в игре (`<Project>/Items/...`), файл с тем же путём закрывает нижний целиком. `modsFolder` скрыта (`VFS::Hide`): её файлы видны по одному пути — от `Resources` мода, иначе каждый скрипт и ресурс существовал бы дважды.
+- Данные, которые дополняют многие моды, читать `JsonValue::LoadLayeredResource`: файлы всех слоёв складываются от нижнего к верхнему (`JsonValue::Merge`). Массив складывается, только если у всех элементов есть `id`; остальные массивы заменяются целиком. `LoadResource` видит только верхний файл. Локализация складывается так же, по сообщениям, а мод может добавить свой язык в `Languages.json`.
+- Скрипты всех модов — один модуль с игрой: ядро не может ссылаться на классы мода, для связи в ядре объявляется интерфейс, который мод регистрирует (`Arrival.as` Voidworks). Ошибка компиляции в одном моде ломает весь модуль, одинаковые имена классов в двух модах — тоже.
+- Сохранение в редакторе пишет файл туда, где он лежит, а новый файл — в мод, только если его папки нет в самом проекте (`VFS::FindWriteBackend`).
+- Подключиться к серверу может только игрок с тем же набором модов и версий: `GetSignature` входит в версию рукопожатия. Содержимое файлов не сравнивается — менять `version`.
+- Сборка игры кладёт моды папками. Файл самого проекта, который закрыт модом, попадает в сборку в версии мода.
 
 ## Шейдеры проекта
 

@@ -203,7 +203,8 @@ namespace SR_SCRIPTING_NS {
 
         if (!ScriptSystemHelpers::IsWithin(m_handleFileEventPath, CoreResLoader::GetResPathRef()) ||
             ScriptSystemHelpers::IsWithin(m_handleFileEventPath, CoreResLoader::GetCachePathRef()) ||
-            ScriptSystemHelpers::IsWithin(m_handleFileEventPath, m_cppSystem->GetAPIFolder()) || m_handleFileEventPath.GetBaseNameView() == "libclang") {
+            ScriptSystemHelpers::IsWithin(m_handleFileEventPath, m_cppSystem->GetAPIFolder()) || m_handleFileEventPath.GetBaseNameView() == "libclang" ||
+            SR_UTILS_NS::VFS::Instance().IsHidden(m_handleFileEventPath.ToStringView())) {
             return;
         }
 

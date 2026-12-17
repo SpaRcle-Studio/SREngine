@@ -33,6 +33,7 @@ namespace SR_SCRIPTING_NS {
     public:
         void Save(SR_UTILS_NS::ISerializer& serializer) const override;
         bool Load(SR_UTILS_NS::IDeserializer& deserializer) override;
+        void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
         SR_NODISCARD bool IsInstanceValid() const noexcept;
         SR_NODISCARD bool ExecuteInEditMode() const override;

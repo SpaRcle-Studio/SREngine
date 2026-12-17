@@ -10,6 +10,7 @@
 #include <Utils/ECS/GameObject.h>
 #include <Utils/ECS/Transform.h>
 #include <Utils/FileSystem/VFS.h>
+#include <Utils/Mods/ModManager.h>
 #include <Utils/Network/CompositeTransport.h>
 #include <Utils/Network/LoopbackTransport.h>
 #include <Utils/Network/SocketTransport.h>
@@ -266,7 +267,7 @@ namespace SR_CORE_NS {
         }
 
         auto&& pSettings = CoreResLoader::Load<ProjectSettings>(".srproject");
-        return pSettings ? pSettings->networkVersion : 0;
+        return (pSettings ? pSettings->networkVersion : 0) ^ SR_UTILS_NS::ModManager::Instance().GetSignatureHash();
     }
 
     SR_NETWORK_NS::LoopbackNetwork& NetworkSession::GetLocalNetwork() {

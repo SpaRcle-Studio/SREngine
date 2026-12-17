@@ -40,7 +40,8 @@ use numeric depth: false
 - Компонент: `-k:i` → `-o:d` → `-v:type -s:ИмяКласса` → `-o:ptr` → `entityId` и свойства.
 - Частые компоненты: `SkyboxComponent` (процедурное небо), `DirectionalLight`, `Rigidbody3D` (`isStatic`, `mass`, `useGravity`), `CollisionShape` (`rigidbody` — ссылка на тело, `type` `Box3D` и т.п., размер умножается на масштаб трансформа), `Mesh3D` (`material` из файла, `meshPath`), `CharacterController` (`config`), `Camera` (`far`, `renderParameters`), `Behaviour`.
 - Модели движка: `Engine/Models/cube.obj` — от -1 до 1 (масштаб 0.5 — куб 1 м), `capsule.obj` — радиус 1, высота ~4.
-- Объекты, порождаемые в рантайме (пулы и т.п.), не должны сохраняться со сценой — `SceneObject::SetChildrenTransient(true)` на родителе.
+- Объекты, порождаемые в рантайме (пулы и т.п.), не должны сохраняться со сценой — `SceneObject::SetChildrenTransient(true)` на родителе (есть и у скриптов). Скрипт, который создаёт объекты и в редакторе (`ExecuteInEditMode`), создаёт их детьми такого объекта: сцена запоминает и приватные поля скрипта, поэтому флаг «уже создано» в поле после загрузки сцены врёт — проверять сами объекты (`GetHierarchyObjectCount() > 1`).
+- `Scene::InstanceFromFile` и `Awake` нового объекта: компоненты включаются и регистрируются (`GetActiveComponents`, `CelestialSystem::FindBody`) только следующим проходом `SceneUpdater::Build`, в тот же кадр их ещё не найти.
 - Объекты движка в редакторе создаются через ПКМ в иерархии (например World → Terrain берёт `Engine/Prefabs/Terrain.prefab`).
 
 ## Скрипты (`Behaviour`)

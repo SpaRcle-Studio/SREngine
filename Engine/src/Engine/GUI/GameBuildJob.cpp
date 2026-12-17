@@ -13,6 +13,7 @@
 #include <Utils/FileSystem/VFS.h>
 #include <Utils/FileSystem/DirectoryVFSBackend.h>
 #include <Utils/FileSystem/IVFSBackend.h>
+#include <Utils/Mods/ModManager.h>
 #include <Utils/Platform/Platform.h>
 #include <Utils/Resources/ResourceManager.h>
 #include <Utils/Network/Download.h>
@@ -124,7 +125,7 @@ namespace SR_CORE_GUI_NS {
         if (!GetActiveProfile()->packEditor) {
             excludeEnginePaths.emplace_back(resourcesPath.Concat("Editor"));
         }
-        SR_UTILS_NS::VFS::Instance().Enumerate(resourcesPath, [&](const SR_UTILS_NS::VFSEntry& entry) {
+        const SR_HTYPES_NS::Function<void(const SR_UTILS_NS::VFSEntry&)> collect = [&](const SR_UTILS_NS::VFSEntry& entry) {
             if (entry.type != SR_UTILS_NS::FSItemType::File ||
                 entry.extension == "cpp" || entry.extension == "h" || entry.extension == "hpp" ||
                 entry.relativePath.ends_with(".exe") || entry.relativePath.ends_with(".dll") || entry.relativePath.ends_with(".pdb") ||
@@ -162,7 +163,13 @@ namespace SR_CORE_GUI_NS {
             }
 
             paths.insert(entry.relativePath);
-        }, true);
+        };
+
+        /// моды попадают в сборку своими папками: слитые с ресурсами игры, они потеряли бы порядок и данные нижних слоёв
+        SR_UTILS_NS::VFS::Instance().Enumerate(resourcesPath, collect, true, false);
+        if (auto&& modsFolder = SR_UTILS_NS::ModManager::Instance().GetFolder(); !modsFolder.empty()) {
+            SR_UTILS_NS::VFS::Instance().Enumerate(modsFolder.ToStringView(), collect, true, false);
+        }
 
         SR_LOG("GameBuildJob::CollectBuildResources() : collected {} files.", paths.size());
 

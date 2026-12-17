@@ -225,6 +225,24 @@ namespace SR_SCRIPTING_NS {
         return true;
     }
 
+    void Behaviour::CloneTo(SR_UTILS_NS::SRClass& clone) const {
+        SR_TRACY_ZONE;
+        Super::CloneTo(clone);
+
+        auto&& behaviourClone = static_cast<Behaviour&>(clone);
+        if (IsInstanceValid()) {
+            SR_UTILS_NS::SRASerializer serializer;
+            m_behaviourInstance->Save(serializer);
+            behaviourClone.m_serializationNode = serializer.GetWalkNode().DetachAllocator();
+        }
+        else if (m_serializationNode) {
+            behaviourClone.m_serializationNode = m_serializationNode->DetachAllocator();
+        }
+
+        /// до регистрации клона в сцене: она заменяет занятые ID в ссылках (OnEntityIdReplaced) только у живых полей
+        behaviourClone.TryLoadBehaviourData();
+    }
+
     void Behaviour::SetBehaviourName(SR_UTILS_NS::StringAtom name) {
         SR_TRACY_ZONE;
         auto&& scriptSystem = SR_SCRIPTING_NS::ScriptSystem::Instance();

@@ -45,6 +45,7 @@
 #include <Utils/FileSystem/Archive.h>
 #include <Utils/FileSystem/ArchiveVFSBackend.h>
 #include <Utils/ECS/TagManager.h>
+#include <Utils/Mods/ModManager.h>
 
 #include <Codegen/Application.generated.hpp>
 
@@ -145,6 +146,14 @@ namespace SR_CORE_NS {
               appInfo.name, appInfo.organization, appInfo.project, appInfo.version, appInfo.engineVersion, userDataAppPath
         );
         SR_UTILS_NS::VFS::Instance().Mount(userDataAppPath, new SR_UTILS_NS::DirectoryVFSBackend(userDataAppPath), 0);
+
+        SR_UTILS_NS::Path modsFolder;
+        if (pSettings && !pSettings->modsFolder.empty()) {
+            modsFolder = CoreResLoader::GetResPath().Concat(pSettings->modsFolder);
+        }
+        const SR_UTILS_NS::Path extraModsFolder = SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::ExtraMods).value_or(SR_UTILS_NS::String());
+        SR_UTILS_NS::ModManager::Instance().Init(modsFolder, extraModsFolder,
+            !SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::NoMods));
 
         if (!SR_UTILS_NS::ResourceManager::Instance().InitCache()) {
             SR_ERROR("Application::EarlyInit() : failed to initialize cache!");

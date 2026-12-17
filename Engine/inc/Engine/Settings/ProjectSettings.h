@@ -93,6 +93,8 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Path mainScene;
         /// @property @tooltip(Folder with Languages.json and a folder of JSON texts per language, relative to the resources. Empty - the game is not localized)
         SR_UTILS_NS::Path localizationFolder;
+        /// @property @tooltip(Folder with mods of the game, relative to the resources: each one is a folder with mod.json and its own Resources. Empty - the game has no mods)
+        SR_UTILS_NS::Path modsFolder;
         /// @property
         SR_UTILS_NS::String version = "1.0.0";
         /// @property @tooltip(Version of the game network messages. Players with different versions can not join each other, increase it when messages or replicated data of the game change incompatibly)

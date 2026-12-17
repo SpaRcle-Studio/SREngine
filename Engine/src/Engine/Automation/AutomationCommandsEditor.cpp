@@ -122,6 +122,9 @@ namespace SR_CORE_NS::AutomationCommands {
                     return;
                 }
 
+                if (!call.GetBool("save", true)) {
+                    engine.DropEditedScene();
+                }
                 engine.AddSceneToQueue(pScene);
                 call.Succeed();
             }

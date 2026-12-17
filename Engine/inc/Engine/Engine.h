@@ -75,6 +75,8 @@ namespace SR_CORE_NS {
         bool RunSceneGameMode(const SR_UTILS_NS::Path& path, bool gameMode);
 
         void AddSceneToQueue(const ScenePtr& scene);
+        /// Не сохранять редактируемую сцену при ближайшей смене сцены
+        void DropEditedScene() noexcept { m_isEditedSceneDropped = true; }
         void SetActive(bool isActive);
         void SetPaused(bool isPaused);
         void SetSpeed(float_t speed);
@@ -168,6 +170,7 @@ namespace SR_CORE_NS {
 
         std::atomic<bool> m_isGameMode = false;
         std::atomic<bool> m_isActive = false;
+        bool m_isEditedSceneDropped = false;
         std::atomic<bool> m_isPaused = false;
         std::atomic<bool> m_oneFramePauseSkip = false;
         std::atomic<uint32_t> m_pausedFixedSteps = 0;

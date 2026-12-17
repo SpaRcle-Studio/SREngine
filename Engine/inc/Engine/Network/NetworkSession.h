@@ -38,6 +38,7 @@ namespace SR_CORE_NS {
     /// Игровое время (GameClock) ведет сервер: клиенты получают его время, скорость и паузу. Изменить их клиент
     /// может только попросив сервер (сообщением игры)
     /// Подключаются только стороны с одинаковыми версиями движка (формат сессии) и игры (ProjectSettings::networkVersion)
+    /// и с одним набором модов (ModManager::GetSignature)
     /// @category(Network)
     class NetworkSession : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
