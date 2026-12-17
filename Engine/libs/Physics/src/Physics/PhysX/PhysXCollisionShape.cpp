@@ -393,10 +393,13 @@ namespace SR_PTYPES_NS {
         return nullptr;
     }
 
-    const std::vector<void*>& PhysXCollisionShape::GetHandles() const noexcept {
+    const SR_UTILS_NS::Vector<void*>& PhysXCollisionShape::GetHandles() const noexcept {
         SR_TRACY_ZONE;
-        m_handles.resize(m_shapes.size());
-        std::ranges::transform(m_shapes, m_handles.begin(), [](physx::PxShape* pShape) { return static_cast<void*>(pShape); });
+        m_handles.clear();
+        m_handles.reserve(m_shapes.size());
+        for (auto&& pShape : m_shapes) {
+            m_handles.emplace_back(pShape);
+        }
         return m_handles;
     }
 

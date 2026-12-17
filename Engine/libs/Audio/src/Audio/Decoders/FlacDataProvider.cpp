@@ -88,11 +88,11 @@ namespace SR_AUDIO_NS {
             auto* pThis = static_cast<FlacDataProvider*>(client_data);
             size_t frameSize = frame->header.blocksize * frame->header.channels;
 
-            // выделяем место
-            size_t oldSize = pThis->m_decodingBuffer.size();
-            pThis->m_decodingBuffer.resize(oldSize + frameSize * sizeof(int16_t));
+            auto&& decodingBuffer = pThis->m_decodingBuffer;
+            const size_t oldSize = decodingBuffer.size();
+            decodingBuffer.resize(oldSize + frameSize * sizeof(int16_t));
 
-            uint8_t* dst = pThis->m_decodingBuffer.data() + oldSize;
+            uint8_t* dst = decodingBuffer.data() + oldSize;
 
             for (unsigned ch = 0; ch < frame->header.channels; ++ch) {
                 for (unsigned i = 0; i < frame->header.blocksize; ++i) {

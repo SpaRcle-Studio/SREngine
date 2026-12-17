@@ -234,8 +234,8 @@ namespace SR_PTYPES_NS {
         return m_type;
     }
 
-    const std::vector<void*>& CollisionShape::GetHandles() const noexcept {
-        static std::vector<void*> emptyHandles;
+    const SR_UTILS_NS::Vector<void*>& CollisionShape::GetHandles() const noexcept {
+        static SR_UTILS_NS::Vector<void*> emptyHandles;
         return m_impl ? m_impl->GetHandles() : emptyHandles;
     }
 

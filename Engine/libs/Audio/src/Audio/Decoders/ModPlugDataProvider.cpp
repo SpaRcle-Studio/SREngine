@@ -84,7 +84,7 @@ namespace SR_AUDIO_NS {
 
         if ( Size > OldSize )
         {
-            m_decodingBuffer.resize( Size, 0 );
+            m_decodingBuffer.resize( Size );
         }
 
         m_bufferUsed = DecodeFromFile( Size );

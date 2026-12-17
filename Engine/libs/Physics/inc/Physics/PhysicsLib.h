@@ -23,7 +23,7 @@ namespace SR_PHYSICS_NS {
         SR_REGISTER_SINGLETON(PhysicsLibrary)
         using Super = SR_UTILS_NS::Singleton<PhysicsLibrary>;
         using Space = SR_UTILS_NS::Measurement;
-        using LibraryTypes = std::vector<LibraryType>;
+        using LibraryTypes = SR_UTILS_NS::Vector<LibraryType>;
     public:
         PhysicsLibrary();
         ~PhysicsLibrary() override;

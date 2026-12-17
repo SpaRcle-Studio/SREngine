@@ -38,8 +38,8 @@ namespace SR_PTYPES_NS {
             return SR_MATH_NS::FVector3::Zero();
         }
 
-        SR_NODISCARD virtual const std::vector<void*>& GetHandles() const noexcept {
-            static std::vector<void*> emptyHandles;
+        SR_NODISCARD virtual const SR_UTILS_NS::Vector<void*>& GetHandles() const noexcept {
+            static SR_UTILS_NS::Vector<void*> emptyHandles;
             return emptyHandles;
         }
 
@@ -129,7 +129,7 @@ namespace SR_PTYPES_NS {
         SR_NODISCARD bool HasGeometry() const noexcept;
         SR_NODISCARD bool IsShapeValid() const noexcept;
         SR_NODISCARD ShapeType GetType() const noexcept;
-        SR_NODISCARD const std::vector<void*>& GetHandles() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<void*>& GetHandles() const noexcept;
 
         virtual void SetCenter(const SR_MATH_NS::FVector3& center);
 

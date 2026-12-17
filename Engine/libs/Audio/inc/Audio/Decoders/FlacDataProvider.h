@@ -35,7 +35,7 @@ namespace SR_AUDIO_NS {
 
         void* m_decoder = nullptr;
 
-        std::vector<uint8_t> m_decodingBuffer;
+        SR_UTILS_NS::Vector<uint8_t> m_decodingBuffer;
         size_t m_bufferUsed = 0;
 
         int64_t m_memoryPosition = 0;

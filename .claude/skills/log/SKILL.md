@@ -1,8 +1,7 @@
 ---
 name: log
-description: Analyze the last SREngine run log (errors, warnings, crashes) and return only the relevant findings.
+description: Analyze the last SREngine run log (errors, warnings, crashes) and return only the relevant findings. Use when the engine misbehaved or a run failed and the cause is not in the script output; for one known message use grep.
 argument-hint: "[what to look for, e.g. terrain, shader name, crash]"
-disable-model-invocation: true
 context: fork
 agent: log-analyst
 ---

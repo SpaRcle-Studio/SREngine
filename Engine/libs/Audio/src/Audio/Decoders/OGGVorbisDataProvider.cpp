@@ -144,7 +144,7 @@ namespace SR_AUDIO_NS {
         const size_t oldSize = m_decodingBuffer.size();
 
         if (size > oldSize) {
-            m_decodingBuffer.resize(size, 0);
+            m_decodingBuffer.resize(size);
         }
 
         size_t bytesRead = 0;

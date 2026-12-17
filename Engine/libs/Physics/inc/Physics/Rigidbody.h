@@ -112,7 +112,7 @@ namespace SR_PTYPES_NS {
         }
 
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
-        SR_NODISCARD const std::vector<CollisionShape*>& GetShapes() const noexcept { return m_shapes; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<CollisionShape*>& GetShapes() const noexcept { return m_shapes; }
         SR_NODISCARD float_t GetMass() const noexcept;
         SR_NODISCARD bool IsTrigger() const noexcept { return m_isTrigger; }
         SR_NODISCARD bool IsUseGravity() const noexcept { return m_useGravity; }
@@ -206,7 +206,7 @@ namespace SR_PTYPES_NS {
         RigidbodyImpl* m_impl = nullptr;
         LibraryPtr m_library = nullptr;
 
-        mutable std::vector<CollisionShape*> m_shapes;
+        mutable SR_UTILS_NS::Vector<CollisionShape*> m_shapes;
         mutable PhysicsScenePtr m_physicsScene;
 
         /// decomposed matrix

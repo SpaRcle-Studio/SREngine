@@ -6,7 +6,7 @@ argument-hint: "[<dump.dmp>] [--binary <crashed exe>] [--map <file.map>] [--symb
 
 The user wants a crash analyzed. Arguments: `$ARGUMENTS`.
 
-Running this script (and the `cdb.exe` it may start on the dump) is the allowed exception to the "no binaries" rule of CLAUDE.md: both only read the dump. Do not run the engine to reproduce the crash — ask the user, or offer `/run` if they allow it.
+The script (and the `cdb.exe` it may start) only reads the dump. If the dump is not enough, reproduce the crash with `/run` or a scenario (`/scenario`); ask the user for a reproduction only when it cannot be scripted.
 
 ## 1. Where the dumps are
 
@@ -36,7 +36,7 @@ Symbolization of engine modules (`SREngine*.exe`, `Utils.dll`, `Graphics.dll`, .
 - `0xC0000005 ACCESS_VIOLATION` — read/write address near 0 is a null member access; a high garbage address is a dangling or uninitialized pointer.
 - `0xC0000409` — fail-fast: `abort`, `std::terminate`, stack cookie, `__fastfail`.
 - A crash on exit: compare the order in `ShutdownApplication()` (`Engine/src/Engine/EntryPoint.cpp`) and `SingletonManager::DestroyAll()` — the logger is stopped after singletons are destroyed, so before the engine flush-on-crash lines could be missing from the log.
-- Map the functions to code with Grep, read the owner class, then fix like any other bug (minimal change, rules of CLAUDE.md) and say that the fix is not verified until the user reproduces the scenario.
+- Map the functions to code with Grep, read the owner class, then fix like any other bug (minimal change, rules of CLAUDE.md) and verify it by repeating the scenario (`/run`, `/scenario`); if it cannot be scripted, say that the fix is not verified until the user reproduces it.
 
 ## 4. Report
 

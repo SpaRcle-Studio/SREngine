@@ -95,7 +95,7 @@ namespace SR_AUDIO_NS {
         return OggCodec::Unknown;
     }
 
-    RawSoundDataPtr UnpackOggData(const std::string& oggData) {
+    RawSoundDataPtr UnpackOggData(const RawSoundData& oggData) {
    #ifdef SR_AUDIO_USE_OGG
         if (oggData.empty()) {
             SR_ERROR("UnpackOggData() : input data is empty!");
@@ -156,7 +156,7 @@ namespace SR_AUDIO_NS {
     #endif
     }
 
-    std::vector<RawSoundData> UnpackOggDataSeparated(const std::string& oggData) {
+    SR_UTILS_NS::Vector<RawSoundData> UnpackOggDataSeparated(const RawSoundData& oggData) {
     #ifdef SR_AUDIO_USE_OGG
         if (oggData.empty()) {
             SR_ERROR("UnpackOggDataSeparated() : input data is empty!");
@@ -171,7 +171,7 @@ namespace SR_AUDIO_NS {
         bool osInitialized = false;
         int serialno = 0;
 
-        std::vector<RawSoundData> packets;
+        SR_UTILS_NS::Vector<RawSoundData> packets;
 
         while (pos < oggData.size()) {
             char* buffer = ogg_sync_buffer(&oy, 4096);
@@ -213,7 +213,7 @@ namespace SR_AUDIO_NS {
 
     #else
         SR_ERROR("OGG support is disabled!");
-        return nullptr;
+        return {};
     #endif
     }
 }

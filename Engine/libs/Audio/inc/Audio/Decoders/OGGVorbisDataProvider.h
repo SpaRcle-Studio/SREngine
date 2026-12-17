@@ -43,7 +43,7 @@ namespace SR_AUDIO_NS {
         RawSoundDataPtr m_data;
         WaveDataFormat m_format;
 
-        std::vector<uint8_t> m_decodingBuffer;
+        SR_UTILS_NS::Vector<uint8_t> m_decodingBuffer;
         size_t m_bufferUsed = 0;
 
         bool m_isEndOfStream = false;

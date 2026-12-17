@@ -18,8 +18,8 @@ namespace SR_AUDIO_NS {
     )
 
     SR_AUDIO_DLL_API extern OggCodec DetectOggCodec(const char* data, size_t size);
-    SR_AUDIO_DLL_API extern std::vector<RawSoundData> UnpackOggDataSeparated(const std::string& oggData);
-    SR_AUDIO_DLL_API extern RawSoundDataPtr UnpackOggData(const std::string& oggData);
+    SR_AUDIO_DLL_API extern SR_UTILS_NS::Vector<RawSoundData> UnpackOggDataSeparated(const RawSoundData& oggData);
+    SR_AUDIO_DLL_API extern RawSoundDataPtr UnpackOggData(const RawSoundData& oggData);
 }
 
 #endif //SR_ENGINE_AUDIO_OGG_CODEC_H

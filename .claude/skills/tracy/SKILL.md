@@ -6,7 +6,7 @@ argument-hint: "<capture.tracy> [--compare <baseline.tracy>] [focus: zone, syste
 
 The user gave a Tracy capture to analyze. Arguments: `$ARGUMENTS`.
 
-Running the exporter through this script is the allowed exception to the "no binaries" rule of CLAUDE.md: it only reads the capture. Do not run other Tracy tools (`tracy-profiler`, `tracy-capture`, ...) directly. A new capture of a situation that can be scripted — the `tracy-record` skill; hitches of a real play session — ask the user for one.
+The exporter is run only through this script. Do not run other Tracy tools (`tracy-profiler`, `tracy-capture`, ...) directly. A new capture of a situation that can be scripted — the `tracy-record` skill; hitches of a real play session — ask the user for one.
 
 ## 1. Export and report
 

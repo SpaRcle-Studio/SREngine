@@ -29,14 +29,14 @@ namespace SR_PTYPES_NS {
             const SR_HTYPES_NS::FastMemoryArray<uint32_t>& indices
         );
 
-        SR_NODISCARD const std::vector<void*>& GetHandles() const noexcept override;
+        SR_NODISCARD const SR_UTILS_NS::Vector<void*>& GetHandles() const noexcept override;
 
     private:
         void ReleaseShapes();
 
     private:
-        mutable std::vector<void*> m_handles;
-        std::vector<physx::PxShape*> m_shapes;
+        mutable SR_UTILS_NS::Vector<void*> m_handles;
+        SR_UTILS_NS::Vector<physx::PxShape*> m_shapes;
         ShapeType m_currentShapeType = ShapeType::Unknown;
         SR_MATH_NS::FVector3 m_currentBounds;
         bool m_isTrigger = false;

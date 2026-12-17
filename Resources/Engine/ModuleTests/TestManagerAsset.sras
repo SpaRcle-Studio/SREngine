@@ -24,6 +24,46 @@ use tabs: true
 				4-k:i
 					5-o:d
 						6-v:type
+							7-s:VectorTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:FlatHashMapTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:BitsetTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:OptionalTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:PairTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:RawPointerHolderTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:StringTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:LexicalCastTest
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
 							7-s:SceneDirtyTest
 						6-o:ptr
 				4-k:i

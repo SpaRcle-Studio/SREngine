@@ -158,7 +158,7 @@ namespace SR_PTYPES_NS {
 
     void Rigidbody::AttachShape(CollisionShape* pShape) {
         SR_TRACY_ZONE;
-        if (std::ranges::find(m_shapes, pShape) != m_shapes.end()) {
+        if (m_shapes.find(pShape) != m_shapes.end()) {
             SRHalt("Rigidbody::AttachShape() : shape already attached!");
             return;
         }
@@ -170,7 +170,7 @@ namespace SR_PTYPES_NS {
     }
 
     void Rigidbody::DetachShape(CollisionShape* pShape) {
-        auto&& pIt = std::ranges::find(m_shapes, pShape);
+        auto&& pIt = m_shapes.find(pShape);
         if (pIt != m_shapes.end()) {
             m_shapes.erase(pIt);
             pShape->OnRigidbodyDetached();

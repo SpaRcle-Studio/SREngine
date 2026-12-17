@@ -4,7 +4,19 @@
       "Bash(python .claude/scripts/build.py*)",
       "Bash(python .claude/scripts/run.py*)",
       "PowerShell(python .claude/scripts/build.py*)",
-      "PowerShell(python .claude/scripts/run.py*)"
+      "PowerShell(python .claude/scripts/run.py*)",
+      "Bash(python -I .claude/scripts/crash_dump.py *)",
+      "Bash(python .claude/scripts/crash_dump.py *)",
+      "Bash(python .claude/scripts/tracy_analyze.py *)",
+      "Bash(python .claude/scripts/validate_shaders.py *)",
+      "Bash(python .claude/scripts/tracy_record.py *)",
+      "Bash(python CI/Automation/run_scenarios.py *)",
+      "PowerShell(python -I .claude/scripts/crash_dump.py *)",
+      "PowerShell(python .claude/scripts/crash_dump.py *)",
+      "PowerShell(python .claude/scripts/tracy_analyze.py *)",
+      "PowerShell(python .claude/scripts/validate_shaders.py *)",
+      "PowerShell(python .claude/scripts/tracy_record.py *)",
+      "PowerShell(python CI/Automation/run_scenarios.py *)"
     ],
     "ask": [
       "Bash(git commit *)",
@@ -17,7 +29,18 @@
       "Bash(git clean *)",
       "Bash(git restore *)",
       "Bash(git checkout *)",
-      "Bash(git switch *)"
+      "Bash(git switch *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git reset *)",
+      "PowerShell(git rebase *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git cherry-pick *)",
+      "PowerShell(git stash *)",
+      "PowerShell(git clean *)",
+      "PowerShell(git restore *)",
+      "PowerShell(git checkout *)",
+      "PowerShell(git switch *)"
     ]
   },
   "hooks": {

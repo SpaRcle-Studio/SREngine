@@ -4,6 +4,8 @@ description: How SREngine game projects work (.srproject, engine/game boundary, 
 user-invocable: false
 paths:
   - Engine/libs/Scripting/**
+  - Engine/libs/Utils/**/Network/**
+  - Engine/**/Engine/Network/**
   - "**/*.srproject"
   - "**/*.as"
 ---

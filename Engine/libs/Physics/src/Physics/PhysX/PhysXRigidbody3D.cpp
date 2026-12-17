@@ -216,7 +216,7 @@ namespace SR_PTYPES_NS {
 
         const uint32_t shapesCount = m_rigidActor->getNbShapes();
         if (shapesCount > 0) {
-            std::vector<physx::PxShape*> shapes;
+            SR_UTILS_NS::Vector<physx::PxShape*> shapes;
             shapes.resize(shapesCount);
             m_rigidActor->getShapes(shapes.data(), shapesCount);
             for (auto&& pShape : shapes) {
@@ -230,7 +230,7 @@ namespace SR_PTYPES_NS {
                 return false;
             }
 
-            const std::vector<void*>& handles = pShape->GetHandles();
+            const SR_UTILS_NS::Vector<void*>& handles = pShape->GetHandles();
             for (auto&& pHandle : handles) {
                 if (!pHandle) {
                     SRHalt("PhysXRigidbody3D::UpdateShapeInternal() : shape handle is nullptr!");

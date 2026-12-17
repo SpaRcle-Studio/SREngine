@@ -1,8 +1,7 @@
 ---
 name: precheck
-description: Review the current uncommitted SREngine changes against CLAUDE.md rules before handing them to the user.
+description: Review the current uncommitted SREngine changes against CLAUDE.md rules before handing them to the user. Use after a large C++ change (many files or new classes), not after a small edit.
 argument-hint: "[file or directory to limit the check]"
-disable-model-invocation: true
 context: fork
 agent: rules-reviewer
 ---
