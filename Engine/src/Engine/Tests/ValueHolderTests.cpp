@@ -111,6 +111,13 @@ namespace SR_CORE_NS::Tests {
                 SR_ERROR("RawPointerHolderTest::TestCopy() : the assignment of an empty holder must delete the object!");
                 return false;
             }
+
+            const SR_UTILS_NS::RawPointerHolder<LifetimeProbe> derived = new DerivedLifetimeProbe(&counter, 7, "derived");
+            const SR_UTILS_NS::RawPointerHolder<LifetimeProbe> derivedCopy = derived;
+            if (counter != 4 || derivedCopy->GetValue() != 7 || static_cast<const DerivedLifetimeProbe*>(derivedCopy.Get())->GetName() != "derived") {
+                SR_ERROR("RawPointerHolderTest::TestCopy() : the copy must keep the type of the object!");
+                return false;
+            }
         }
 
         if (counter != 0) {

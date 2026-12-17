@@ -534,10 +534,10 @@ namespace SR_CORE_NS {
         return true;
     }
 
-    std::optional<int32_t> TerrainGrassRenderer::GetIBO() const {
+    SR_UTILS_NS::Optional<int32_t> TerrainGrassRenderer::GetIBO() const {
         const int32_t IBO = m_renderMode == TerrainGrassRenderMode::Cards ? m_cardIBOs[0] : m_IBOs[0];
         if (IBO == SR_ID_INVALID) {
-            return std::nullopt;
+            return SR_UTILS_NS::NullOpt;
         }
         return IBO;
     }
@@ -765,7 +765,7 @@ namespace SR_CORE_NS {
     void TerrainGrassBenders::FreeVideoMemory() {
         std::lock_guard lock(m_mutex);
         for (auto&& pSSBO : m_SSBOs) {
-            pSSBO.reset();
+            pSSBO.Reset();
         }
     }
 

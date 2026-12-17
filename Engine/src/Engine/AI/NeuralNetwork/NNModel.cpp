@@ -23,7 +23,7 @@ namespace SR_CORE_NS::AI {
             return ' ';
         }
 
-        char predictNext(Network& net, const std::vector<int>& inputNeurons) {
+        char predictNext(Network& net, const SR_UTILS_NS::Vector<int>& inputNeurons) {
             double maxActivation = -1.0;
             int maxIdx = 0;
             for (int i = 0; i < inputNeurons.size(); ++i) {
@@ -36,7 +36,7 @@ namespace SR_CORE_NS::AI {
             return char('a' + maxIdx);
         }
 
-        void FeedLetter(Network& net, char c, std::vector<int>& activePath, std::vector<double>& assocActivation, const std::vector<int>& inputNeurons) {
+        void FeedLetter(Network& net, char c, SR_UTILS_NS::Vector<int>& activePath, SR_UTILS_NS::Vector<double>& assocActivation, const SR_UTILS_NS::Vector<int>& inputNeurons) {
             int idx = letterToIndex(c);
 
             // сбрасываем только входные нейроны
@@ -85,19 +85,19 @@ namespace SR_CORE_NS::AI {
                 assocActivation[i] = net.neurons[i].activation;
         }
 
-        void FeedLetter(Network& net, char c, const std::vector<int>& inputNeurons) {
-            std::vector<int> activePath;
-            std::vector<double> assocActivation;
+        void FeedLetter(Network& net, char c, const SR_UTILS_NS::Vector<int>& inputNeurons) {
+            SR_UTILS_NS::Vector<int> activePath;
+            SR_UTILS_NS::Vector<double> assocActivation;
             FeedLetter(net, c, activePath, assocActivation, inputNeurons);
         }
 
 
-        void FeedText(Network& net, const std::string& text, const std::vector<int>& inputNeurons) {
-            std::string output;
-            std::vector<int> activePath; // нейроны для reward/punish
+        void FeedText(Network& net, const SR_UTILS_NS::String& text, const SR_UTILS_NS::Vector<int>& inputNeurons) {
+            SR_UTILS_NS::String output;
+            SR_UTILS_NS::Vector<int> activePath; // нейроны для reward/punish
 
             // буфер текущей активности ассоциативных нейронов (не сбрасываем каждый шаг)
-            std::vector<double> assocActivation(net.neurons.size(), 0.0);
+            SR_UTILS_NS::Vector<double> assocActivation(net.neurons.size(), 0.0);
 
             for (char c : text) {
                 FeedLetter(net, c, activePath, assocActivation, inputNeurons);
@@ -110,7 +110,7 @@ namespace SR_CORE_NS::AI {
             // сохраняем путь для reward/punish
             net.lastActivePath = activePath;
 
-            std::cout << "NNModel::FeedText() : " << output << std::endl;
+            SR_LOG("NNModel::FeedText() : {}", output);
         }
 
     }
@@ -129,7 +129,7 @@ namespace SR_CORE_NS::AI {
             neuron = m_network->AddNeuron();
         }
 
-        std::vector<int> hiddenLayer;
+        SR_UTILS_NS::Vector<int> hiddenLayer;
         hiddenLayer.resize(100);
 
         for (auto& neuron : hiddenLayer) {

@@ -67,7 +67,7 @@ namespace SpaRcle::AI {
         SR_HTYPES_NS::FastMemoryArray<NeuronRenderData> m_neuronRenderDataCache;
         SR_HTYPES_NS::FastMemoryArray<SynapseRenderData> m_synapseRenderDataCache;
 
-        std::vector<NNInstance*> m_instances;
+        SR_UTILS_NS::Vector<NNInstance*> m_instances;
 
     };
 }

@@ -79,7 +79,7 @@ namespace SR_AUDIO_NS {
         const char* ext = path.GetExtensionView().data();
 
         if (SR_STRCMPI(ext, "mp3") == 0) {
-            return std::make_shared<MP3DataProvider>(data);
+            return new MP3DataProvider(data);
         }
 
         if (SR_STRCMPI(ext, "ogg") == 0) {
@@ -87,7 +87,7 @@ namespace SR_AUDIO_NS {
             switch (oggCodec) {
             #ifdef SR_AUDIO_USE_VORBIS
                 case OggCodec::Vorbis:
-                    return std::make_shared<OGGVorbisDataProvider>(data, streaming);
+                    return new OGGVorbisDataProvider(data, streaming);
             #endif
             #ifdef SR_AUDIO_USE_FLAC
                 case OggCodec::Flac: {
@@ -97,7 +97,7 @@ namespace SR_AUDIO_NS {
                         return nullptr;
                     }
 
-                    return std::make_shared<FlacDataProvider>(pUnpacked);
+                    return new FlacDataProvider(pUnpacked);
                 }
             #endif
                 default:
@@ -105,30 +105,18 @@ namespace SR_AUDIO_NS {
                     return nullptr;
             }
         }
-        //
-        //if ( strcmpi( Ext, "flac" ) == 0 )
-        //    return std::make_shared<clFLACDataProvider>( Data );
-        //
-        //if ( strcmpi( Ext, "ape" ) == 0 )
-        //    return std::make_shared<clAPEDataProvider>( Data );
-        //
-        //if ( strcmpi( Ext, "opus" ) == 0 )
-        //    return std::make_shared<clOpusDataProvider>( Data );
-        //
-        //if ( IsModule( Ext ) )
-        //    return std::make_shared<clModPlugDataProvider>( Data );
 
         if (auto&& mp3Blob = TryMP3InsideWAV(data)) {
-            return std::make_shared<MP3DataProvider>(mp3Blob);
+            return new MP3DataProvider(mp3Blob);
         }
 
         if (SR_STRCMPI(ext, "wav") == 0) {
-            if (auto&& provider = std::make_shared<ModPlugDataProvider>(data); provider->IsValid()) {
-                return provider;
+            if (IWaveDataProvider::Ptr pProvider = new ModPlugDataProvider(data); pProvider->IsValid()) {
+                return pProvider;
             }
         }
 
         /// default
-        return std::make_shared<WAVDataProvider>(data);
+        return new WAVDataProvider(data);
     }
 }

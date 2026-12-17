@@ -38,6 +38,19 @@ namespace SR_CORE_NS::Tests {
 
     };
 
+    class QueueTest : public SR_UTILS_NS::ITestController {
+        SR_CLASS()
+    public:
+        SR_UTILS_NS::TestExecutionResult Run() override;
+
+    private:
+        SR_NODISCARD bool TestOrder() const;
+        SR_NODISCARD bool TestErase() const;
+        SR_NODISCARD bool TestMove() const;
+        SR_NODISCARD bool TestLifetime() const;
+
+    };
+
     class BitsetTest : public SR_UTILS_NS::ITestController {
         SR_CLASS()
     public:

@@ -14,7 +14,7 @@ namespace SR_PTYPES_NS {
         ReleaseShapes();
     }
 
-    std::optional<bool> PhysXCollisionShape::UpdateShape() {
+    SR_UTILS_NS::Optional<bool> PhysXCollisionShape::UpdateShape() {
         SR_TRACY_ZONE;
 
         if (!GetShape()->GetRigidbody()->IsUpdatable()) {
@@ -163,7 +163,7 @@ namespace SR_PTYPES_NS {
 
         UpdateMatrix();
 
-        return isNeedReCreate ? std::optional<bool>(true) : std::nullopt;
+        return isNeedReCreate ? SR_UTILS_NS::Optional<bool>(true) : SR_UTILS_NS::Optional<bool>(SR_UTILS_NS::NullOpt);
     }
 
     bool PhysXCollisionShape::UpdateMatrix() {

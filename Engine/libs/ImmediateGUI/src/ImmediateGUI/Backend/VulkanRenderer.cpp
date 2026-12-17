@@ -93,7 +93,7 @@ namespace SR_IMMEDIATE_GUI_NS {
             SR_UTILS_NS::Vector<VulkanFrameInfo> frames;
         };
 
-        static const std::vector<VkDescriptorPoolSize> POOL_SIZES = {
+        static const SR_UTILS_NS::Vector<VkDescriptorPoolSize> POOL_SIZES = {
             { VK_DESCRIPTOR_TYPE_SAMPLER,                1000 },
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1000 },
             { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,          1000 },

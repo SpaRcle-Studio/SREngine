@@ -110,7 +110,7 @@ namespace SR_AUDIO_NS {
         bool osInitialized = false;
         int serialno = 0;
 
-        auto packets = std::make_shared<RawSoundData>();
+        RawSoundDataPtr packets = new RawSoundBlob();
         packets->reserve(static_cast<size_t>(oggData.size() * 0.75)); // примерный размер после распаковки
 
         while (pos < oggData.size()) {

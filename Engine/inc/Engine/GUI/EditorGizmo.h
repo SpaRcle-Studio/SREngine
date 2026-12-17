@@ -65,7 +65,7 @@ namespace SR_CORE_GUI_NS {
 
         bool m_holding = false;
         Hierarchy* m_hierarchy = nullptr;
-        std::vector<std::pair<uint64_t, std::unique_ptr<SR_UTILS_NS::ISerializer>>> m_pSerializers;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<uint64_t, SR_UTILS_NS::ISerializer::UniquePtr>> m_pSerializers;
 
     };
 }

@@ -28,15 +28,15 @@ namespace SR_IMMEDIATE_GUI_NS::Experimental {
         struct CachedLayout {
             LayoutKind kind = LayoutKind::Horizontal;
             // chunk sizes from previous frame (main axis + cross axis)
-            std::vector<float> chunkMain;
-            std::vector<float> chunkCross;
+            SR_UTILS_NS::Vector<float> chunkMain;
+            SR_UTILS_NS::Vector<float> chunkCross;
             // spring specs between chunks (size = chunks-1 typically)
-            std::vector<float> springWeight;
-            std::vector<float> springSpacing;
+            SR_UTILS_NS::Vector<float> springWeight;
+            SR_UTILS_NS::Vector<float> springSpacing;
         };
 
-        thread_local std::vector<LayoutState> g_layoutStack;
-        thread_local std::unordered_map<ImGuiID, CachedLayout> g_cachedLayouts;
+        thread_local SR_UTILS_NS::Vector<LayoutState> g_layoutStack;
+        thread_local SR_HTYPES_NS::FlatHashMap<ImGuiID, CachedLayout> g_cachedLayouts;
 
         static LayoutState* Current() {
             if (g_layoutStack.empty()) {
@@ -87,7 +87,7 @@ namespace SR_IMMEDIATE_GUI_NS::Experimental {
             return c.springSpacing[idx];
         }
 
-        static void EnsureSize(std::vector<float>& v, int n) {
+        static void EnsureSize(SR_UTILS_NS::Vector<float>& v, int n) {
             if ((int)v.size() < n) {
                 v.resize(n, 0.0f);
             }

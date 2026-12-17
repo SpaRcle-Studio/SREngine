@@ -182,7 +182,7 @@ namespace SR_IMMEDIATE_GUI_NS {
         virtual void SetUserData(void* pUserData) { m_pUserData = pUserData; }
         void SetActive(bool active) { m_isActive = active; }
 
-        void SetProgress(std::optional<float_t> progress) { m_progress = progress; }
+        void SetProgress(SR_UTILS_NS::Optional<float_t> progress) { m_progress = progress; }
 
         SR_NODISCARD uint32_t GetPinIndex(PinInstance* pPin) const;
         SR_NODISCARD virtual SR_MATH_NS::FVector2 GetPosition() const { return SR_MATH_NS::FVector2(); }
@@ -199,7 +199,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     protected:
         bool m_isActive = false;
         void* m_pUserData = nullptr;
-        std::optional<float_t> m_progress;
+        SR_UTILS_NS::Optional<float_t> m_progress;
         NodeEditorInstance* m_pEditor = nullptr;
         SR_UTILS_NS::Vector<InputPin> m_inputPins;
         SR_UTILS_NS::Vector<OutputPin> m_outputPins;
@@ -223,8 +223,8 @@ namespace SR_IMMEDIATE_GUI_NS {
 
         SR_NODISCARD bool IsLinked() const { return !m_links.empty(); }
         SR_NODISCARD virtual bool IsInput() const = 0;
-        SR_NODISCARD bool IsConnectedTo(PinInstance* pPin, std::optional<bool> isInput = std::nullopt) const;
-        SR_NODISCARD LinkInstance* FindLink(PinInstance* pPin, std::optional<bool> isInput = std::nullopt) const;
+        SR_NODISCARD bool IsConnectedTo(PinInstance* pPin, SR_UTILS_NS::Optional<bool> isInput = SR_UTILS_NS::NullOpt) const;
+        SR_NODISCARD LinkInstance* FindLink(PinInstance* pPin, SR_UTILS_NS::Optional<bool> isInput = SR_UTILS_NS::NullOpt) const;
         SR_NODISCARD const SR_UTILS_NS::Vector<LinkInstance*>& GetLinks() const { return m_links; }
 
         void ClearLinks() { m_links.clear(); }

@@ -30,8 +30,8 @@ namespace SR_CORE_NS {
 
     private:
         mutable std::recursive_mutex m_mutex;
-        std::vector<EngineActionCallback> m_engineActions;
-        std::vector<EngineActionCallback> m_newEngineActions;
+        SR_UTILS_NS::Vector<EngineActionCallback> m_engineActions;
+        SR_UTILS_NS::Vector<EngineActionCallback> m_newEngineActions;
 
     };
 }

@@ -10,6 +10,7 @@
 #include <Engine/GUI/PropertyDrawers/PointerPropertyDrawer.h>
 
 #include <Utils/ECS/GameObject.h>
+#include <Utils/Types/RawPointerHolder.h>
 #include <Utils/World/Scene.h>
 
 #include <Graphics/GUI/Widget.h>
@@ -88,11 +89,11 @@ namespace SR_CORE_GUI_NS {
 
         bool m_isDragMode = false;
         SR_HTYPES_NS::Function<void(bool drag)> m_onBeforeChangeCallback;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_pSOSerializer;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_pTransformSerializer;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_pComponentsSerializer;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_pComponentSerializer;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_pPrefabSOSerializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_pSOSerializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_pTransformSerializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_pComponentsSerializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_pComponentSerializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_pPrefabSOSerializer;
         SR_HTYPES_NS::Ref<SR_UTILS_NS::Component> m_editableComponent;
         SR_UTILS_NS::SceneObject::Ptr m_editablePrefabOwner;
         SR_UTILS_NS::Subscription m_moduleReloadSubscription;

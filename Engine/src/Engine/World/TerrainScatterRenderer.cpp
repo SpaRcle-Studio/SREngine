@@ -245,9 +245,9 @@ namespace SR_CORE_NS {
         pPipeline->BindVBO(SR_ID_INVALID, 1, SR_GRAPH_NS::VertexInputRate::Vertex);
     }
 
-    std::optional<int32_t> TerrainScatterRenderer::GetIBO() const {
+    SR_UTILS_NS::Optional<int32_t> TerrainScatterRenderer::GetIBO() const {
         if (m_geometryIBO == SR_ID_INVALID) {
-            return std::nullopt;
+            return SR_UTILS_NS::NullOpt;
         }
         return m_geometryIBO;
     }
@@ -286,11 +286,11 @@ namespace SR_CORE_NS {
         const uint32_t frame = std::min<uint32_t>(pPipeline->GetCurrentImageIndex(), framesCount - 1);
 
         for (auto pIt = m_retiredVBOs.begin(); pIt != m_retiredVBOs.end(); ) {
-            pIt->rebuiltFrames.set(frame);
+            pIt->rebuiltFrames.Set(frame);
 
             bool isFree = true;
             for (uint32_t i = 0; i < framesCount; ++i) {
-                if (!pIt->rebuiltFrames.test(i)) {
+                if (!pIt->rebuiltFrames.Test(i)) {
                     isFree = false;
                     break;
                 }

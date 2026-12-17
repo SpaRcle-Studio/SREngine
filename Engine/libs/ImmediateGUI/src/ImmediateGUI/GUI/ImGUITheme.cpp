@@ -15,7 +15,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     ImVec2 FVector2ToImVec2(SR_MATH_NS::FVector2 vec2) { return ImVec2(vec2.x, vec2.y); }
     ImVec4 ColorToImVec4(SR_MATH_NS::FColor color) { return ImVec4(color.r, color.g, color.b, color.a); }
 
-    std::vector<std::pair<ImGUIThemeVec2Var, ImVec2 ImGuiStyle::*>> STYLE_VEC2_VALUES = {
+    static const SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<ImGUIThemeVec2Var, ImVec2 ImGuiStyle::*>> STYLE_VEC2_VALUES = {
         { ImGUIThemeVec2Var::WindowPadding, &ImGuiStyle::WindowPadding },
         { ImGUIThemeVec2Var::WindowMinSize, &ImGuiStyle::WindowMinSize },
         { ImGUIThemeVec2Var::WindowTitleAlign, &ImGuiStyle::WindowTitleAlign },
@@ -33,14 +33,14 @@ namespace SR_IMMEDIATE_GUI_NS {
         { ImGUIThemeVec2Var::DisplaySafeAreaPadding, &ImGuiStyle::DisplaySafeAreaPadding },
     };
 
-    std::vector<std::pair<ImGUIThemeBoolVar, bool ImGuiStyle::*>> STYLE_BOOL_VALUES = {
+    static const SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<ImGUIThemeBoolVar, bool ImGuiStyle::*>> STYLE_BOOL_VALUES = {
         { ImGUIThemeBoolVar::AntiAliasedLines, &ImGuiStyle::AntiAliasedLines },
         { ImGUIThemeBoolVar::AntiAliasedLinesUseTex, &ImGuiStyle::AntiAliasedLinesUseTex },
         { ImGUIThemeBoolVar::AntiAliasedFill, &ImGuiStyle::AntiAliasedFill },
         { ImGUIThemeBoolVar::DockingNodeHasCloseButton, &ImGuiStyle::DockingNodeHasCloseButton },
     };
 
-    std::vector<std::pair<ImGUIThemeFloatVar, float_t ImGuiStyle::*>> STYLE_FLOAT_VALUES = {
+    static const SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<ImGUIThemeFloatVar, float_t ImGuiStyle::*>> STYLE_FLOAT_VALUES = {
         { ImGUIThemeFloatVar::FontSizeBase, &ImGuiStyle::FontSizeBase },
         { ImGUIThemeFloatVar::FontScaleMain, &ImGuiStyle::FontScaleMain },
         { ImGUIThemeFloatVar::FontScaleDpi, &ImGuiStyle::FontScaleDpi },

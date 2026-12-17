@@ -369,7 +369,7 @@ namespace SR_PTYPES_NS {
         OnShapeDirty();
     }
 
-    std::optional<bool> CollisionShape::UpdateShape() {
+    SR_UTILS_NS::Optional<bool> CollisionShape::UpdateShape() {
         if (!m_impl) {
             if (m_type == ShapeType::Unknown) {
                 SetType(GetRigidbody()->GetLibrary()->GetDefaultShape());

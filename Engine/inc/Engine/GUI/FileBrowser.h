@@ -24,7 +24,7 @@ namespace SR_CORE_NS::GUI {
     struct FBFolder {
         SR_UTILS_NS::Path path;
         SR_UTILS_NS::String filename;
-        std::list<FBFolder> innerFolders;
+        SR_UTILS_NS::Vector<FBFolder> innerFolders;
         bool childrenLoaded = false;   ///< true = direct children already loaded (lazy tree)
         bool hasSubfolders = true;      ///< false = no subfolders (show as leaf, no expand arrow)
         bool isReadonly = false;
@@ -79,7 +79,7 @@ namespace SR_CORE_NS::GUI {
         std::atomic<bool> m_dirtySelectedDir;
         std::atomic<bool> m_dirtyFoldersTree;
 
-        std::list<FBElement> m_elements;
+        SR_UTILS_NS::Vector<FBElement> m_elements;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_availableAssets;
         SR_UTILS_NS::Vector<char> m_comboBoxBuffer;

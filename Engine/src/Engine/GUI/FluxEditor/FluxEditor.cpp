@@ -1743,7 +1743,7 @@ namespace SR_CORE_GUI_NS {
 
         if (SR_FLUX_NS::FluxGraphClipboard::Paste(*pGraph, pastePosition).empty()) {
             if (!hadSerializer) {
-                m_serializer.reset();
+                m_serializer.Reset();
             }
             return;
         }

@@ -18,7 +18,7 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::ThreadWorkerResult ExecuteImpl() override;
 
     private:
-        std::optional<SR_UTILS_NS::TimePointType> m_timeStart;
+        SR_UTILS_NS::Optional<SR_UTILS_NS::TimePointType> m_timeStart;
 
     };
 }

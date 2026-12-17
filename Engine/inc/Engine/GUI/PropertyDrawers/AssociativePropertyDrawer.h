@@ -23,8 +23,8 @@ namespace SR_CORE_GUI_NS {
         bool m_isOpened = false;
         SR_UTILS_NS::String m_tmpBuffer;
         PropertyDrawerBase::Ptr m_keyDrawer;
-        std::vector<PropertyDrawerBase::Ptr> m_keyDrawers;
-        std::vector<PropertyDrawerBase::Ptr> m_valueDrawers;
+        SR_UTILS_NS::Vector<PropertyDrawerBase::Ptr> m_keyDrawers;
+        SR_UTILS_NS::Vector<PropertyDrawerBase::Ptr> m_valueDrawers;
 
     };
 }

@@ -6,7 +6,6 @@
 #include <ImmediateGUI/GUI/ImGUITheme.h>
 #include <ImmediateGUI/Impl/ImGUI.h>
 #include <ImmediateGUI/Impl/ImGUIExperimental.h>
-#include <ImmediateGUI/Impl/Theme.h>
 #include <ImmediateGUI/Impl/WindowsImpl.h>
 
 #include <Utils/Resources/ResourceRef.h>
@@ -1071,14 +1070,6 @@ namespace SR_IMMEDIATE_GUI_NS {
         if (context.viewportsEnabled) {
             io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
         }
-
-        //if (auto&& pTheme = SR_GRAPH_GUI_NS::Theme::Load("Engine/Configs/Themes/Dark.xml")) {
-        //    pTheme->Apply();
-        //    delete pTheme;
-        //}
-        //else {
-        //    SR_ERROR("Immediate::CreateContext() : failed to load theme!");
-        //}
 
         if (!g_themePath.empty()) {
             SR_UTILS_NS::ResourceRef<SR_IMMEDIATE_GUI_NS::ImGUITheme> theme(g_themePath);

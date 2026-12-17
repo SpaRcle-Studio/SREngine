@@ -10,24 +10,8 @@
 
 #include <Codegen/EditorRetargetTool.generated.hpp>
 
-#include <map>
-#include <unordered_map>
-#include <unordered_set>
-
 namespace SR_CORE_NS {
     namespace {
-        struct HipsRotationFollowState {
-            bool initialized = false;
-            SR_MATH_NS::Quaternion sourceToTargetOffset = SR_MATH_NS::Quaternion::Identity();
-
-            bool hasLastLocal = false;
-            SR_MATH_NS::Quaternion lastLocal = SR_MATH_NS::Quaternion::Identity();
-        };
-
-        static std::unordered_map<const EditorRetargetTool*,
-            std::unordered_map<const SR_ANIMATIONS_NS::Skeleton*, std::map<SR_UTILS_NS::StringAtom, HipsRotationFollowState>>
-        > g_RotationFollowState;
-
         struct TwoBoneIKState {
             bool initialized = false;
 
@@ -56,8 +40,8 @@ namespace SR_CORE_NS {
             SR_MATH_NS::Quaternion tipRotationOffset = SR_MATH_NS::Quaternion::Identity();
         };
 
-        static std::unordered_map<const EditorRetargetTool*,
-            std::unordered_map<const SR_ANIMATIONS_NS::Skeleton*, std::unordered_map<SR_UTILS_NS::StringAtom, TwoBoneIKState>>
+        static SR_HTYPES_NS::FlatHashMap<const EditorRetargetTool*,
+            SR_HTYPES_NS::FlatHashMap<const SR_ANIMATIONS_NS::Skeleton*, SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, TwoBoneIKState>>
         > g_TwoBoneIKState;
 
         struct TwoBoneIKParams {

@@ -7,6 +7,7 @@
 
 #include <Utils/Memory/Allocator.h>
 #include <Utils/Types/Bitset.h>
+#include <Utils/Types/Queue.h>
 
 #include <Codegen/VectorTests.generated.hpp>
 
@@ -302,6 +303,12 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        const SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::String, uint32_t> initialized = { { "a", 1u }, { "b", 2u }, { "a", 3u } };
+        if (initialized.size() != 2 || initialized.at("a") != 1 || initialized.at("b") != 2) {
+            SR_ERROR("FlatHashMapTest::TestMap() : wrong content after initialization with a list!");
+            return false;
+        }
+
         return true;
     }
 
@@ -314,6 +321,145 @@ namespace SR_CORE_NS::Tests {
         }
         if (!set.erase(1u) || set.erase(1u) || set.contains(1) || !set.contains(3)) {
             SR_ERROR("FlatHashMapTest::TestSet() : wrong result of erase!");
+            return false;
+        }
+
+        return true;
+    }
+
+    SR_UTILS_NS::TestExecutionResult QueueTest::Run() {
+        SR_TRACY_ZONE;
+
+        if (!TestOrder())    { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestErase())    { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestMove())     { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestLifetime()) { return SR_UTILS_NS::TestExecutionResult::Error; }
+
+        return SR_UTILS_NS::TestExecutionResult::Success;
+    }
+
+    bool QueueTest::TestOrder() const {
+        SR_UTILS_NS::Queue<uint32_t> queue;
+        uint32_t pushed = 0;
+        uint32_t popped = 0;
+
+        for (uint32_t step = 0; step < 200; ++step) {
+            for (uint32_t i = 0; i < 1 + step % 7; ++i) {
+                queue.push_back(pushed++);
+            }
+            for (uint32_t i = 0; i < step % 6 && !queue.empty(); ++i) {
+                if (queue.front() != popped) {
+                    SR_ERROR("QueueTest::TestOrder() : expected {}, but got {}!", popped, queue.front());
+                    return false;
+                }
+                queue.pop_front();
+                ++popped;
+            }
+
+            if (queue.size() != pushed - popped) {
+                SR_ERROR("QueueTest::TestOrder() : wrong size {}, expected {}!", queue.size(), pushed - popped);
+                return false;
+            }
+        }
+
+        uint32_t expected = popped;
+        for (auto&& value : queue) {
+            if (value != expected || queue[expected - popped] != expected) {
+                SR_ERROR("QueueTest::TestOrder() : wrong value {} on iteration, expected {}!", value, expected);
+                return false;
+            }
+            ++expected;
+        }
+
+        if (expected != pushed) {
+            SR_ERROR("QueueTest::TestOrder() : not all the elements were iterated!");
+            return false;
+        }
+
+        queue.clear();
+        queue.push_back(5);
+        if (queue.size() != 1 || queue.front() != 5) {
+            SR_ERROR("QueueTest::TestOrder() : wrong content after clear!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool QueueTest::TestErase() const {
+        SR_UTILS_NS::Queue<SR_UTILS_NS::String> queue;
+        for (auto&& value : { "0", "1", "2", "3", "4", "5" }) {
+            queue.emplace_back(value);
+        }
+
+        queue.pop_front();
+
+        if (auto&& pNext = queue.erase(queue.begin() + 1); *pNext != "3") {
+            SR_ERROR("QueueTest::TestErase() : erase must return the next element, but it is {}!", *pNext);
+            return false;
+        }
+        if (auto&& pNext = queue.erase(queue.begin()); *pNext != "3") {
+            SR_ERROR("QueueTest::TestErase() : erase of the front must return the new front, but it is {}!", *pNext);
+            return false;
+        }
+        if (queue.erase(queue.end() - 1) != queue.end()) {
+            SR_ERROR("QueueTest::TestErase() : erase of the last element must return the end!");
+            return false;
+        }
+
+        if (queue.size() != 2 || queue[0] != "3" || queue[1] != "4") {
+            SR_ERROR("QueueTest::TestErase() : wrong content after erase!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool QueueTest::TestMove() const {
+        SR_UTILS_NS::Queue<uint32_t> source;
+        for (uint32_t i = 0; i < 5; ++i) {
+            source.push_back(i);
+        }
+        source.pop_front();
+
+        const SR_UTILS_NS::Queue<uint32_t> copy = source;
+        SR_UTILS_NS::Queue<uint32_t> moved = std::move(source);
+
+        if (!source.empty() || moved.size() != 4 || moved.front() != 1 || copy.size() != 4 || copy.front() != 1) {
+            SR_ERROR("QueueTest::TestMove() : wrong result of a copy or a move!");
+            return false;
+        }
+
+        source.push_back(9);
+        moved = std::move(source);
+        if (!source.empty() || moved.size() != 1 || moved.front() != 9) {
+            SR_ERROR("QueueTest::TestMove() : wrong result of a move assignment!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool QueueTest::TestLifetime() const {
+        int32_t counter = 0;
+
+        {
+            SR_UTILS_NS::Queue<LifetimeProbe> queue;
+            for (int32_t i = 0; i < 20; ++i) {
+                queue.emplace_back(&counter, i);
+            }
+            for (int32_t i = 0; i < 12; ++i) {
+                if (queue.front().GetValue() != i) {
+                    SR_ERROR("QueueTest::TestLifetime() : expected {}, but got {}!", i, queue.front().GetValue());
+                    return false;
+                }
+                queue.pop_front();
+            }
+            queue.erase(queue.begin() + 2);
+        }
+
+        if (counter != 0) {
+            SR_ERROR("QueueTest::TestLifetime() : {} elements are not destroyed!", counter);
             return false;
         }
 

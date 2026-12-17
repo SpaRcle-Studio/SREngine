@@ -13,12 +13,12 @@ namespace SR_CORE_NS::AI {
     namespace Details {
         struct Neuron {
             double activation = 0.0;
-            std::unordered_map<int, double> connections; // neuron_id -> weight
+            SR_HTYPES_NS::FlatHashMap<int, double> connections; // neuron_id -> weight
         };
 
         struct Network {
-            std::vector<Neuron> neurons;
-            std::vector<int> lastActivePath;
+            SR_UTILS_NS::Vector<Neuron> neurons;
+            SR_UTILS_NS::Vector<int> lastActivePath;
 
             void reward(int targetNeuron, double factor = 0.1) {
                 for (int id : lastActivePath) {
@@ -98,8 +98,8 @@ namespace SR_CORE_NS::AI {
 
         SpaRcle::AI::NeuralNetwork::Ptr m_network;
 
-        std::vector<int> m_inputNeurons;
-        std::vector<int> m_outputNeurons;
+        SR_UTILS_NS::Vector<int> m_inputNeurons;
+        SR_UTILS_NS::Vector<int> m_outputNeurons;
 
     };
 }

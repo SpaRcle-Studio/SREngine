@@ -202,7 +202,7 @@ namespace SR_CORE_NS {
         void Draw() override;
 
         /// Сигнатура базового класса. Нужен DrawRenderObject для выбора индексированной отрисовки
-        SR_NODISCARD std::optional<int32_t> GetIBO() const override;
+        SR_NODISCARD SR_UTILS_NS::Optional<int32_t> GetIBO() const override;
 
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
 

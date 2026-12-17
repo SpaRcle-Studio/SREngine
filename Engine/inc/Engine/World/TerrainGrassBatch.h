@@ -11,6 +11,7 @@
 #include <Graphics/Pipeline/Pipeline.h>
 
 #include <Utils/Math/Vector3.h>
+#include <Utils/Types/Bitset.h>
 
 namespace SR_CORE_NS {
     class TerrainGrassRenderer;
@@ -98,17 +99,17 @@ namespace SR_CORE_NS {
 
         struct RetiredRegion {
             Region region;
-            std::bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
+            SR_UTILS_NS::Bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
         };
 
         struct RetiredVBO {
             int32_t VBO = SR_ID_INVALID;
-            std::bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
+            SR_UTILS_NS::Bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
         };
 
         struct RetiredSlot {
             uint32_t slot = InvalidSlot;
-            std::bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
+            SR_UTILS_NS::Bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
         };
 
         struct Member {

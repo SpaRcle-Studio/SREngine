@@ -29,7 +29,7 @@ namespace SR_PTYPES_NS {
     class CollisionShapeImpl : public SR_UTILS_NS::NonCopyable {
     public:
         virtual void Update(float_t dt) { }
-        virtual std::optional<bool> UpdateShape() { return false; }
+        virtual SR_UTILS_NS::Optional<bool> UpdateShape() { return false; }
         virtual bool UpdateMatrix() { return false; }
 
         void SetShape(CollisionShape* pShape) { m_shape = pShape; }
@@ -82,7 +82,7 @@ namespace SR_PTYPES_NS {
 
         void OnRawMeshChanged() override;
 
-        std::optional<bool> UpdateShape();
+        SR_UTILS_NS::Optional<bool> UpdateShape();
         bool UpdateMatrix();
 
         void UpdateDebugShape();

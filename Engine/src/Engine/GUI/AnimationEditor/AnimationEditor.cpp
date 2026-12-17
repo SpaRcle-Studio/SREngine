@@ -885,7 +885,7 @@ namespace SR_CORE_GUI_NS {
 
         auto&& pClip = GetClip();
         if (!pClip) {
-            m_serializer.reset();
+            m_serializer.Reset();
             return;
         }
 

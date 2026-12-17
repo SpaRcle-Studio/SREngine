@@ -174,10 +174,10 @@ namespace SR_CORE_NS {
         const uint32_t framesCount = SR_MATH_NS::Clamp<uint32_t>(pPipeline->GetSwapchainImagesCount(), 1, SR_MAX_FRAMES_IN_FLIGHT);
         const uint32_t frame = GetFrame(pPipeline);
 
-        const auto isRebuilt = [frame, framesCount](std::bitset<SR_MAX_FRAMES_IN_FLIGHT>& rebuiltFrames) {
-            rebuiltFrames.set(frame);
+        const auto isRebuilt = [frame, framesCount](SR_UTILS_NS::Bitset<SR_MAX_FRAMES_IN_FLIGHT>& rebuiltFrames) {
+            rebuiltFrames.Set(frame);
             for (uint32_t i = 0; i < framesCount; ++i) {
-                if (!rebuiltFrames.test(i)) {
+                if (!rebuiltFrames.Test(i)) {
                     return false;
                 }
             }

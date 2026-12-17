@@ -158,7 +158,7 @@ namespace SR_IMMEDIATE_GUI_NS::NodeEditor {
         if (!nodeIds || maxCount <= 0) {
             return ax::NodeEditor::GetSelectedNodes(nullptr, 0);
         }
-        std::vector<ax::NodeEditor::NodeId> ids(maxCount);
+        SR_UTILS_NS::Vector<ax::NodeEditor::NodeId> ids(maxCount);
         int count = ax::NodeEditor::GetSelectedNodes(ids.data(), maxCount);
         for (int i = 0; i < count; ++i) {
             nodeIds[i] = ids[i].Get();
@@ -170,7 +170,7 @@ namespace SR_IMMEDIATE_GUI_NS::NodeEditor {
         if (!linkIds || maxCount <= 0) {
             return ax::NodeEditor::GetSelectedLinks(nullptr, 0);
         }
-        std::vector<ax::NodeEditor::LinkId> ids(maxCount);
+        SR_UTILS_NS::Vector<ax::NodeEditor::LinkId> ids(maxCount);
         int count = ax::NodeEditor::GetSelectedLinks(ids.data(), maxCount);
         for (int i = 0; i < count; ++i) {
             linkIds[i] = ids[i].Get();
@@ -340,7 +340,7 @@ namespace SR_IMMEDIATE_GUI_NS {
         }
     }
 
-    bool PinInstance::IsConnectedTo(PinInstance* pPin, std::optional<bool> isInput) const {
+    bool PinInstance::IsConnectedTo(PinInstance* pPin, SR_UTILS_NS::Optional<bool> isInput) const {
         for (auto&& pLink : m_links) {
             if (isInput) {
                 if (pLink->GetInputPin() == pPin && *isInput) {
@@ -357,7 +357,7 @@ namespace SR_IMMEDIATE_GUI_NS {
         return false;
     }
 
-    LinkInstance* PinInstance::FindLink(PinInstance* pPin, std::optional<bool> isInput) const {
+    LinkInstance* PinInstance::FindLink(PinInstance* pPin, SR_UTILS_NS::Optional<bool> isInput) const {
         for (auto&& pLink : m_links) {
             if (isInput) {
                 if (pLink->GetInputPin() == pPin && *isInput) {

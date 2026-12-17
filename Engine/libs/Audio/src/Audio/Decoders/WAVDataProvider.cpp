@@ -481,9 +481,9 @@ namespace SR_AUDIO_NS {
                     RawSoundData NewData;
                     NewData.resize( m_dataSize * 2 + sizeof(sWAVHeader) );
                     int16_t* Dst = reinterpret_cast< int16_t* >( NewData.data() + sizeof(sWAVHeader) );
-                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data.get()->data() + Offset + ChunkHeaderSize );
+                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data->data() + Offset + ChunkHeaderSize );
                     Tools::ConvertClamp_ALawToInt16( Src, Dst, m_dataSize );
-                    m_data = std::make_shared<RawSoundData>(NewData);
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                     m_dataSize = m_dataSize * 2;
                 }
@@ -492,9 +492,9 @@ namespace SR_AUDIO_NS {
                     RawSoundData NewData;
                     NewData.resize( m_dataSize * 2 + sizeof(sWAVHeader) );
                     int16_t* Dst = reinterpret_cast< int16_t* >( NewData.data() + sizeof(sWAVHeader) );
-                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data.get()->data() + Offset + ChunkHeaderSize );
+                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data->data() + Offset + ChunkHeaderSize );
                     Tools::ConvertClamp_MuLawToInt16( Src, Dst, m_dataSize );
-                    m_data = std::make_shared<RawSoundData>(NewData);
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                     m_dataSize = m_dataSize * 2;
                 }
@@ -505,7 +505,7 @@ namespace SR_AUDIO_NS {
                     int16_t* Dst = reinterpret_cast<int16_t*>( NewData.data() + sizeof(sWAVHeader) );
                     const uint8_t* Src = (const uint8_t*)m_data->data() + m_dataOffset;
                     Tools::ConvertClamp_MSADPCMToInt16( Src, Dst, m_dataSize, Header->nBlockAlign, Header->Channels == 2 );
-                    m_data = std::make_shared<RawSoundData>( NewData );
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                     m_dataSize = m_dataSize * 4;
                 }
@@ -514,9 +514,9 @@ namespace SR_AUDIO_NS {
                     RawSoundData NewData;
                     NewData.resize( m_dataSize * 4 + sizeof(sWAVHeader) );
                     int16_t* Dst = reinterpret_cast< int16_t* >( NewData.data() + sizeof(sWAVHeader) );
-                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data.get()->data() + Offset + ChunkHeaderSize );
+                    const uint8_t* Src = reinterpret_cast< const uint8_t* >( m_data->data() + Offset + ChunkHeaderSize );
                     Tools::ConvertClamp_IMAADPCMToInt16( Src, Dst, m_dataSize, Header->nBlockAlign, Header->Channels == 2 );
-                    m_data = std::make_shared<RawSoundData>( NewData );
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                     m_dataSize = m_dataSize * 4;
                 }
@@ -529,13 +529,13 @@ namespace SR_AUDIO_NS {
 
                     if ( Header->nBitsperSample == 32 )
                     {
-                        const float* Src = reinterpret_cast<const float*>( m_data.get()->data() + Offset + ChunkHeaderSize );
+                        const float* Src = reinterpret_cast<const float*>( m_data->data() + Offset + ChunkHeaderSize );
                         Tools::ConvertClamp_IEEEToInt16<float>( Src, Dst, m_dataSize / 4 );
                         m_dataSize = m_dataSize/2;
                     }
                     else if ( Header->nBitsperSample == 64 )
                     {
-                        const double* Src = reinterpret_cast<const double*>( m_data.get()->data() + Offset + ChunkHeaderSize );
+                        const double* Src = reinterpret_cast<const double*>( m_data->data() + Offset + ChunkHeaderSize );
                         Tools::ConvertClamp_IEEEToInt16<double>( Src, Dst, m_dataSize / 8 );
                         m_dataSize = m_dataSize/4;
                     }
@@ -545,7 +545,7 @@ namespace SR_AUDIO_NS {
                         m_dataSize = 0;
                     }
 
-                    m_data = std::make_shared<RawSoundData>( NewData );
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                 }
                 else if ( Header->nBitsperSample == 24 )
@@ -559,7 +559,7 @@ namespace SR_AUDIO_NS {
                     Tools::ConvertClamp_Int24ToInt16(Src, Dst, m_dataSize);
                     m_dataSize = m_dataSize / 3 * 2;
 
-                    m_data = std::make_shared<RawSoundData>(NewData);
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                 }
                 else if ( Header->nBitsperSample == 32 )
@@ -569,11 +569,11 @@ namespace SR_AUDIO_NS {
                     NewData.resize(m_data->size());
                     int16_t* Dst = reinterpret_cast<int16_t*>(NewData.data() + sizeof(sWAVHeader));
 
-                    const int32_t* Src = reinterpret_cast<const int32_t*>(m_data.get()->data() + Offset + ChunkHeaderSize);
+                    const int32_t* Src = reinterpret_cast<const int32_t*>(m_data->data() + Offset + ChunkHeaderSize);
                     Tools::ConvertClamp_Int32ToInt16(Src, Dst, m_dataSize / 4);
                     m_dataSize = m_dataSize / 2;
 
-                    m_data = std::make_shared<RawSoundData>(NewData);
+                    m_data = new RawSoundBlob(std::move(NewData));
                     m_format.m_bitsPerSample = 16;
                 }
 
@@ -669,7 +669,7 @@ namespace SR_AUDIO_NS {
             return nullptr;
         }
 
-        return std::make_shared<WAVDataProvider>(m_data, m_dataOffset, m_dataSize, m_format);
+        return new WAVDataProvider(m_data, m_dataOffset, m_dataSize, m_format);
     }
 
     RawSoundDataPtr TryMP3InsideWAV(const RawSoundDataPtr &data) {
@@ -686,13 +686,11 @@ namespace SR_AUDIO_NS {
 
         if (IsRIFF && IsWAVE && IsMP3)
         {
-            // std::vector<uint8_t> MP3Data(data->data() + sizeof(sWAVHeader), data->data() + data->size());
-
             RawSoundData MP3Data;
             MP3Data.resize(data->size() - sizeof(sWAVHeader));
             memcpy(MP3Data.data(), data->data() + sizeof(sWAVHeader), data->size() - sizeof(sWAVHeader));
 
-            return std::make_shared<RawSoundData>(MP3Data);
+            return new RawSoundBlob(std::move(MP3Data));
         }
 
         return nullptr;

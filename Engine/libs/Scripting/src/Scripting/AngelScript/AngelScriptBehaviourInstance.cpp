@@ -84,7 +84,7 @@ namespace SR_SCRIPTING_NS {
                     }
                 }
             }
-            reloadData = reloadSerializer.CreateDeserializer().release();
+            reloadData = reloadSerializer.CreateDeserializer();
         }
 
         SRAssert2(m_contextDepth == 0, "AngelScriptBehaviourInstance::SetInstance() : cannot replace an executing behaviour!");

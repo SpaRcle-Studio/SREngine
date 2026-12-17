@@ -28,8 +28,8 @@ namespace SpaRcle::AI {
         float_t weight = 1.0f;
         bool fired = false;
         SR_MATH_NS::FVector3 position;
-        std::unordered_map<NeuronId, Synapse> inputSynapses; /// TODO: дублирование информации, нужно исправить.
-        std::unordered_map<NeuronId, Synapse> outputSynapses;
+        SR_HTYPES_NS::FlatHashMap<NeuronId, Synapse> inputSynapses; /// TODO: дублирование информации, нужно исправить.
+        SR_HTYPES_NS::FlatHashMap<NeuronId, Synapse> outputSynapses;
 
         void Propagate(NeuralNetwork& network);
         void Receive(float_t signal);
@@ -45,7 +45,7 @@ namespace SpaRcle::AI {
     public:
         NeuralNetwork();
 
-        SR_NODISCARD static NeuralNetwork::Ptr GenerateNetwork(uint32_t inputCount, uint32_t outputCount, const std::vector<uint32_t>& hiddenLayers, float_t distance = 1.0f);
+        SR_NODISCARD static NeuralNetwork::Ptr GenerateNetwork(uint32_t inputCount, uint32_t outputCount, const SR_UTILS_NS::Vector<uint32_t>& hiddenLayers, float_t distance = 1.0f);
 
         void Tick(float_t dt);
 

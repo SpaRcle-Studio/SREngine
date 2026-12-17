@@ -127,7 +127,7 @@ namespace SR_AUDIO_NS {
             return nullptr;
         }
 
-        auto&& pStream = std::make_shared<OGGVorbisDataProvider>(m_data, true);
+        IWaveDataProvider::Ptr pStream = new OGGVorbisDataProvider(m_data, true);
         return pStream->CanCreateStream() ? pStream : nullptr;
     }
 

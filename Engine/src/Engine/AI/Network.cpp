@@ -46,13 +46,13 @@ namespace SpaRcle::AI {
         return m_neurons.At(id);
     }
 
-    NeuralNetwork::Ptr NeuralNetwork::GenerateNetwork(uint32_t inputCount, uint32_t outputCount, const std::vector<uint32_t>& hiddenLayers, float_t distance) {
+    NeuralNetwork::Ptr NeuralNetwork::GenerateNetwork(uint32_t inputCount, uint32_t outputCount, const SR_UTILS_NS::Vector<uint32_t>& hiddenLayers, float_t distance) {
         SR_TRACY_ZONE;
 
         auto&& pNetwork = NeuralNetwork::MakeShared();
-        std::vector<NeuronId> previousLayer;
+        SR_UTILS_NS::Vector<NeuronId> previousLayer;
 
-        auto placeLayerAsCenteredGrid = [&](uint32_t count, float_t layerY, std::vector<NeuronId>& outIds) {
+        auto placeLayerAsCenteredGrid = [&](uint32_t count, float_t layerY, SR_UTILS_NS::Vector<NeuronId>& outIds) {
             outIds.clear();
             if (count == 0) return;
 
@@ -87,7 +87,7 @@ namespace SpaRcle::AI {
 
         // скрытые слои — индекс 1..hiddenLayers.size()
         for (size_t layerIdx = 0; layerIdx < hiddenLayers.size(); ++layerIdx) {
-            std::vector<NeuronId> currentLayer;
+            SR_UTILS_NS::Vector<NeuronId> currentLayer;
             float_t layerY = static_cast<float_t>(layerIdx + 1) * distance;
             placeLayerAsCenteredGrid(hiddenLayers[layerIdx], layerY, currentLayer);
 
@@ -103,7 +103,7 @@ namespace SpaRcle::AI {
 
         // выходной слой — индекс hiddenLayers.size() + 1 (вверху)
         {
-            std::vector<NeuronId> outputLayer;
+            SR_UTILS_NS::Vector<NeuronId> outputLayer;
             float_t layerY = static_cast<float_t>(hiddenLayers.size() + 1) * distance;
             placeLayerAsCenteredGrid(outputCount, layerY, outputLayer);
 

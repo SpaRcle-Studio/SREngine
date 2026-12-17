@@ -29,8 +29,8 @@ namespace SR_CORE_GUI_NS {
 }
 
 namespace SR_CORE_NS::Commands {
-    SR_MAYBE_UNUSED SR_NODISCARD static std::unique_ptr<SR_UTILS_NS::ISerializer> CreateSerializer() {
-        auto&& pSerializer = std::make_unique<SR_UTILS_NS::SRASerializer>();
+    SR_MAYBE_UNUSED SR_NODISCARD static SR_UTILS_NS::ISerializer::UniquePtr CreateSerializer() {
+        auto&& pSerializer = new SR_UTILS_NS::SRASerializer();
         pSerializer->SetWriteDefaults(true);
         return pSerializer;
     }

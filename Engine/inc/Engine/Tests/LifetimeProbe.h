@@ -56,6 +56,20 @@ namespace SR_CORE_NS::Tests {
         int32_t m_value = 0;
 
     };
+
+    class DerivedLifetimeProbe final : public LifetimeProbe {
+    public:
+        DerivedLifetimeProbe(int32_t* pCounter, int32_t value, SR_UTILS_NS::String name)
+            : LifetimeProbe(pCounter, value)
+            , m_name(std::move(name))
+        { }
+
+        SR_NODISCARD const SR_UTILS_NS::String& GetName() const noexcept { return m_name; }
+
+    private:
+        SR_UTILS_NS::String m_name;
+
+    };
 }
 
 #endif //SR_ENGINE_TESTS_LIFETIME_PROBE_H

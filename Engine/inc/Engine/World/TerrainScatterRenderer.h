@@ -9,6 +9,7 @@
 
 #include <Graphics/Types/IRenderComponent.h>
 
+#include <Utils/Types/Bitset.h>
 #include <Utils/Types/IRawMeshHolder.h>
 #include <Utils/Math/Vector4.h>
 
@@ -56,7 +57,7 @@ namespace SR_CORE_NS {
         void UseMaterial(SR_GTYPES_NS::Shader& shader) override;
         void UseModelMatrix(SR_GTYPES_NS::Shader& shader) override;
 
-        SR_NODISCARD std::optional<int32_t> GetIBO() const override;
+        SR_NODISCARD SR_UTILS_NS::Optional<int32_t> GetIBO() const override;
         SR_NODISCARD int32_t GetVirtualUBO() const override { return m_virtualUBO; }
         /// Отсечение делает TerrainScatter по чанкам, AABB объекта для набора инстансов не подходит
         SR_NODISCARD SR_GRAPH_NS::FrustumCullingType GetFrustumCullingType() const noexcept override { return SR_GRAPH_NS::FrustumCullingType::None; }
@@ -90,7 +91,7 @@ namespace SR_CORE_NS {
         /// Буфер инстансов нельзя удалить сразу: на него ссылаются закешированные командные буферы других кадров
         struct RetiredVBO {
             int32_t VBO = SR_ID_INVALID;
-            std::bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
+            SR_UTILS_NS::Bitset<SR_MAX_FRAMES_IN_FLIGHT> rebuiltFrames;
         };
         SR_UTILS_NS::Vector<RetiredVBO> m_retiredVBOs;
 

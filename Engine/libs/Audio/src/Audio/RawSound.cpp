@@ -25,7 +25,7 @@ namespace SR_AUDIO_NS {
             m_loadTaskId.Reset();
         }
 
-        m_dataProvider.reset();
+        m_dataProvider = nullptr;
         m_isStreaming = false;
         m_dataState.store(DataState::Loading, std::memory_order_release);
         m_metaInfo = RawSoundMetaInfo();
@@ -103,8 +103,8 @@ namespace SR_AUDIO_NS {
 
         streaming = false;
 
-        auto&& dataBlob = SR_UTILS_NS::FileSystem::ReadFileAsBlob(path);
-        if (!dataBlob || dataBlob->empty()) {
+        const RawSoundDataPtr dataBlob = new RawSoundBlob();
+        if (!SR_UTILS_NS::FileSystem::ReadFile(path, *dataBlob) || dataBlob->empty()) {
             SR_ERROR("RawSound::LoadDataProvider() : cannot read file!\n\tPath: {}", path.ToString());
             return nullptr;
         }
@@ -145,7 +145,7 @@ namespace SR_AUDIO_NS {
 
     const uint8_t* RawSound::GetBufferData() const {
         if (m_dataProvider) {
-            return m_dataProvider.get()->GetWaveData();
+            return m_dataProvider->GetWaveData();
         }
 
         return nullptr;

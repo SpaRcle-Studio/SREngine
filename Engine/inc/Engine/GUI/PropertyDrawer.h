@@ -214,7 +214,7 @@ namespace SR_CORE_GUI_NS {
 
     private:
         PropertyDrawerBase::Ptr m_valueDrawer;
-        std::optional<PropertyDrawerContext> m_valueContext;
+        SR_UTILS_NS::Optional<PropertyDrawerContext> m_valueContext;
 
     };
 

@@ -16,7 +16,7 @@ namespace SR_PTYPES_NS {
         ~PhysXCollisionShape() override;
 
     public:
-        std::optional<bool> UpdateShape() override;
+        SR_UTILS_NS::Optional<bool> UpdateShape() override;
         bool UpdateMatrix() override;
 
         SR_NODISCARD physx::PxMaterial* GetMaterial() const;

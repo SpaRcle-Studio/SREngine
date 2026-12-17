@@ -127,7 +127,7 @@ namespace SR_CORE_GUI_NS {
             return IsBoundsEditValid();
         }
 
-        std::optional<bool> is2D;
+        SR_UTILS_NS::Optional<bool> is2D;
 
         for (auto pSceneObject : m_hierarchy->GetSelected()) {
             if (!pSceneObject) {
@@ -249,7 +249,7 @@ namespace SR_CORE_GUI_NS {
 
             auto&& pSerializer = SR_CORE_NS::Commands::CreateSerializer();
             SR_UTILS_NS::Serialization::Save(*pSerializer, pGameObject->GetTransform(), SR_UTILS_NS::COMMAND_DATA_ID);
-            m_pSerializers.emplace_back(std::make_pair(pGameObject->GetEntityId(), std::move(pSerializer)));
+            m_pSerializers.emplace_back(pGameObject->GetEntityId(), std::move(pSerializer));
         }
 
         m_holding = true;
@@ -265,7 +265,7 @@ namespace SR_CORE_GUI_NS {
                 auto&& pCmd = new SR_CORE_NS::Commands::ComponentChange(pEngine, m_boundsComponent, std::move(m_boundsSerializer));
                 pEngine->GetCmdManager()->Store(pCmd);
             }
-            m_boundsSerializer.reset();
+            m_boundsSerializer.Reset();
             Super::EndGizmo();
             return;
         }
@@ -405,7 +405,7 @@ namespace SR_CORE_GUI_NS {
 
         m_boundsComponent = pComponent;
         m_boundsProperty = pProperty;
-        m_boundsSerializer.reset();
+        m_boundsSerializer.Reset();
 
         SetOperation(SR_GRAPH_UI_NS::GizmoOperation::Bounds);
     }
@@ -415,7 +415,7 @@ namespace SR_CORE_GUI_NS {
 
         m_boundsComponent = nullptr;
         m_boundsProperty = nullptr;
-        m_boundsSerializer.reset();
+        m_boundsSerializer.Reset();
 
         if (wasBoundsMode) {
             SetOperation(m_operationBeforeBounds);

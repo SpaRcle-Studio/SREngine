@@ -31,10 +31,10 @@ namespace SR_AUDIO_NS {
         int32_t m_bitsPerSample;
     };
 
-    class IWaveDataProvider : public SR_UTILS_NS::NonCopyable
+    class IWaveDataProvider : public SR_HTYPES_NS::RefObject<IWaveDataProvider>, public SR_UTILS_NS::NonCopyable
     {
     public:
-        using Ptr = std::shared_ptr<IWaveDataProvider>;
+        using Ptr = SR_HTYPES_NS::Ref<IWaveDataProvider>;
 
     public:
         ~IWaveDataProvider() override = default;
