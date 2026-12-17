@@ -500,7 +500,7 @@ namespace SR_CORE_GUI_NS {
 
         auto&& pMarshal = new SR_HTYPES_NS::Marshal();
 
-        pMarshal->Write<std::string>(scenePath.ToString());
+        pMarshal->Write<SR_UTILS_NS::String>(scenePath.ToString());
         pMarshal->Save(m_cachedScenePath.ToString());
 
         SR_SAFE_DELETE_PTR(pMarshal);

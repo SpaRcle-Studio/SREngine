@@ -176,7 +176,7 @@ namespace SR_SCRIPTING_NS {
     }
 
     bool CppCompiler::InstallMinGW() {
-        std::string url = "https://github.com/brechtsanders/winlibs_mingw/releases/download/14.2.0posix-19.1.7-12.0.0-msvcrt-r3/winlibs-x86_64-posix-seh-gcc-14.2.0-mingw-w64msvcrt-12.0.0-r3.zip";
+        SR_UTILS_NS::String url = "https://github.com/brechtsanders/winlibs_mingw/releases/download/14.2.0posix-19.1.7-12.0.0-msvcrt-r3/winlibs-x86_64-posix-seh-gcc-14.2.0-mingw-w64msvcrt-12.0.0-r3.zip";
 
         auto&& cache = SR_UTILS_NS::ResourceManager::Instance().GetCachePath();
         auto&& zipFile = cache.Concat("mingw.zip");
@@ -232,10 +232,10 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        std::string outModulePath = context.outFolder.Concat(context.moduleName).ToString();
-        std::string outPdbPath = context.outFolder.Concat(context.moduleName).ToString() + ".pdb";
+        SR_UTILS_NS::String outModulePath = context.outFolder.Concat(context.moduleName).ToString();
+        SR_UTILS_NS::String outPdbPath = context.outFolder.Concat(context.moduleName).ToString() + ".pdb";
 
-        std::string customArgs;
+        SR_UTILS_NS::String customArgs;
 
         if (m_settings.compilerType == CppCompilerType::MSVC) {
             customArgs += "-nologo /std:c++20 /EHsc ";
@@ -403,20 +403,20 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        std::string outArgs;
+        SR_UTILS_NS::String outArgs;
 
         if (m_settings.compilerType == CppCompilerType::MSVC) {
             outArgs += "/Fe\"" + outModulePath + "\" ";
             outArgs += "/Fo\"" + context.outFolder.Concat(context.moduleName).ToString() + "\" ";
 
-            std::string compilerPdbPath = context.outFolder.Concat(context.moduleName).ToString() + "_compiler.pdb";
+            SR_UTILS_NS::String compilerPdbPath = context.outFolder.Concat(context.moduleName).ToString() + "_compiler.pdb";
             outArgs += "/Fd\"" + compilerPdbPath + "\" ";
 
-            std::string msvcInclude = m_settings.compilerPath.GetPrevious().GetPrevious().GetPrevious().GetPrevious().Concat("include").ToString();
+            SR_UTILS_NS::String msvcInclude = m_settings.compilerPath.GetPrevious().GetPrevious().GetPrevious().GetPrevious().Concat("include").ToString();
             includePaths += "/I\"" + msvcInclude + "\" ";
 
-            std::string windowsKitsUmLibs;
-            std::string windowsKitsUcrtLibs;
+            SR_UTILS_NS::String windowsKitsUmLibs;
+            SR_UTILS_NS::String windowsKitsUcrtLibs;
 
             if (!m_windowsSDKVersion.empty()) {
                 includePaths += "/I\"" + m_windowsSDKPath.Concat("Include").Concat(m_windowsSDKVersion).Concat("ucrt").ToString() + "\" ";
@@ -426,7 +426,7 @@ namespace SR_SCRIPTING_NS {
                 windowsKitsUcrtLibs = m_windowsSDKLibPath.Concat("ucrt/x64").ToString();
             }
 
-            std::string msvcLibs = m_settings.compilerPath.GetPrevious().GetPrevious().GetPrevious().GetPrevious().Concat("lib/x64").ToString();
+            SR_UTILS_NS::String msvcLibs = m_settings.compilerPath.GetPrevious().GetPrevious().GetPrevious().GetPrevious().Concat("lib/x64").ToString();
 
             sourceFiles += " \"{}/OLDNAMES.lib\" "_format(msvcLibs);
             sourceFiles += " \"{}/kernel32.lib\" "_format(windowsKitsUmLibs);
@@ -479,7 +479,7 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
-        std::string command = "{} {} {} {} {}"_format(
+        SR_UTILS_NS::String command = "{} {} {} {} {}"_format(
             m_settings.compilerPath, customArgs, outArgs, sourceFiles, includePaths
         );
 

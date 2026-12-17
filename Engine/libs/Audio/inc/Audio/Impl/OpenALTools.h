@@ -15,26 +15,6 @@ namespace SR_AUDIO_NS {
     typedef struct ALfVec3 { ALfloat vec3[3]; } ALfVec3;
     typedef struct ALfVec6 { ALfloat vec6[6]; } ALfVec6;
 
-    /*bool get_available_devices(std::vector<std::string>& devicesVec, ALCdevice* device)
-    {
-        const ALCchar* devices;
-        if(!alcCall(alcGetString, devices, device, nullptr, ALC_DEVICE_SPECIFIER))
-            return false;
-
-        const char* ptr = devices;
-
-        devicesVec.clear();
-
-        do
-        {
-            devicesVec.push_back(std::string(ptr));
-            ptr += devicesVec.back().size() + 1;
-        }
-        while(*(ptr + 1) != '\0');
-
-        return true;
-    }*/
-
     ListenerDistanceModel ALDistanceModelToDistanceModel(ALenum distanceModel);
     ALenum DistanceModelToALDistanceModel(ListenerDistanceModel distanceModel);
 

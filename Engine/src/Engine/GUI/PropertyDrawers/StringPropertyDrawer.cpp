@@ -57,7 +57,7 @@ namespace SR_CORE_GUI_NS {
             if (auto&& pStringView = value.Cast<SR_UTILS_NS::StringView>()) {
                 /// read only
                 if (pStringView->empty()) {
-                    static std::string emptyString = " "; /// imgui will assert if empty string is passed
+                    static SR_UTILS_NS::String emptyString = " "; /// imgui will assert if empty string is passed
                     SR_IMMEDIATE_GUI_NS::InputText("##Input", emptyString.data(), emptyString.size(), SR_IMMEDIATE_GUI_NS::InputTextFlags::ReadOnly);
                 }
                 else {
@@ -94,9 +94,7 @@ namespace SR_CORE_GUI_NS {
                 }
 
                 if (SR_IMMEDIATE_GUI_NS::IsItemDeactivatedAfterEdit()) {
-                    std::u32string unicodeText;
-                    SR_UTILS_NS::Localization::UtfToUtf<char32_t, char>(unicodeText, m_buffer);
-                    SetPropertyDrawerMappedValue(context, feedback, pUnicodeString, SR_UTILS_NS::UnicodeString(unicodeText));
+                    SetPropertyDrawerMappedValue(context, feedback, pUnicodeString, SR_UTILS_NS::UnicodeString(m_buffer));
                 }
             }
             else {

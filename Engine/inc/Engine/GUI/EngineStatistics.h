@@ -50,7 +50,7 @@ namespace SR_CORE_NS::GUI {
         static constexpr uint32_t m_framerateHistorySize = 1001;
         static constexpr uint32_t m_exposureHistorySize = 1001;
 
-        std::string m_stringCache;
+        SR_UTILS_NS::String m_stringCache;
         bool m_showShaderMacros = false;
         bool m_showShaderPrograms = false;
         bool m_showUnusedShaders = false;

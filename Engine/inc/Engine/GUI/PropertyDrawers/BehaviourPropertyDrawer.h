@@ -20,7 +20,7 @@ namespace SR_CORE_GUI_NS {
 
     private:
         SR_UTILS_NS::Subscription m_moduleReloadSubscription;
-        std::string m_searchBuffer;
+        SR_UTILS_NS::String m_searchBuffer;
         bool m_comboOpened = false;
         ObjectPropertyDrawer::Ptr m_pObjectPropertyDrawer;
 

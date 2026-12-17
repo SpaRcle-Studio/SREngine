@@ -91,7 +91,7 @@ namespace SR_AUDIO_NS {
                     message += "ALC_OUT_OF_MEMORY: an unknown enum value was passed to an OpenAL function";
                     break;
                 default:
-                    message += "UNKNOWN ALC ERROR: " + std::to_string(error);
+                    message += SR_FORMAT("UNKNOWN ALC ERROR: {}", error);
             }
 
             SR_ERROR(message);
@@ -122,7 +122,7 @@ namespace SR_AUDIO_NS {
                     message += "AL_OUT_OF_MEMORY: the requested operation resulted in OpenAL running out of memory";
                     break;
                 default:
-                    message += "UNKNOWN AL ERROR: " + std::to_string(error);
+                    message += SR_FORMAT("UNKNOWN AL ERROR: {}", error);
             }
 
             SR_ERROR(message);

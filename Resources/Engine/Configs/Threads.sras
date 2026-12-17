@@ -35,10 +35,6 @@ use tabs: true
 										10-k:i
 											11-o:d
 												12-v:name
-													13-s:ChunkSystemState
-										10-k:i
-											11-o:d
-												12-v:name
 													13-s:SceneUpdateState
 										10-k:i
 											11-o:d
@@ -110,10 +106,6 @@ use tabs: true
 										10-k:i
 											11-o:d
 												12-v:name
-													13-s:ChunkSystemState
-										10-k:i
-											11-o:d
-												12-v:name
 													13-s:SceneUpdateState
 										10-k:i
 											11-o:d
@@ -162,10 +154,6 @@ use tabs: true
 											11-o:d
 												12-v:name
 													13-s:PrepareState
-										10-k:i
-											11-o:d
-												12-v:name
-													13-s:ChunkSystemState
 										10-k:i
 											11-o:d
 												12-v:name

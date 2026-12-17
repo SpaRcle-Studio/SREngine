@@ -587,9 +587,6 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern bool ImageButtonInternal(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags);
         SR_IMMEDIATE_GUI_DLL_API extern bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags);
         SR_IMMEDIATE_GUI_DLL_API extern bool CollapsingHeader(SR_UTILS_NS::StringView label, TreeNodeFlags flags = TreeNodeFlags::CollapsingHeader);
-        SR_IMMEDIATE_GUI_DLL_API extern void DrawMultiLineTextOnCenter(const std::string& text);
-        SR_IMMEDIATE_GUI_DLL_API extern void DrawMultiLineTextOnCenter(const std::string& text, const SR_MATH_NS::FColor& color);
-        SR_IMMEDIATE_GUI_DLL_API extern void DrawTextOnCenter(const std::string& text, const SR_MATH_NS::FColor& color = SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
         SR_IMMEDIATE_GUI_DLL_API extern int ImTextCharToUtf8(char* buf, int32_t bufSize, uint32_t c);
         SR_IMMEDIATE_GUI_DLL_API extern SR_MATH_NS::FVector2 DrawTexture(const void* pDescriptor, const SR_MATH_NS::FVector2& size, bool imposition);
         SR_IMMEDIATE_GUI_DLL_API extern SR_MATH_NS::FVector2 DrawImage(void* user_texture_id, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& uv0, const SR_MATH_NS::FVector2& uv1, const SR_MATH_NS::FColor& tint_col, const SR_MATH_NS::FColor& border_col, bool imposition);
@@ -628,10 +625,9 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern void AddText(void* pDrawList, const SR_MATH_NS::FVector2& pos, uint32_t color, const char* text);
         SR_IMMEDIATE_GUI_DLL_API extern void AddImage(void* pDrawList, void* pDescriptor, const SR_MATH_NS::FVector2& min, const SR_MATH_NS::FVector2& max);
         SR_IMMEDIATE_GUI_DLL_API extern void CloseCurrentPopup();
-        SR_IMMEDIATE_GUI_DLL_API extern bool InputText(const char* label, std::string* str, InputTextFlags flags = InputTextFlags::None);
         SR_IMMEDIATE_GUI_DLL_API extern bool InputText(const char* label, SR_UTILS_NS::String* str, InputTextFlags flags = InputTextFlags::None);
         SR_IMMEDIATE_GUI_DLL_API extern bool InputText(const char* label, char* str, size_t strSize, InputTextFlags flags = InputTextFlags::None);
-        SR_IMMEDIATE_GUI_DLL_API extern bool InputTextMultiline(const char* label, std::string* str, const SR_MATH_NS::FVector2& size, InputTextFlags flags = InputTextFlags::None);
+        SR_IMMEDIATE_GUI_DLL_API extern bool InputTextMultiline(const char* label, SR_UTILS_NS::String* str, const SR_MATH_NS::FVector2& size, InputTextFlags flags = InputTextFlags::None);
         SR_IMMEDIATE_GUI_DLL_API extern bool BeginMenu(const char* label);
         SR_IMMEDIATE_GUI_DLL_API extern bool MenuItem(const char* label);
         SR_IMMEDIATE_GUI_DLL_API extern bool MenuItem(const char* label, const char* shortcut, bool selected, bool enabled = true);
@@ -682,7 +678,6 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern float_t GetDeltaTime();
         SR_IMMEDIATE_GUI_DLL_API extern float_t GetFrameHeightWithSpacing();
 
-        SR_IMMEDIATE_GUI_DLL_API extern ImmediateDataType GetDataType(std::string_view type);
         SR_IMMEDIATE_GUI_DLL_API extern ImmediateDataType GetDataType(uint64_t size, bool isSigned, bool isIntegral);
         SR_IMMEDIATE_GUI_DLL_API extern ImmediateDataTypeUnion ReadDataType(void* pData, ImmediateDataType type);
         SR_IMMEDIATE_GUI_DLL_API extern ImmediateDataTypeUnion FloatToDataType(float_t value, ImmediateDataType type);

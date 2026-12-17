@@ -66,8 +66,6 @@ namespace SR_PHYSICS_UTILS_NS {
                 return physx::PxCombineMode::Enum::eAVERAGE;
         }
     }
-
-    PhysXPvdConnection* CreatePvdConnection(physx::PxFoundation* pFoundation, const std::string& ip, uint16_t port, uint32_t timeout);
 }
 
 #endif //SR_ENGINE_PHYSXUTILS_H

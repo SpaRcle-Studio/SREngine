@@ -15,7 +15,7 @@
 #include <Utils/DebugDraw.h>
 #include <Utils/Common/Features.h>
 #include <Utils/Common/ToString.h>
-#include <Utils/World/SceneCubeChunkLogic.h>
+#include <Utils/World/SceneLogic.h>
 #include <Utils/World/FloatingOrigin.h>
 #include <Utils/World/CelestialSystem.h>
 #include <Utils/Events/Broadcaster.h>
@@ -126,26 +126,6 @@ namespace SR_CORE_NS {
         if (pPhysicsScene) {
             pPhysicsScene->SetIsGameMode(gameMode);
         }
-    }
-
-    void EngineScene::UpdateChunkDebug() {
-        SR_TRACY_ZONE;
-
-        if (auto&& pEditor = pEngine->GetEditor(); !pEditor || !pEditor->Enabled()) {
-            return;
-        }
-
-        /// if (!EditorSettings::Instance().IsNeedDebugChunks()) {
-        ///     return;
-        /// }
-
-        if (!pScene) {
-            return;
-        }
-
-        //if (auto&& pLogic = pScene->GetLogicBase().DynamicCast<SR_WORLD_NS::SceneCubeChunkLogic>()) {
-        //    pLogic->UpdateDebug();
-        //}
     }
 
     void EngineScene::UpdateFrequency() {

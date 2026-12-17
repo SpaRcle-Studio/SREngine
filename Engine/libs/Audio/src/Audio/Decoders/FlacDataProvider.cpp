@@ -133,7 +133,7 @@ namespace SR_AUDIO_NS {
                 return;
             }
 
-            std::string msg;
+            SR_UTILS_NS::String msg;
             switch (status) {
                 case FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC: msg = "Lost sync"; break;
                 case FLAC__STREAM_DECODER_ERROR_STATUS_BAD_HEADER: msg = "Bad header"; break;

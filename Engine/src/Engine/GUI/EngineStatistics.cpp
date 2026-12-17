@@ -69,15 +69,12 @@ namespace SR_CORE_GUI_NS {
             auto&& drawResource = [=](SR_UTILS_NS::IResource& resource, uint32_t index) {
                 const bool isDestroyed = resource.IsDestroyed();
 
-                std::string node = SR_FORMAT("[{}] {} = {}", index, resource.GetResourceId().data(), resource.GetCountUses());
+                SR_UTILS_NS::String node = SR_FORMAT("[{}] {} = {}", index, resource.GetResourceId().data(), resource.GetCountUses());
 
                 if (isDestroyed) {
                     SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Text, SR_MATH_NS::FColor(1.f, 0.f, 0.f));
 
-                    std::stringstream stream;
-                    stream << std::fixed << std::setprecision(3) << static_cast<float>(SR_MAX(resource.GetLifetime(), 0) / SR_CLOCKS_PER_SEC);
-
-                    node.append(" (").append(stream.str()).append(")");
+                    SR_UTILS_NS::FormatTo(node, " ({:.3f})", static_cast<float_t>(SR_MAX(resource.GetLifetime(), 0) / SR_CLOCKS_PER_SEC));
                 }
 
                 SR_IMMEDIATE_GUI_NS::TreeNodeEx(&resource, SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithoutChild(), "%s", node.c_str());

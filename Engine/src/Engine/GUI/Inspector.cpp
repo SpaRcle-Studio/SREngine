@@ -98,7 +98,7 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::SameLine();
 
         SR_IMMEDIATE_GUI_NS::PushItemWidth(SR_IMMEDIATE_GUI_NS::GetContentRegionAvail().x + 2.f);
-        SR_THREAD_LOCAL static std::string buffer;
+        SR_THREAD_LOCAL static SR_UTILS_NS::String buffer;
         buffer = m_sceneObject->GetName().ToStringView();
         SR_IMMEDIATE_GUI_NS::InputText("##Name", &buffer);
         if (SR_IMMEDIATE_GUI_NS::IsItemDeactivatedAfterEdit()) {
@@ -147,7 +147,7 @@ namespace SR_CORE_GUI_NS {
     }
 
     void Inspector::InspectScene() {
-        std::string name = m_scene->GetName();
+        SR_UTILS_NS::String name = m_scene->GetName();
         SR_IMMEDIATE_GUI_NS::InputText("Name", &name, SR_IMMEDIATE_GUI_NS::InputTextFlags::ReadOnly);
 
         SR_IMMEDIATE_GUI_NS::Separator();

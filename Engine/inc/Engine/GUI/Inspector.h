@@ -64,7 +64,7 @@ namespace SR_CORE_GUI_NS {
         SR_NODISCARD PropertyDrawerContext CreateDrawerContext(SR_UTILS_NS::Reflection::Value* pValue);
 
     private:
-        std::string m_componentSearchBuffer;
+        SR_UTILS_NS::String m_componentSearchBuffer;
         bool m_componentSearchOpened = false;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_availableComponents;

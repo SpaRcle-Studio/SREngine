@@ -42,7 +42,6 @@ namespace SR_CORE_NS {
         void UpdateMainCamera();
         void Update(float_t dt);
         void SetSpeed(float_t speed);
-        void UpdateChunkDebug();
 
     private:
         void UpdateFrequency();

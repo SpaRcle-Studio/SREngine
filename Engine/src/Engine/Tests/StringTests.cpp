@@ -5,6 +5,10 @@
 #include <Engine/Tests/StringTests.h>
 
 #include <Utils/Common/LexicalCast.h>
+#include <Utils/Common/StringUtils.h>
+#include <Utils/Common/ToString.h>
+#include <Utils/Localization/Encoding.h>
+#include <Utils/Types/UnicodeString.h>
 
 #include <Codegen/StringTests.generated.hpp>
 
@@ -17,6 +21,8 @@ namespace SR_CORE_NS::Tests {
         if (!TestModification())     { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestOwnDataArguments()) { return SR_UTILS_NS::TestExecutionResult::Error; }
         if (!TestStringView())       { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestCodeUnitString())   { return SR_UTILS_NS::TestExecutionResult::Error; }
+        if (!TestToString())         { return SR_UTILS_NS::TestExecutionResult::Error; }
 
         return SR_UTILS_NS::TestExecutionResult::Success;
     }
@@ -141,6 +147,18 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        SR_UTILS_NS::String reserved;
+        reserved.reserve(16);
+        if (!reserved.empty() || reserved.c_str()[0] != '\0') {
+            SR_ERROR("StringTest::TestModification() : reserve must leave an empty null-terminated string!");
+            return false;
+        }
+
+        if (SR_UTILS_NS::String(3, '-') != "---" || !SR_UTILS_NS::String(0, '-').empty()) {
+            SR_ERROR("StringTest::TestModification() : wrong string of repeated characters!");
+            return false;
+        }
+
         return true;
     }
 
@@ -201,6 +219,69 @@ namespace SR_CORE_NS::Tests {
 
         if (view.substr(2, 1) != "b" || !view.substr(10).empty() || !view.starts_with("a,") || !view.ends_with(",c")) {
             SR_ERROR("StringTest::TestStringView() : wrong substr, starts_with or ends_with!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool StringTest::TestCodeUnitString() const {
+        SR_UTILS_NS::WideString wide;
+        if (!wide.empty() || wide.c_str()[0] != L'\0' || wide.begin() != wide.end() || wide != SR_UTILS_NS::WideString(L"")) {
+            SR_ERROR("StringTest::TestCodeUnitString() : an empty string must be null-terminated!");
+            return false;
+        }
+
+        wide = L"host";
+        wide += L"/path";
+        wide.push_back(L'?');
+        if (wide != L"host/path?" || wide.size() != 10 || wide.c_str()[10] != L'\0' || wide.find(L'/') != 4 || wide.find(L'/', 5) != SR_UTILS_NS::WideString::npos) {
+            SR_ERROR("StringTest::TestCodeUnitString() : wrong result of additions or find!");
+            return false;
+        }
+
+        wide.erase(wide.begin() + 4, wide.begin() + 9);
+        if (wide != L"host?" || wide.c_str()[5] != L'\0') {
+            SR_ERROR("StringTest::TestCodeUnitString() : wrong result of erase!");
+            return false;
+        }
+
+        const SR_UTILS_NS::String source = "Ab \xD0\x96 \xE2\x82\xAC \xF0\x9F\x98\x80";
+
+        const SR_UTILS_NS::UnicodeString unicode = source;
+        if (unicode.size() != 8 || unicode[3] != 0x0416 || unicode[5] != 0x20AC || unicode[7] != 0x1F600) {
+            SR_ERROR("StringTest::TestCodeUnitString() : wrong code points, count: {}", unicode.size());
+            return false;
+        }
+
+        SR_UTILS_NS::String restored;
+        SR_UTILS_NS::Localization::UtfToUtf<char, char32_t>(restored, unicode.View());
+        if (restored != source) {
+            SR_ERROR("StringTest::TestCodeUnitString() : UTF-32 was not restored to the same text: {}", restored);
+            return false;
+        }
+
+        SR_UTILS_NS::StringUtils::Instance().ConvertToWideString(source.data(), static_cast<uint32_t>(source.size()), wide);
+        SR_UTILS_NS::StringUtils::Instance().ConvertToUTF8(wide.data(), static_cast<uint32_t>(wide.size()), restored);
+        if (restored != source) {
+            SR_ERROR("StringTest::TestCodeUnitString() : the wide string was not restored to the same text: {}", restored);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool StringTest::TestToString() const {
+        if (SR_UTILS_NS::ToString(SR_INT32_MIN) != "-2147483648" || SR_UTILS_NS::ToString(SR_UINT64_MAX) != "18446744073709551615" || SR_UTILS_NS::ToString(static_cast<uint8_t>(65)) != "65") {
+            SR_ERROR("StringTest::TestToString() : wrong integer!");
+            return false;
+        }
+        if (SR_UTILS_NS::ToString(1.5f) != "1.500000" || SR_UTILS_NS::ToString(-0.25) != "-0.250000") {
+            SR_ERROR("StringTest::TestToString() : wrong floating point number!");
+            return false;
+        }
+        if (SR_MATH_NS::FVector2(1.f, -2.5f).ToString() != "(1.000000, -2.500000)" || SR_MATH_NS::IVector3(1, -2, 3).ToString() != "(1, -2, 3)") {
+            SR_ERROR("StringTest::TestToString() : wrong vector!");
             return false;
         }
 

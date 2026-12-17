@@ -186,21 +186,6 @@ namespace SR_IMMEDIATE_GUI_NS {
         ImGui::PopStyleVar(static_cast<int>(count));
     }
 
-    ImmediateDataType GetDataType(std::string_view type) {
-        static const SR_UTILS_NS::Map<std::string_view, ImmediateDataType> table = {
-            { "int", ImmediateDataType::Int32 },
-            { "int32", ImmediateDataType::Int32 },
-            { "uint32", ImmediateDataType::UInt32 },
-            { "unsigned int", ImmediateDataType::UInt32 },
-            { "float", ImmediateDataType::Float },
-            { "double", ImmediateDataType::Double }
-        };
-        if (auto it = table.find(type); it != table.end()) {
-            return it->second;
-        }
-        return ImmediateDataType::COUNT;
-    }
-
     ImmediateDataType GetDataType(uint64_t size, bool isSigned, bool isIntegral) {
         static const SR_UTILS_NS::Map<uint64_t, ImmediateDataType> signedTable = {
                 { 1, ImmediateDataType::Int8  },
@@ -526,59 +511,6 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImGui::Combo(label, current_item, items_separated_by_zeros);
     }
 
-    void DrawTextOnCenter(const std::string& text, ImVec4 color) {
-        const auto fontSize = ImGui::GetFontSize() * static_cast<float_t>(text.size()) / 2.f;
-        ImGui::SameLine(ImGui::GetWindowSize().x / 2 - fontSize + (fontSize / 2));
-        ImGui::TextColored(color, "%s", text.c_str());
-    }
-
-    void DrawMultiLineTextOnCenter(const std::string& text) {
-        const float_t winWidth = ImGui::GetWindowSize().x;
-        const float_t textWidth = ImGui::CalcTextSize(text.c_str()).x;
-
-        /// calculate the indentation that centers the text on one line, relative
-        /// to window left, regardless of the `ImGuiStyleVar_WindowPadding` value
-        float_t textIndentation = (winWidth - textWidth) * 0.5f;
-
-        /// if text is too long to be drawn on one line, `text_indentation` can
-        /// become too small or even negative, so we check a minimum indentation
-        float_t minIndentation = 20.0f;
-        if (textIndentation <= minIndentation) {
-            textIndentation = minIndentation;
-        }
-
-        ImGui::SameLine(textIndentation);
-        ImGui::PushTextWrapPos(winWidth - textIndentation);
-        ImGui::TextWrapped("%s", text.c_str());
-        ImGui::PopTextWrapPos();
-    }
-
-    void DrawMultiLineTextOnCenter(const std::string &text, ImVec4 color) {
-        const float_t winWidth = ImGui::GetWindowSize().x;
-        const float_t textWidth = ImGui::CalcTextSize(text.c_str()).x;
-
-        /// calculate the indentation that centers the text on one line, relative
-        /// to window left, regardless of the `ImGuiStyleVar_WindowPadding` value
-        float_t textIndentation = (winWidth - textWidth) * 0.5f;
-
-        /// if text is too long to be drawn on one line, `text_indentation` can
-        /// become too small or even negative, so we check a minimum indentation
-        float_t minIndentation = 20.0f;
-        if (textIndentation <= minIndentation) {
-            textIndentation = minIndentation;
-        }
-
-        ImGui::SameLine(textIndentation);
-
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        ImGui::PushTextWrapPos(winWidth - textIndentation);
-
-        ImGui::TextWrapped("%s", text.c_str());
-
-        ImGui::PopTextWrapPos();
-        ImGui::PopStyleColor();
-    }
-
     bool CollapsingHeader(SR_UTILS_NS::StringView label, TreeNodeFlags _flags) {
         ImGuiWindow* pWindow = ImGui::GetCurrentWindow();
         if (pWindow->SkipItems) {
@@ -817,18 +749,25 @@ namespace SR_IMMEDIATE_GUI_NS {
         ImGui::CloseCurrentPopup();
     }
 
-    bool InputText(const char* label, std::string* str, InputTextFlags flags) {
-        SR_TRACY_ZONE;
-        return ImGui::InputText(label, str, static_cast<ImGuiInputTextFlags>(flags));
+    static int ResizeInputTextBuffer(ImGuiInputTextCallbackData* pData) {
+        if (pData->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+            auto&& pString = static_cast<SR_UTILS_NS::String*>(pData->UserData);
+            pString->resize(static_cast<SR_UTILS_NS::SizeType>(pData->BufTextLen));
+            pData->Buf = pString->data();
+        }
+        return 0;
+    }
+
+    /// ImGui пишет прямо в буфер строки, поэтому он должен быть выделен и у пустой строки.
+    static void PrepareInputTextBuffer(SR_UTILS_NS::String& str) {
+        str.reserve(1);
     }
 
     bool InputText(const char* label, SR_UTILS_NS::String* str, InputTextFlags flags) {
         SR_TRACY_ZONE;
-        static std::string temp;
-        temp = *str;
-        const bool changed = ImGui::InputText(label, &temp, static_cast<ImGuiInputTextFlags>(flags));
-        *str = temp;
-        return changed;
+        PrepareInputTextBuffer(*str);
+        const ImGuiInputTextFlags inputFlags = static_cast<ImGuiInputTextFlags>(flags) | ImGuiInputTextFlags_CallbackResize;
+        return ImGui::InputText(label, str->data(), str->capacity() + 1, inputFlags, ResizeInputTextBuffer, str);
     }
 
     bool MenuItem(const char *label) {
@@ -1417,8 +1356,10 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImGui::InputText(label, str, strSize, static_cast<ImGuiInputTextFlags>(flags));
     }
 
-    bool InputTextMultiline(const char *label, std::string *str, const SR_MATH_NS::FVector2 &size, InputTextFlags flags) {
-        return ImGui::InputTextMultiline(label, str, F2ToImV2(size), static_cast<ImGuiInputTextFlags>(flags));
+    bool InputTextMultiline(const char* label, SR_UTILS_NS::String* str, const SR_MATH_NS::FVector2& size, InputTextFlags flags) {
+        PrepareInputTextBuffer(*str);
+        const ImGuiInputTextFlags inputFlags = static_cast<ImGuiInputTextFlags>(flags) | ImGuiInputTextFlags_CallbackResize;
+        return ImGui::InputTextMultiline(label, str->data(), str->capacity() + 1, F2ToImV2(size), inputFlags, ResizeInputTextBuffer, str);
     }
 
     void* FindWindowByName(const char *name) {
@@ -1831,9 +1772,6 @@ namespace SR_IMMEDIATE_GUI_NS {
     bool ImageButtonInternal(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2 &size, float_t framePadding, ButtonFlags flags) { return false; }
     bool ImageButton(std::string_view&& imageId, void* pDescriptor, const SR_MATH_NS::FVector2& size, float_t framePadding, ButtonFlags flags) { return false; }
     bool CollapsingHeader(SR_UTILS_NS::StringView label, TreeNodeFlags flags) { return false; }
-    void DrawMultiLineTextOnCenter(const std::string& text) { }
-    void DrawMultiLineTextOnCenter(const std::string& text, const SR_MATH_NS::FColor& color) { }
-    void DrawTextOnCenter(const std::string& text, const SR_MATH_NS::FColor& color) { }
     int ImTextCharToUtf8(char* buf, int32_t bufSize, uint32_t c) { return 0; }
     SR_MATH_NS::FVector2 DrawTexture(const void* pDescriptor, const SR_MATH_NS::FVector2& size, bool imposition) { return SR_MATH_NS::FVector2(0.0f, 0.0f); }
     SR_MATH_NS::FVector2 DrawImage(void* user_texture_id, const SR_MATH_NS::FVector2& size, const SR_MATH_NS::FVector2& uv0, const SR_MATH_NS::FVector2& uv1, const SR_MATH_NS::FColor& tint_col, const SR_MATH_NS::FColor& border_col, bool imposition) { return SR_MATH_NS::FVector2(0.0f, 0.0f); }
@@ -1871,9 +1809,9 @@ namespace SR_IMMEDIATE_GUI_NS {
     void OpenPopup(const char* str_id) { }
     void AddText(void* pDrawList, const SR_MATH_NS::FVector2& pos, uint32_t color, const char* text) { }
     void CloseCurrentPopup() { }
-    bool InputText(const char* label, std::string* str, InputTextFlags flags) { return false; }
+    bool InputText(const char* label, SR_UTILS_NS::String* str, InputTextFlags flags) { return false; }
     bool InputText(const char* label, char* str, size_t strSize, InputTextFlags flags) { return false; }
-    bool InputTextMultiline(const char* label, std::string* str, const SR_MATH_NS::FVector2& size, InputTextFlags flags) { return false; }
+    bool InputTextMultiline(const char* label, SR_UTILS_NS::String* str, const SR_MATH_NS::FVector2& size, InputTextFlags flags) { return false; }
     bool BeginMenu(const char* label) { return false; }
     bool MenuItem(const char* label) { return false; }
     bool MenuItem(const char* label, const char* shortcut, bool selected, bool enabled) { return false; }
@@ -1921,7 +1859,6 @@ namespace SR_IMMEDIATE_GUI_NS {
     float_t GetFramerate() { return 0.f; }
     float_t GetDeltaTime() { return 0.f; }
     float_t GetFrameHeightWithSpacing() { return 0.f; }
-    ImmediateDataType GetDataType(std::string_view type) { return ImmediateDataType(); }
     ImmediateDataType GetDataType(uint64_t size, bool isSigned, bool isIntegral) { return ImmediateDataType(); }
     ImmediateDataTypeUnion ReadDataType(void* pData, ImmediateDataType type) { return ImmediateDataTypeUnion(); }
     ImmediateDataTypeUnion FloatToDataType(float_t value, ImmediateDataType type) { return ImmediateDataTypeUnion(); }

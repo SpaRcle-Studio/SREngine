@@ -32,7 +32,7 @@ namespace SR_CORE_GUI_NS {
 
     private:
         float_t m_scrollBarWidth = 0.0f;
-        std::string m_renderPresetsMemory;
+        SR_UTILS_NS::String m_renderPresetsMemory;
         SR_HTYPES_NS::SetVector<SR_UTILS_NS::StringAtom> m_renderPresets;
         int32_t m_activeRenderPreset = 0;
         SR_UTILS_NS::Subscription m_onRenderSettingsChanged;

@@ -215,11 +215,11 @@ namespace SR_CORE_GUI_NS {
             SR_UTILS_NS::StringAtom className;
         } m_droppedLinkPin;
 
-        std::string m_nameBuffer;
-        std::string m_objectBuffer;
-        std::string m_functionBuffer;
-        std::string m_castTypeBuffer;
-        std::string m_newVariableName;
+        SR_UTILS_NS::String m_nameBuffer;
+        SR_UTILS_NS::String m_objectBuffer;
+        SR_UTILS_NS::String m_functionBuffer;
+        SR_UTILS_NS::String m_castTypeBuffer;
+        SR_UTILS_NS::String m_newVariableName;
 
     };
 }

@@ -389,7 +389,7 @@ namespace SR_CORE_NS::Tests {
         }
 
         bool TestEmplace() {
-            SR_UTILS_NS::Map<int, std::string> map;
+            SR_UTILS_NS::Map<int, SR_UTILS_NS::String> map;
 
             auto [it1, ok1] = map.emplace(1, "hello");
             if (!ok1 || it1->second != "hello") {
@@ -753,7 +753,7 @@ namespace SR_CORE_NS::Tests {
         }
 
         bool TestEmplace() {
-            SR_UTILS_NS::Set<std::string> set;
+            SR_UTILS_NS::Set<SR_UTILS_NS::String> set;
 
             auto [it1, ok1] = set.emplace("hello");
             if (!ok1 || *it1 != "hello") {

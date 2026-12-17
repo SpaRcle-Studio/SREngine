@@ -14,7 +14,7 @@ namespace SR_CORE_GUI_NS {
         PropertyDrawerFeedback Draw(const PropertyDrawerContext& context) override;
 
     private:
-        std::string m_buffer;
+        SR_UTILS_NS::String m_buffer;
 
     };
 }
