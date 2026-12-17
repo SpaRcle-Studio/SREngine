@@ -216,7 +216,6 @@ endif()
 
 set(SR_PHYSICS_USE_BULLET3 OFF)
 set(SR_PHYSICS_USE_BOX2D OFF)
-set(EVO_VULKAN_STATIC_LIBRARY ON)
 set(SR_ICU ON)
 
 include(Engine/cmake/ModularBuild.cmake)

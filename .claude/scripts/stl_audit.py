@@ -35,6 +35,9 @@ def FindSourceRoots():
     for module in sorted(os.listdir(librariesDirectory)):
         roots += [(module, os.path.join(librariesDirectory, module, name)) for name in SOURCE_DIRECTORIES]
 
+    evoVulkanDirectory = os.path.join(librariesDirectory, "Graphics", "libs", "EvoVulkan")
+    roots += [("EvoVulkan", os.path.join(evoVulkanDirectory, name)) for name in SOURCE_DIRECTORIES]
+
     roots.append(("Platform", os.path.join(ROOT_DIRECTORY, "Platform", "Desktop")))
     return [(module, path) for module, path in roots if os.path.isdir(path)]
 
