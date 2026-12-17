@@ -503,6 +503,15 @@ namespace SR_IMMEDIATE_GUI_NS {
                 EnsurePolledInputSubscribed();
                 ImGuiIO& io = ImGui::GetIO();
                 io.BackendPlatformName = "imgui_impl_wayland_custom";
+                ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+                platformIO.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
+                    static SR_UTILS_NS::String text;
+                    text = SR_PLATFORM_NS::GetClipboardText();
+                    return text.c_str();
+                };
+                platformIO.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) {
+                    SR_PLATFORM_NS::TextToClipboard(text ? text : "");
+                };
                 return true;
             }
         #elif defined(SR_EMSCRIPTEN)
@@ -551,6 +560,8 @@ namespace SR_IMMEDIATE_GUI_NS {
                 g_inputTextSubscription = SR_UTILS_NS::Subscription();
                 g_inputTextEvents.clear();
                 g_polledInputInitialized = false;
+                ImGui::GetPlatformIO().Platform_GetClipboardTextFn = nullptr;
+                ImGui::GetPlatformIO().Platform_SetClipboardTextFn = nullptr;
                 break;
         #elif defined(SR_EMSCRIPTEN)
             case PlatformBackend::Emscripten:
