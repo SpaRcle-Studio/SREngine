@@ -47,12 +47,16 @@ namespace SR_CORE_NS::Tests {
         russian.SetFallback(&english);
 
         if (!english.AddMessages(R"({ "item": { "stick": "Stick" }, "only": { "english": "English {item}" } })", "en") ||
-            !russian.AddMessages(R"({ "item": { "stick": "Палка", "stick.acc": "палку", "stick.gender": "f", "stone": "Камень" }, "add": "Добавить {item.acc}" })", "ru")) {
+            !russian.AddMessages(R"({ "item": { "stick": "Палка", "stick.acc": "палку", "stick.gender": "f", "stone": "Камень" }, "add": "Добавить {item.acc}",
+                "pair": "{first} и {second}", "pair.acc": "{first.acc} и {second.acc}", "pair.gender": "{first.gender}" })", "ru")) {
             return false;
         }
 
-        const std::array<SR_UTILS_NS::Localization::MessageArgument, 5> arguments = {{
-            { "item", "@item.stick" }, { "stone", "@item.stone" }, { "name", "Igor" }, { "distance", "1384400.25" }, { "broken", "@nothing" }
+        const std::array<SR_UTILS_NS::Localization::MessageArgument, 8> arguments = {{
+            { "item", "@item.stick" }, { "stone", "@item.stone" }, { "name", "Igor" }, { "distance", "1384400.25" }, { "broken", "@nothing" },
+            { "pair", "@pair(first=@item.stick,second=@item.stone)" },
+            { "nested", "@pair(first=@pair(first=@item.stone,second=1),second=@item.stick)" },
+            { "brokenPair", "@nothing(first=1)" }
         }};
 
         bool isSuccess = Check(russian, "{name}: {item}", arguments, "Igor: Палка");
@@ -61,6 +65,10 @@ namespace SR_CORE_NS::Tests {
         isSuccess = Check(russian, "{stone.acc}", arguments, "Камень") && isSuccess;
         isSuccess = Check(russian, "{item.gender, select, f{погасла} other{погас}}", arguments, "погасла") && isSuccess;
         isSuccess = Check(russian, "{stone.gender, select, f{погасла} other{погас}}", arguments, "погас") && isSuccess;
+        isSuccess = Check(russian, "{pair}, {pair.acc}, {name}", arguments, "Палка и Камень, палку и Камень, Igor") && isSuccess;
+        isSuccess = Check(russian, "{nested}", arguments, "Камень и 1 и Палка") && isSuccess;
+        isSuccess = Check(russian, "{pair.gender, select, f{погасла} other{погас}}", arguments, "погасла") && isSuccess;
+        isSuccess = Check(russian, "{brokenPair}", arguments, "@nothing(first=1)") && isSuccess;
         isSuccess = Check(russian, "{distance, number, 1} / {distance, number}", arguments, "1 384 400,2 / 1 384 400,25") && isSuccess;
         isSuccess = Check(english, "{distance, number, 0}", arguments, "1,384,400") && isSuccess;
         isSuccess = Check(russian, "\\{name\\} {unknown} {broken} # }", arguments, "{name} {unknown} @nothing # }") && isSuccess;
