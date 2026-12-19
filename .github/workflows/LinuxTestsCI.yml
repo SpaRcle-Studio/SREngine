@@ -12,9 +12,17 @@ jobs:
   TestsLinuxReleaseMonolithic:
     name: Linux Release Monolithic Tests.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: CI/retry.sh
+          sparse-checkout-cone-mode: false
+
       - name: Install runtime dependencies
+        timeout-minutes: 10
         run: |
           # Use independent DNS domains before the default Ubuntu mirrors.
           # Without priorities apt picks mirrors in random order; the separator must be a tab.
@@ -24,15 +32,16 @@ jobs:
             https://security.ubuntu.com/ubuntu/ 3 \
             | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
           sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null <<'EOF'
-          Acquire::Retries "5";
+          Acquire::Retries "3";
           Acquire::http::Timeout "30";
           Acquire::https::Timeout "30";
           APT::Update::Error-Mode "any";
           EOF
           # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
           grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
-          sudo apt-get update
-          sudo apt-get install -y libtbb-dev
+          # Acquire timeouts do not catch a connection that trickles data, so apt can hang indefinitely.
+          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
+          bash CI/retry.sh sudo apt-get install -y libtbb-dev
 
       - name: Download Release Monolithic build
         uses: actions/download-artifact@v4
