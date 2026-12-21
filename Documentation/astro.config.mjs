@@ -49,6 +49,16 @@ export default defineConfig({
 					translations: { ru: 'Начало работы' },
 					items: [
 						{ slug: 'getting-started/installation' },
+						{ slug: 'getting-started/first-project' },
+						{ slug: 'getting-started/editor-overview' },
+						{ slug: 'getting-started/first-scene-and-script' },
+						{ slug: 'getting-started/exporting-a-game' },
+					],
+				},
+				{
+					label: 'Building from source',
+					translations: { ru: 'Сборка из исходников' },
+					items: [
 						{ slug: 'getting-started/building-windows' },
 						{ slug: 'getting-started/building-linux' },
 					],

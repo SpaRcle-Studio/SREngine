@@ -1,0 +1,57 @@
+---
+title: Editor overview
+description: Windows of the SpaRcle Engine editor, scene navigation and play mode.
+---
+
+import { Image } from 'astro:assets';
+import editor from '../../../assets/editor-overview.webp';
+
+<Image src={editor} alt="The editor with the Hierarchy, Scene, Inspector, Assets and Settings windows" />
+
+## Windows
+
+| Window | What it does |
+|---|---|
+| **Hierarchy** | Objects of the open scene. Above the list are the play buttons and the path of the scene. Right-click the list to create objects. <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> and <kbd>Delete</kbd> copy, paste and delete the selected objects. |
+| **Scene** | View of the scene through the editor camera. Click an object to select it and move it with the gizmo. |
+| **Inspector** | Transform and components of the selected object. Right-click the empty space under the components to add a component. |
+| **Assets** | Files of the `Resources` folder. The context menu can open the folder in the system file manager, copy the path of a file or delete it. **Create asset** creates materials and other engine assets. |
+| **Asset inspector** | Properties of the selected file: a material, a texture, the project settings. |
+| **Settings** | Graphics settings (shadows, SSAO, bloom and others) and editor options. |
+| **Engine statistics** | Frame time and engine counters. |
+
+Windows can be docked and moved. **Window → Layout → Reset to Default** restores the default layout; the **Window** menu also opens the Flux and Animation editors and other windows.
+
+## Main menu
+
+- **File** — scenes (New, Open, Save, Save As), projects, **Build Game...** and exit.
+- **Editor** — creating objects: primitives (**Instantiate → Cube** and others), cameras and the sky (**Render**), lights (**Lights**), terrain (**World**), UI elements (**UI**) and models from files (**Instance from file**).
+- **Tools** — Assets Store, engine settings, reloading scripts, clearing the shader cache, reloading the engine.
+- **Window** — editor windows and layouts.
+- **Help** — Welcome window, documentation, GitHub and Discord.
+
+## Moving around the scene
+
+| Action | Control |
+|---|---|
+| Look around | Hold the right mouse button and move the mouse |
+| Move | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> |
+| Down / up | <kbd>Q</kbd> / <kbd>E</kbd> |
+| Forward / back | Mouse wheel |
+| Pan | Hold the middle mouse button and move the mouse |
+
+The toolbar of the **Scene** window switches the gizmo: **T** moves, **R** rotates, **S** scales, **B** edits the bounds, **L** toggles local and global axes. Keys <kbd>1</kbd>–<kbd>4</kbd> select no gizmo, move, rotate and scale.
+
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes an action, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it.
+
+## Play mode
+
+The buttons above the Hierarchy run the scene:
+
+- **Play** saves the scene and runs it in the editor. Press it again to stop.
+- **Pause** freezes the simulation; while paused, the next button runs one frame.
+- **Game** runs the scene through the game camera instead of the editor camera.
+
+Changes made while the scene plays are not saved: **Stop** loads the scene as it was saved before **Play**.
+
+Next: [Your first scene and script](../first-scene-and-script/).
