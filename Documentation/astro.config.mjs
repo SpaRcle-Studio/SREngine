@@ -16,6 +16,10 @@ export default defineConfig({
 			description: 'Documentation of SpaRcle Engine, a cross-platform 2D/3D game engine in C++.',
 			logo: { src: './src/assets/logo.png' },
 			favicon: '/favicon.ico',
+			head: [
+				{ tag: 'link', attrs: { rel: 'icon', href: `${base}/favicon-light.ico`, media: '(prefers-color-scheme: dark)' } },
+				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: `${base}/apple-touch-icon.png` } },
+			],
 			defaultLocale: 'root',
 			locales: {
 				root: { label: 'English', lang: 'en' },
