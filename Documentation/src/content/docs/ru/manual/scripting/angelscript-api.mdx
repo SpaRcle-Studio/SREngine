@@ -1,0 +1,194 @@
+---
+title: API AngelScript
+description: Частые задачи в скриптах AngelScript - ввод, время, компоненты, трансформы, объекты, лог, строки, математика и производительность.
+sidebar:
+  order: 3
+---
+
+Здесь собраны вызовы, которые нужны чаще всего. Полный список типов и методов, доступных скриптам, — в `Resources/as.predefined` проекта: если метода там нет, скрипт его вызвать не может.
+
+## Синглтоны
+
+Сервисы движка — синглтоны. `Instance()` возвращает объект; чаще всего нужны `Input`, `Time`, `GameClock` и `Debug`. Получайте их в `Awake` и храните в приватных полях: каждый вызов `Instance()` идёт через рефлексию движка, а после перезагрузки скриптов хендлы становятся `null`.
+
+```angelscript
+private Input@ m_input;
+private Time@ m_time;
+
+void Awake()
+{
+    @m_input = Input::Instance();
+    @m_time = Time::Instance();
+}
+```
+
+## Ввод
+
+| Вызов | Что возвращает |
+|---|---|
+| `GetKey(KeyCode::W)` | `true`, пока клавиша зажата |
+| `GetKeyDown(KeyCode::Space)` / `GetKeyUp(...)` | `true` в кадре, когда клавишу нажали / отпустили |
+| `GetMouse(MouseCode::MouseLeft)`, `GetMouseDown(...)`, `GetMouseUp(...)` | То же для кнопок мыши |
+| `GetMousePos()` | Положение курсора, `FVector2` |
+| `GetMouseDrag()` | Сдвиг мыши с прошлого кадра, `FVector2` |
+| `GetMouseWheel()` | Шаги колеса, `int` |
+| `IsPlayMode()` | `true`, пока сцена запущена |
+
+Имена клавиш — в перечислении `KeyCode`: буквы `KeyCode::A`…`KeyCode::Z`, цифры `KeyCode::_0`…`KeyCode::_9`, `LShift`, `LCtrl`, `Escape`, `Enter`, стрелки `LeftArrow` и другие.
+
+Пока редактируется поле ввода интерфейса, оно захватывает клавиатуру: `GetKey*` возвращают `false`, а `IsKeyboardCaptured()` — `true`. Клавиши, которые должны работать во время ввода текста, читайте через `GetKeyDownRaw` и `GetKeyRaw`; набранный текст — `GetTextInput()`.
+
+Чтобы скрыть и захватить курсор, храните `CursorLock` в поле:
+
+```angelscript
+private CursorLock m_cursorLock;
+
+void Awake()
+{
+    m_cursorLock.SetLockMode(CursorLockMode::PlayMode);
+    m_cursorLock.Lock();
+}
+```
+
+## Время
+
+- `Update(float dt)` получает время кадра. В `FixedUpdate()` используйте `Time::Instance().FixedDeltaTime()`.
+- `Time::Instance().Count()` — счётчик кадров.
+- `GameClock::Instance()` — время игрового мира в секундах. Оно идёт, только пока сцена запущена, обнуляется при запуске, имеет свой масштаб (`SetTimeScale`) и паузу (`SetPaused`). Пауза останавливает только игровое время: кадры, физика и скрипты продолжают работать. То, что зависит от времени мира, например погоду или расписания, считайте от `GetTime()`, а не накапливайте по кадрам: тогда `SetTime` перематывает время правильно.
+
+## Компоненты
+
+Типизированный вызов ищет компонент по типу переданного хендла. Базовый тип находит и наследников, например `Rigidbody@` находит `Rigidbody3D`:
+
+```angelscript
+private Rigidbody3D@ m_body;
+
+void Awake()
+{
+    if (!gameObject.GetComponent(@m_body))
+        Debug::Instance().Warn("Jumper : the object has no Rigidbody3D");
+}
+
+void FixedUpdate()
+{
+    if (m_body !is null && Input::Instance().GetKeyDown(KeyCode::Space))
+        m_body.AddImpulse(FVector3(0.0f, 5.0f, 0.0f));
+}
+```
+
+- `GetOrCreateComponent(@handle)` добавляет компонент, если его на объекте нет.
+- Вызов со строкой возвращает `Component@`: `cast<Animator@>(gameObject.GetComponent("Animator"))`.
+- `component.SetEnabled(false)` выключает компонент, `GetGameObject()` возвращает его объект.
+
+### Другие поведения
+
+Тот же вызов находит скриптовый объект другого **Behaviour**: передайте хендл его класса, базового класса или интерфейса, который он реализует.
+
+```angelscript
+interface IDamageable
+{
+    void Damage(int amount);
+}
+
+class Health : ScriptBehaviour, IDamageable
+{
+    int health = 100;
+
+    void Damage(int amount)
+    {
+        health -= amount;
+        if (health <= 0)
+            gameObject.Destroy();
+    }
+}
+
+class Spikes : ScriptBehaviour
+{
+    EntityRef<GameObject> victim;
+
+    void Start()
+    {
+        GameObject@ victimObject = victim.get();
+        IDamageable@ damageable;
+        if (victimObject !is null && victimObject.GetComponent(@damageable))
+            damageable.Damage(10);
+    }
+}
+```
+
+`gameObject.GetComponent("Behaviour")` возвращает первый компонент **Behaviour** объекта как компонент движка; его `behaviourName` — имя класса.
+
+## Трансформы
+
+`transform` — трансформ объекта. Углы задаются в градусах.
+
+| Вызов | Что делает |
+|---|---|
+| `GetTranslation()` / `SetTranslation(v)` | Локальная позиция |
+| `GetGlobalTranslation()` / `SetGlobalTranslation(v)` | Позиция в мире |
+| `TranslateXYZ(x, y, z)` | Сдвигает объект |
+| `RotateXYZ(x, y, z)` | Поворачивает объект на углы |
+| `SetRotationXYZ(x, y, z)` / `GetRotation()` | Задаёт / возвращает поворот углами |
+| `SetQuaternion(q)` / `GetQuaternion()` | То же кватернионом |
+| `GetGlobalRotation()` | Поворот в мире, `Quaternion` |
+| `Forward()`, `Right()`, `Up()` | Направления объекта |
+| `TransformDirection(v)`, `InverseTransformDirection(v)`, `InverseTransformPoint(p)` | Перевод между локальным и мировым пространством |
+| `Follow(target, offset, factor)` | Подтягивает к другому трансформу со смещением |
+
+Трансформ другого объекта — `otherObject.GetTransform()`.
+
+## Объекты
+
+| Вызов | Что делает |
+|---|---|
+| `gameObject.CreateChild("Name")` | Создаёт дочерний объект |
+| `gameObject.GetOrCreateChild("Name")` | Возвращает дочерний объект с таким именем или создаёт его |
+| `gameObject.SetEnabled(false)` | Выключает объект; `OnDisable` придёт при следующем обновлении |
+| `gameObject.Destroy()` | Уничтожает объект |
+| `gameObject.GetName()`, `SetName(...)`, `GetParent()` | Имя и родитель |
+| `gameObject.GetScene().InstanceFromFile(Path("MyGame/Prefabs/Bullet.prefab"))` | Создаёт экземпляр префаба или модели, возвращает `SceneObject@` |
+| `gameObject.GetScene().GetMainCamera()` | Объект главной камеры |
+
+`SceneObject@` приводится к `GameObject@` через `cast<GameObject@>(sceneObject)`.
+
+## Лог
+
+```angelscript
+Debug@ debug = Debug::Instance();
+debug.Log("Inventory : loaded " + count + " items");
+debug.Warn("Inventory : slot is empty");
+debug.Error("Inventory : unknown item " + id);
+```
+
+Сообщения пишутся в лог движка. Начинайте их с имени класса, как в примере: лог общий для всех систем.
+
+## Строки
+
+Позиции и длины в `String` считаются в байтах UTF-8.
+
+- Склейка: `"Score: " + score` и `score + " points"` работают с целыми, `float` и `double`. `String::FromFloat(value, 2)` форматирует с заданной точностью.
+- Поиск: `find(text)` возвращает `-1`, если ничего не найдено; есть `contains`, `starts_with`, `ends_with`.
+- Изменение возвращает копию: `Trim()`, `Replace(from, to)`, `substr(begin, count)`, `ToLower()`, `ToUpper()`. Регистр надёжно меняется только у текста из ASCII.
+- Разбиение: `Split(",")` сохраняет пустые части; `SplitWords()` делит по пробелам; `String::Join(parts, ", ")` склеивает.
+- Числа: `IsNumber()`, `IsInteger()`, `ToInt(fallback)`, `ToFloat(fallback)`. Текст должен быть просто десятичным числом без пробелов, иначе возвращается `fallback`.
+- `Fnv1a64()` — хеш, одинаковый на всех платформах и при каждом запуске.
+
+## Математика
+
+- Векторы и цвета: `FVector2`, `FVector3`, `FVector4`, `Quaternion`, `FColor`. Конструкторы: `FVector3(1.0f, 2.0f, 3.0f)`, `FColor(1.0f, 0.5f, 0.0f)`.
+- Операторы `+ - * /`, `+=` и остальные, унарный `-` и `==`. Скаляр может стоять слева: `2.0f * direction`.
+- Методы: `Length()`, `Normalized()`, `Dot(b)`, `Cross(b)`, `Distance(p)`, `Lerp(to, t)`. `Normalized()` у нулевого вектора возвращает ноль.
+- Статические значения — через имя типа: `FVector3::Up()`, `FVector3::Zero()`, `Quaternion::Identity()`, `FColor::Red()`.
+- Повороты: `Quaternion::FromEulerAngles(FVector3(0.0f, yaw, 0.0f))` принимает градусы; `q * v` поворачивает вектор; `Quaternion::LookAt(direction)`.
+- Скаляры: `Math::Clamp`, `Math::Lerp`, `Math::LerpAngle`, `Math::Min`, `Math::Max`, `Math::Abs`, `Math::Sqrt`, `Math::Pow`, `Math::Sin`, `Math::Cos`, `Math::Atan2`, `Math::ToRad`, `Math::ToDeg`.
+
+## Производительность
+
+Сам код скрипта быстрый; время уходит на вызовы движка и выделения памяти.
+
+- Храните синглтоны и компоненты в полях. `Instance()`, `GetComponent` и методы, которые принимают или возвращают объекты движка, идут через рефлексию и стоят столько же, сколько сотни строк арифметики в скрипте. Вызовы у математических типов, строк и перечислений прямые.
+- В горячих циклах считайте на обычных `float`, а не создавайте векторы, а мелкие помощники вроде ограничения значения пишите прямо в скрипте.
+- Каждая копия или склейка непустой `String` выделяет память. Не собирайте строки каждый кадр. Дописывайте через `+=`, а не `s = s + x`. Присваивание в существующее строковое поле переиспользует его память.
+- Строку состояния сравнивайте с литералом на месте (`state == "Idle"`), а не возвращайте из метода новую `String`.
+- Структуры движка вроде `LayerMask` выделяются в куче при каждом создании, даже как локальная переменная. Создавайте их один раз и храните в полях.
+- `AudioSource.IsPlaying()` и `IsPaused()` ждут поток звука, иногда миллисекунду-две. Проверяйте их по событию, а не каждый кадр. Звук загружается в фоне: сразу после `Play()` `IsPlaying()` равно `false`, а `IsPending()` — `true`.

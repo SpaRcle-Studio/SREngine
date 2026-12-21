@@ -1,0 +1,152 @@
+---
+title: IK and retargeting
+description: Reach targets with two-bone IK, place feet on the ground and play clips of one skeleton on another.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+## Two-bone IK
+
+The **IK System** component (category **Animations**) bends a chain of three bones so that its end reaches a target: an arm reaching a handle, a leg standing on a step. It changes the rotations of the first two bones and keeps their lengths.
+
+| Field | Description |
+|---|---|
+| **Type** | Solver type. Use **TwoBone**: the component solves only this type. |
+| **Weight** | Blend between the animated pose (0) and the IK result (1). |
+| **Rotation Reference** | Object whose rotation is the frame of reference of the chain. Empty means the object of the component. |
+| **Root** | First bone of the chain: upper arm or thigh. |
+| **Mid** | Middle joint: forearm or shin. |
+| **Tip** | End of the chain: hand or foot. |
+| **Hint** | Optional object the middle joint bends towards: in front of the knee, behind the elbow. |
+| **Target** | Object the **Tip** reaches. |
+| **Smoothing** | How fast the result follows changes, per second. `0` applies the result at once. |
+| **Use Initial Rotations** | Solve from the rotations the bones had when the IK started, relative to **Rotation Reference**. |
+| **Root Angle Limit** / **Mid Angle Limit** | Largest angle in degrees the bone may turn away from its current direction. `0` means no limit. |
+| **Max Twist Change Per Frame** | Largest change of the twist of the chain per frame, in degrees. |
+| **Prevent Twist** | Keeps the bend plane from flipping between frames. |
+| **Show Debug Gizmos** | Draws the bones, the target and the hint in the scene. |
+| **Tip Rotation From Target** | The **Tip** takes the rotation of the **Target**, for example to align a foot with the ground. |
+
+### Set up IK on a character
+
+<Steps>
+
+1. Create an object for the target and one for the hint. Do not use bones for them: the animation does not move objects without keys, so the targets stay where you or a script put them. Make the hint a child of the character root, so it turns with the character.
+
+2. Add **IK System** to any object of the character and set **Root**, **Mid** and **Tip** to the bone objects, **Target** and **Hint** to the new objects.
+
+3. Add the component to **Advanced → IK Systems** of the **Animator**. Then the IK is solved right after the pose in the same update. An **IK System** that is not in this list solves itself in `LateUpdate`.
+
+4. Turn on **Show Debug Gizmos** and move the target in the Scene window to check the bend direction. If the joint bends the wrong way, move the hint to the other side.
+
+</Steps>
+
+Scripts can change all fields at run time, for example fade **Weight** in and out:
+
+```angelscript
+IKSystem@ ik = cast<IKSystem@>(handObject.GetComponent("IKSystem"));
+if (ik !is null)
+    ik.weight = isHolding ? 1.0f : 0.0f;
+```
+
+### Foot placement
+
+To keep the feet on uneven ground, give each leg its own **IK System** and let a script move the targets onto the surface below the feet. In this example each **IK System** is on its target object, with **Rotation Reference** set to the character root, so the script finds it there. The anchors are children of the character root, placed where the feet stand in the idle pose.
+
+```angelscript title="FootPlacement.as"
+class FootPlacement : ScriptBehaviour
+{
+    EntityRef<GameObject> leftAnchor;
+    EntityRef<GameObject> rightAnchor;
+    EntityRef<GameObject> leftTarget;
+    EntityRef<GameObject> rightTarget;
+
+    float rayHeight = 0.5f;
+    float rayLength = 1.0f;
+    float footHeight = 0.08f;
+
+    private LayerMask m_mask;
+
+    void Update(float dt)
+    {
+        PlaceTarget(leftAnchor.get(), leftTarget.get());
+        PlaceTarget(rightAnchor.get(), rightTarget.get());
+    }
+
+    private void PlaceTarget(GameObject@ anchor, GameObject@ target)
+    {
+        if (anchor is null || target is null)
+            return;
+
+        IKSystem@ ik = cast<IKSystem@>(target.GetComponent("IKSystem"));
+        const FVector3 anchorPosition = anchor.GetTransform().GetGlobalTranslation();
+        const FVector3 origin = anchorPosition + FVector3(0.0f, rayHeight, 0.0f);
+
+        Optional<RayCastHit>@ hit = RayCast3D::Instance().CastSingle(origin, FVector3(0.0f, -1.0f, 0.0f), rayLength, m_mask);
+        if (hit is null || !hit.hasValue())
+        {
+            if (ik !is null)
+                ik.weight = 0.0f;
+            return;
+        }
+
+        const FVector3 point = hit.get().position;
+        target.GetTransform().SetGlobalTranslation(FVector3(point.x, point.y + footHeight, point.z));
+
+        if (ik !is null)
+            ik.weight = 1.0f;
+    }
+}
+```
+
+- The ray must not hit the character itself. If its collider is on a tagged object, exclude the tag with `m_mask.ExcludeTag(...)` in `Awake`. See [Collisions and raycasts](../../physics/collisions-and-raycasts/).
+- Fixed anchors suit standing and idle poses. While the character walks, lower **Weight** so the animation keeps the steps.
+- Turn on **Tip Rotation From Target** and rotate the targets by the surface normal to tilt the feet with the ground.
+
+## Retargeting
+
+Retargeting plays a clip made for one skeleton on another: different bone names, proportions or rest pose. It works through rigs.
+
+A rig (`.rig`, asset type **SkeletonRig**) describes a skeleton:
+
+| Field | Description |
+|---|---|
+| **Skeleton Type** | **Generic** or **Humanoid**. |
+| **Skeleton** | The model whose skeleton the rig describes: **Mesh Path** and **Mesh Id**. |
+| **World Settings** | Offset, rotation and scale that bring the skeleton into the coordinate system of the world. |
+| **Auto Rig Rules** | For humanoids: bones to ignore or to treat as custom by the start, middle or end of the name, and prefixes to remove before matching. |
+| **Mapping** | Humanoid bone (`Hips`, `Spine`, `LeftUpperArm`, ...) to the chain of skeleton bones. |
+
+### Set up retargeting
+
+<Steps>
+
+1. Create a rig for each skeleton: in the Assets window choose **SkeletonRig** in **Type**, enter a name and press **Create asset**. Open it, set **Skeleton Type** to **Humanoid**, pick the model in **Skeleton** and press **Auto Remap Humanoid Bones**. Check **Mapping** and fix the bones the automatic match missed.
+
+2. In the **Skeleton** component of the character, set **Rig** to the rig of the character.
+
+3. In each clip, set **Rig** to the rig of the skeleton the clip was made for.
+
+</Steps>
+
+When the rig of a clip differs from the rig of the **Skeleton** that plays it, the clip is converted for the target rig automatically, in the background, the first time it is needed. Until the conversion is done, the state with this clip does not move the bones and its exit time does not come. The result is kept for each target rig while the clip is loaded.
+
+Bone masks and **Root Motion Bone** accept humanoid bone names, so the same graph works on every humanoid rig.
+
+### Retarget profiles
+
+Without a profile the clip uses the default algorithm and IK correction. To tune the result for one target, add an entry to **Retarget Profiles** of the clip:
+
+| Field | Description |
+|---|---|
+| **Source Rig** | Source rig; may stay empty in a clip, then the rig of the clip is used. |
+| **Target Rig** | The rig this profile applies to. |
+| **Algorithm** | **RetargetReferencePoseDeltaAlgorithm**: transfers rotations of the source bones relative to their rest pose. Fields: **Bake FPS**, **Animation Tolerance**, **Alignment Warning Angle**, **Correction Warning Angle**, **Scale Factor**, **Target Hips Offset**. |
+| **IK Correction** | **RetargetIKCorrection**: moves hands and feet to the positions of the source scaled by limb length. Fields: offsets of hand and foot targets, weights, **Smoothing**, **Two Bone Iterations**, **Two Bone IK Enabled**, **Hand Tip Rotation From Target**, **Foot Tip Rotation From Target**. |
+| **Pose Refinement** | Optional extra pass. |
+
+The conversion writes its quality to the log. A warning that the directions of a bone differ by more than **Alignment Warning Angle** usually means a wrong bone in **Mapping**. A warning about **Correction Warning Angle** means the IK correction turns a bone a lot; check the proportions and the hand and foot offsets.
+
+Next: [Cloth and hair bones](../bone-dynamics/).

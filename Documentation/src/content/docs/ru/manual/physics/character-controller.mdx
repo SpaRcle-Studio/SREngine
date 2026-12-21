@@ -1,0 +1,144 @@
+---
+title: Контроллер персонажа
+description: Движение игроков и NPC капсулой CharacterController из скрипта.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+**CharacterController** — капсула для персонажей. Это не симулируемое тело: она двигается, только когда скрипт вызывает `Move`, скользит вдоль стен, поднимается на ступеньки и останавливается на слишком крутых склонах. После каждого шага физики контроллер записывает свою позицию в трансформ объекта.
+
+## Настройка персонажа
+
+<Steps>
+
+1. Создайте объект для персонажа и добавьте в Inspector **CharacterController** из категории **Physics**.
+
+2. Задайте размер капсулы в **Config**: **Radius**, **Height** и **Offset**.
+
+3. Добавьте скрипт, который вызывает `Move` в `FixedUpdate()`, см. ниже.
+
+</Steps>
+
+Не добавляйте персонажу на тот же объект **Rigidbody3D** или **CollisionShape**: у контроллера своя капсула, и позицией объекта владеет он.
+
+## Поля
+
+| Поле | Описание |
+|---|---|
+| **Material** | Физический материал капсулы. Пусто — `Engine/PhysicsMaterials/DefaultMaterial.sras`. |
+| **Offset** | Центр капсулы относительно начала координат объекта. |
+| **Radius** | Радиус капсулы. По умолчанию 0,5. |
+| **Height** | Длина прямой части капсулы. По умолчанию 1,8. |
+| **Step Offset** | Наибольшая ступенька, на которую поднимается персонаж. По умолчанию 0,5. |
+| **Slope Limit** | Самый крутой склон в градусах, по которому персонаж идёт вверх и который считается землёй. По умолчанию 45. |
+| **Contact Offset** | Тонкий слой вокруг капсулы, который не даёт ей касаться поверхностей вплотную. По умолчанию 0,1. |
+| **Invisible Wall Height** | Высота стен, которые PhysX ставит перед склонами круче **Slope Limit**. 0 — без стен. |
+| **Max Jump Height** | Наибольшая высота прыжка, используется вместе с **Invisible Wall Height**. |
+| **Ground Probe Distance** | Как далеко под ногами `IsGrounded()` ищет землю. По умолчанию 0,05. |
+| **Ground Probe Offset** | Сдвигает начало проверки земли вниз от ног. |
+| **Interpolate** | Плавно двигает объект между шагами физики. Без этого объект двигается ступеньками с частотой физики. |
+| **Push Strength** | Динамические тела на пути разгоняются до скорости персонажа, умноженной на это число. 0 — тела не толкаются. |
+
+Настройки применяются, когда контроллер попадает в физический мир, то есть при запуске сцены или включении компонента. Чтобы изменить их в запущенной сцене, выключите и снова включите компонент.
+
+### Размер капсулы
+
+Полная высота капсулы — **Height** + 2 × **Radius**. С настройками по умолчанию это 2,8 м. Для персонажа ростом 1,8 м с **Radius** 0,5 задайте **Height** 0,8.
+
+Центр капсулы — начало координат объекта плюс **Offset**. Если начало координат персонажа у него в ногах, задайте **Offset** `0, Height / 2 + Radius, 0`: для персонажа ростом 1,8 м выше это `0, 0.9, 0`.
+
+## Движение персонажа
+
+```angelscript
+CharacterControllerCollisionFlags Move(const FVector3&in displacement, float minDistance, float elapsedTime)
+```
+
+- `displacement` — перемещение за этот шаг в мировых координатах, в метрах, а не скорость.
+- `minDistance` — перемещения короче этого пропускаются. Передавайте 0, пока персонаж движется по вертикали, иначе маленькие шаги у вершины прыжка теряются.
+- `elapsedTime` — время с прошлого вызова: `Time::Instance().FixedDeltaTime()` в `FixedUpdate()`.
+
+Своей гравитации у контроллера нет: вертикальное движение добавляет скрипт. `Move` возвращает флаги того, чего капсула коснулась за это перемещение: `Sides`, `Up` и `Down` из `CharacterControllerCollisionFlags`.
+
+`IsGrounded()` проверяет, есть ли земля под ногами: сфера радиуса **Radius** капсулы сдвигается вниз на **Ground Probe Distance**, и поверхность не круче **Slope Limit** считается землёй.
+
+Персонаж, который ходит на <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> относительно своего направления и прыгает на <kbd>Space</kbd>:
+
+```angelscript title="SimpleWalker.as"
+class SimpleWalker : ScriptBehaviour
+{
+    float speed = 4.0f;
+    float jumpSpeed = 5.0f;
+    float gravity = 9.81f;
+
+    private CharacterController@ m_controller;
+    private Input@ m_input;
+    private float m_verticalVelocity = 0.0f;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+        gameObject.GetComponent(@m_controller);
+    }
+
+    void FixedUpdate()
+    {
+        if (m_controller is null)
+            return;
+
+        const float dt = Time::Instance().FixedDeltaTime();
+
+        FVector3 direction = FVector3();
+        if (m_input.GetKey(KeyCode::W))
+            direction.z += 1.0f;
+        if (m_input.GetKey(KeyCode::S))
+            direction.z -= 1.0f;
+        if (m_input.GetKey(KeyCode::A))
+            direction.x -= 1.0f;
+        if (m_input.GetKey(KeyCode::D))
+            direction.x += 1.0f;
+
+        FVector3 move = transform.TransformDirection(direction).Normalized() * (speed * dt);
+
+        const bool grounded = m_verticalVelocity <= 0.0f && m_controller.IsGrounded();
+        if (grounded && m_input.GetKeyDown(KeyCode::Space))
+            m_verticalVelocity = jumpSpeed;
+        else if (grounded)
+            m_verticalVelocity = 0.0f;
+        else
+            m_verticalVelocity -= gravity * dt;
+
+        move.y = m_verticalVelocity * dt;
+
+        CharacterControllerCollisionFlags flags = m_controller.Move(move, 0.0f, dt);
+        if ((flags & CharacterControllerCollisionFlags::Up) != 0 && m_verticalVelocity > 0.0f)
+            m_verticalVelocity = 0.0f;
+    }
+}
+```
+
+Проверка `m_verticalVelocity <= 0.0f` важна: сразу после прыжка проба земли ещё достаёт до пола и отменила бы прыжок.
+
+`Resources/Engine/Flux/PlayerController.as` — полный контроллер от первого лица из движка: бег, приседание, обзор мышью и параметры анимации.
+
+## Поворот и телепорт
+
+Контроллер двигает объект, но никогда его не поворачивает, а капсула всегда стоит вертикально. Поворачивайте персонажа через трансформ, например `transform.RotateXYZ(0.0f, yaw, 0.0f)` в `Update`.
+
+Чтобы телепортировать персонажа, задайте позицию его трансформа, например через `transform.SetGlobalTranslation`. На следующем шаге контроллер переносится в новую позицию. `Move` этого шага теряется.
+
+## Толкание тел
+
+При **Push Strength** больше 0 персонаж толкает динамические тела, в которые упирается. Тело разгоняется вдоль земли до скорости персонажа, умноженной на **Push Strength**; персонаж, стоящий на теле, не вдавливает его вниз. Кинематические и статические тела не толкаются.
+
+Тела не толкают персонажа: для них капсула ведёт себя как кинематическое тело.
+
+## Персонажи, триггеры и лучи
+
+- Персонаж, вошедший в триггер, получает `OnTriggerEnter` и `OnTriggerExit` на своём объекте, см. [Столкновения и лучи](../collisions-and-raycasts/).
+- Лучи не попадают в капсулы **CharacterController**, поэтому луч из персонажа не попадает в него самого.
+
+## Направление вверх
+
+`SetUpDirection(const FVector3&in)` задаёт, где верх для капсулы, ступенек, склонов и `IsGrounded()`; `GetUpDirection()` возвращает его. По умолчанию `0, 1, 0`. Если гравитация меняет направление, например на круглой планете, задавайте его каждый шаг вместе с направлением гравитации в своём коде движения.

@@ -4,8 +4,6 @@ description: Documentation of SpaRcle Engine, a cross-platform 2D/3D game engine
 template: splash
 hero:
   tagline: A cross-platform 2D/3D game engine in C++ with a Vulkan and WebGPU renderer, scripting in AngelScript, Flux and C++, and full control over the rendering pipeline.
-  image:
-    file: ../../assets/hero.webp
   actions:
     - text: Get started
       link: getting-started/installation/
@@ -17,14 +15,19 @@ hero:
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import hero from '../../assets/hero.webp';
+
+<Image src={hero} alt="Procedural terrain with forests and lakes" class="hero-screenshot" widths={[960, 1440, 1920]} sizes="(min-width: 60rem) 60rem, 100vw" />
 
 :::caution[Work in progress]
-The documentation is being rewritten for the 1.0 release. Guides for scenes, scripting, rendering, animation and physics are coming next.
+The documentation is being rewritten for the 1.0 release. Terrain, water, audio, UI and networking guides and the generated API reference are coming next.
 :::
 
 <CardGrid>
 	<LinkCard title="Installation" description="Download a release or get the source code." href="getting-started/installation/" />
 	<LinkCard title="Your first project" description="Create a project, a scene and a script, then export the game." href="getting-started/first-project/" />
+	<LinkCard title="Manual" description="Scenes, scripting, rendering, animation and physics in depth." href="manual/scenes/overview/" />
 	<LinkCard title="Building from source" description="Build the engine on Windows or Linux." href="getting-started/building-windows/" />
 	<LinkCard title="SRSL" description="The engine's shader language: stages, pipeline settings and material properties." href="reference/srsl/" />
 	<LinkCard title="Automation" description="Control a running engine from scripts, tests and AI assistants." href="guides/automation/" />

@@ -1,0 +1,124 @@
+---
+title: Components
+description: Adding, editing and copying components, the common built-in components, and references between objects.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Components give an object its behaviour. An object can have any number of them; they are listed in the Inspector under the transform, in order.
+
+## Adding a component
+
+<Steps>
+
+1. Select an object and right-click the empty space under its components in the Inspector.
+
+2. Type part of the name in the search field, or open a category: **Render**, **Physics**, **Scripting**, **Animations**, **Sound**, **UI**, **World**, **Game** and others.
+
+3. Click the component, or select it with the arrow keys and press <kbd>Enter</kbd>.
+
+</Steps>
+
+If the clipboard holds a copied component, the same menu starts with a **Paste** button that adds the copy.
+
+## Working with components
+
+Each component has a checkbox and a title. The checkbox enables or disables only this component. A grey title means the component is not active: it is disabled itself, or its object is inactive.
+
+Right-click the title to open the component menu:
+
+| Item | What it does |
+|---|---|
+| **Remove** | Removes the component |
+| **Move up**, **Move down**, **Move to start**, **Move to end** | Change the order of components |
+| **Copy**, **Cut** | Put the component with all its values into the clipboard |
+| **Paste (replace)** | Replaces this component with the copied one |
+| **Duplicate** | Adds a copy of the component to the same object |
+
+Copied components go through the system clipboard and can be pasted on an object in another scene. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes these actions.
+
+Labels next to the title:
+
+| Label | Meaning |
+|---|---|
+| `[Editor mode]` | The component also runs while the scene is not playing |
+| `[Dont save]` | The component is not saved with the scene |
+
+## Editing fields
+
+Drag a number field to change it. Right-click the name of a field for **Copy** and **Paste**: a copied value can be pasted into any field of the same type, also in another component. On a prefab instance the same menu has **Revert prefab override**, see [Prefabs](../prefabs/#overrides).
+
+## Common components
+
+| Component | What it does |
+|---|---|
+| **Mesh3D** | Draws a mesh from a model file with a material |
+| **SkinnedMesh** | Draws a mesh deformed by a skeleton, for animated characters |
+| **Camera** | Renders the scene from the object |
+| **DirectionalLight**, **PointLight**, **SpotLight** | Light sources |
+| **Skybox** | The sky |
+| **Rigidbody3D** | A physical body: dynamic, kinematic or static |
+| **CollisionShape** | The shape of a body for collisions; its size is multiplied by the scale of the transform |
+| **CharacterController** | Moves a character with collisions, driven by a script |
+| **Animator** | Plays animations through an animation graph |
+| **AudioSource**, **AudioListener** | Play sounds and hear them |
+| **ParticleSystem** | Particle effects |
+| **Behaviour** | Runs an AngelScript class, see [Your first scene and script](../../../getting-started/first-scene-and-script/) |
+| **Flux** | Runs a Flux visual script |
+| **Instantiate** | Creates copies of an object or instances of a prefab, see [Prefabs](../prefabs/#instantiate-component) |
+
+The menus **Editor → Instantiate**, **Render** and **Lights** create objects with the right components already set up; it is often faster than adding them by hand.
+
+## Components from scripts
+
+A script gets components of its object by handle type:
+
+```angelscript
+CharacterController@ m_controller;
+
+void Awake()
+{
+    if (!gameObject.GetComponent(@m_controller))
+        return;
+}
+```
+
+`GetComponent(@handle)` finds a component of the type of the handle, including derived types, and returns `false` if there is none. `GetOrCreateComponent(@handle)` adds the component when it is missing. `GetComponent("Animator")` finds a component by type name and returns a `Component@`, which is converted with `cast<Animator@>(...)`.
+
+Keep components in fields: take them in `Awake`, not every frame. After the script file is saved and reloaded, these handles become `null` and `Awake` runs again.
+
+## References between objects
+
+A field of type `EntityRef` points to another object or component of the same scene. It is the way to connect objects: a door and its switch, a player and its camera.
+
+```angelscript title="Follower.as"
+class Follower : ScriptBehaviour
+{
+    EntityRef<GameObject> target;
+    float speed = 2.0f;
+
+    void Update(float dt)
+    {
+        GameObject@ targetObject = target.get();
+        if (targetObject is null)
+            return;
+
+        FVector3 from = transform.GetGlobalTranslation();
+        FVector3 to = targetObject.GetTransform().GetGlobalTranslation();
+        transform.SetGlobalTranslation(from + (to - from) * Math::Min(1.0f, speed * dt));
+    }
+}
+```
+
+`EntityRef<GameObject>` points to an object, `EntityRef<Camera>` or another component type points to a component. `get()` returns the target or `null`, `hasValue()` checks that the reference is set, `reset()` clears it.
+
+In the Inspector, a reference to an object shows the name of the object; a reference to a component shows its ID and type. To set it:
+
+- drag an object from the Hierarchy onto the field. For a component reference, the first component of the right type on that object is taken;
+- or drag the title of a component in the Inspector. To reach another object, keep dragging over it in the Hierarchy: it becomes selected, and you can drop onto its field.
+
+An empty field shows `Is not set` with the expected type. Click a field that points to an object to select the object in the Hierarchy.
+
+References are stored as the ID of the target and saved with the scene. They work inside one scene file: inside a prefab, and from a prefab to the scene it is placed in. Do not point a scene object to objects inside a prefab instance: see [Prefabs](../prefabs/#references-and-prefabs).

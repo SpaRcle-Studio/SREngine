@@ -1,0 +1,156 @@
+---
+title: Scenes and objects
+description: How a scene is built from game objects, how the hierarchy, transforms, tags and layers work, and when enabling an object takes effect.
+sidebar:
+  order: 1
+---
+
+A scene is a tree of game objects. Each object has a name, a transform, a list of components, and can have child objects. Components give an object its behaviour: a mesh to draw, a rigidbody, a light, a script. This area of the manual covers:
+
+- this page: scenes, the hierarchy, transforms, enabling objects, tags and layers;
+- [Components](../components/): adding and editing components, references between objects;
+- [Prefabs](../prefabs/): reusable objects saved to files;
+- [Scene files](../scene-files/): saving and the SRA text format.
+
+To build your first scene step by step, see [Your first scene and script](../../../getting-started/first-scene-and-script/).
+
+## Scenes
+
+A scene is a `.scene` file in the `Resources` folder of the project. The editor works with one scene at a time: its objects are listed in the **Hierarchy**, its path is shown above the list.
+
+| Action | Menu |
+|---|---|
+| Create a scene | **File → New Scene**. The new scene is kept in the engine cache until you save it with **File → Save As...** |
+| Open a scene | **File → Open Scene...**, or double-click a `.scene` file in the **Assets** window |
+| Save | **File → Save** or **File → Save As...** |
+| Close | **File → Close Scene** saves the scene and leaves an empty one |
+| Start scene of the game | **Main Scene** in **File → Project → Project Settings** |
+
+When the editor switches to another scene, it saves the current one first and clears the undo history. See [Scene files](../scene-files/) for details.
+
+The **Scene** tab of the Inspector shows the scene itself: its name and the components attached to the scene rather than to an object.
+
+## Creating objects
+
+Right-click empty space in the Hierarchy, or open the **Editor** menu:
+
+| Item | Creates |
+|---|---|
+| **Instantiate → Empty** | An object with only a transform |
+| **Instantiate → Cube**, **Sphere**, **Capsule**, **Cylinder**, **Plane** | A primitive with a mesh and a rigidbody |
+| **Render**, **Lights** | Cameras, sky, clouds, fog, particle systems, lights |
+| **World → Terrain** | A terrain |
+| **UI** | Canvas, buttons, text, sprites and layouts |
+| **Instance from file** | An instance of a prefab or a model file (`.fbx`, `.obj`, `.gltf`, `.blend` and others) |
+
+When exactly one object is selected, the new object is created as its child. Right-click an object and choose **Add child** for the same menu.
+
+## The hierarchy
+
+Select an object with a click. <kbd>Ctrl</kbd>+click adds or removes an object from the selection, <kbd>Shift</kbd>+click selects a range. Double-click empty space to clear the selection.
+
+Drag objects in the Hierarchy to change the tree:
+
+- drop onto the middle of an object to make the dragged objects its children;
+- drop near the top or bottom edge of an object to place them before or after it, at the same level;
+- drop onto empty space below the list to move them to the root of the scene.
+
+The context menu of an object:
+
+| Item | What it does |
+|---|---|
+| **Copy**, **Cut**, **Paste**, **Delete** | Copy and paste go through the system clipboard, so objects can be pasted into another scene. **Paste** on an object adds the copies as its children. The keys are <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> and <kbd>Delete</kbd> |
+| **Make prefab** | Saves the object with its children as a prefab file. See [Prefabs](../prefabs/) |
+| **Edit**, **Break link** | For prefab instances: open the prefab, or turn the instance into ordinary objects |
+| **Add child** | Creates a new object under this one |
+
+Names in the Hierarchy are coloured: prefab instances are cyan (nested instances alternate with orange), objects that are not saved with the scene are yellow.
+
+## Transform
+
+Every object has a transform. In 3D it is **Transform3D**, shown at the top of the Inspector:
+
+| Field | Meaning |
+|---|---|
+| **Translation** | Position relative to the parent |
+| **Rotation** | Rotation relative to the parent, Euler angles in degrees |
+| **Scale** | Scale relative to the parent |
+
+Children move, rotate and scale with their parent. In scripts, `GetTranslation()` and `GetRotation()` return local values, `GetGlobalTranslation()`, `GetGlobalRotation()` and `GetGlobalScale()` return values in world space.
+
+Interface elements use **TransformRect** instead: anchors, pivot, size and offsets inside the parent rectangle, like `RectTransform` in Unity. The items of the **UI** menu create objects with this transform.
+
+## Enabling and disabling
+
+The checkbox left of the name in the Inspector, or the round button left of an object in the Hierarchy, enables or disables the object. With several objects selected, the Hierarchy button switches all of them.
+
+An object is active only when it is enabled and all its parents are active. A disabled parent switches off its whole subtree, while the children keep their own checkbox state. Components of inactive objects do not update; their titles in the Inspector are grey.
+
+:::caution[Enabling takes effect later]
+`SetEnabled` only records the new state. The engine applies it on its next scene update: `OnEnable` and `OnDisable` of components and scripts arrive then, not inside your call. The same applies to new objects: components of an object created from a script become active on a later update, so do not expect to find them as active in the same frame.
+:::
+
+```angelscript title="DoorSwitch.as"
+class DoorSwitch : ScriptBehaviour
+{
+    EntityRef<GameObject> door;
+
+    private Input@ m_input;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        GameObject@ target = door.get();
+        if (target is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::E))
+            target.SetEnabled(!target.IsEnabled());
+    }
+}
+```
+
+`IsEnabled()` returns the value you set right away; the object starts or stops updating on the next scene update.
+
+## Objects from scripts
+
+| Call | What it does |
+|---|---|
+| `scene.InstanceGameObject("Name")` | Creates an empty object at the root of the scene |
+| `gameObject.CreateChild("Name")` | Creates a child of this object |
+| `scene.InstanceFromFile(Path("MyGame/Prefabs/Enemy.prefab"))` | Creates a prefab instance or loads a model |
+| `obj.MoveToTree(parent)` | Moves the object under another object, `null` moves it to the root |
+| `obj.Destroy()` | Removes the object with its children on a later update |
+| `obj.SetName(...)`, `SetTag(...)`, `SetLayer(...)` | Change the name, tag and layer |
+
+Get the scene with `gameObject.GetScene()`. Objects that a script creates while the editor is not playing are saved with the scene like any other object. If you do not want that, call `SetChildrenTransient(true)` on their parent: its children are then never saved.
+
+For the full scripting API, see the [scripting overview](../../scripting/overview/).
+
+## Tags and layers
+
+The **Tag** and **Layer** lists are under the name in the Inspector.
+
+A tag labels an object for your game logic. Physics raycasts filter hits by tag (`LayerMask.ExcludeTag`). The list of tags is in `Engine/Configs/TagManagerSettings.xml`; the first one, `Untagged`, is the default.
+
+A layer decides how the meshes of the object are rendered. Layers are listed in `Engine/Configs/Layers.sras`:
+
+| Layer | Use |
+|---|---|
+| `Default`, `Opaque` | Opaque objects that cast and receive shadows |
+| `OpaqueNoShadow` | Opaque objects that do not cast shadows |
+| `Transparent`, `TransparentSecond` | Transparent objects |
+| `Particles` | Particle effects |
+| `Water`, `Underwater` | Water surfaces |
+| `Skybox` | The sky |
+| `UI` | Interface; the root of a UI is on this layer |
+
+An object on the `Default` layer, or with the default tag, takes the layer or the tag of its parent. Set a layer on the root of a group and all children that keep the default follow it.
+
+:::caution
+A mesh with an ordinary opaque shader inside a particle effect on the `Particles` layer is drawn in the transparent pass without depth and shows through everything. Give such an object its own layer, `Opaque` or `OpaqueNoShadow`.
+:::

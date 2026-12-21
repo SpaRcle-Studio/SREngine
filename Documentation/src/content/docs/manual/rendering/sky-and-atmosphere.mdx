@@ -1,0 +1,105 @@
+---
+title: Sky and atmosphere
+description: Procedural and cube map skies, volumetric clouds and fog, wind and world shape, and celestial bodies.
+sidebar:
+  order: 4
+---
+
+A scene from **File → New Scene** already has the full sky: a **Skybox** object with the procedural sky, **Volumetric Clouds**, **Volumetric Fog**, and a **Directional light** (the sun) with the **Moon** as its child. This page explains how to set them up and how to build them in an empty scene.
+
+## Skybox
+
+**Editor → Render** has two kinds of sky:
+
+- **Skybox procedural** — the sky is computed from the directional lights: day, sunset, night with stars, the sun and moon disks. Its material uses `Engine/Shaders/skybox-procedural.srsl`; the only material parameter is `moonTexture`, the texture of the moon disk (`Engine/Textures/moon.png` by default).
+- **Skybox** — a cube map from six images. **Skybox Path** names a file such as `Engine/Skyboxes/Sun.png`: the engine loads `right`, `left`, `top`, `bottom`, `front` and `back` with the same extension from the folder `Engine/Skyboxes/Sun/`.
+
+The colors of the procedural sky come from the main directional light: its **Sunset Sky**, **Day Sky Color** and **Ground Sky** fields and the sun height. See [Lighting and shadows](../lighting/#directional-light).
+
+:::tip
+Put the object with the **Skybox** component on the **Skybox** layer. Then the sky is drawn after opaque geometry and only where nothing covers it. On **Default** it is drawn first and computed for the whole screen.
+:::
+
+## Volumetric clouds
+
+**Editor → Render → Volumetric Clouds** creates an object with the **Volumetric Clouds** component. One component per scene is enough; it covers the whole sky.
+
+| Group | Fields | Meaning |
+|---|---|---|
+| Shape | **Coverage**, **Density**, **Cloud Type** | How much of the sky is covered, how dense the clouds are and their type, 0..1. |
+| Shape | **Shape Scale**, **Detail Scale**, **Detail Strength** | Size of the cloud shapes and of the small details on their edges. |
+| Layer | **Bottom Height**, **Thickness**, **Max Distance** | Height of the cloud base and thickness of the layer in meters (1500 and 2500 by default), and how far clouds are drawn. |
+| Wind | **Wind Scale** | Cloud speed as a share of the wind speed at the ground. |
+| Lighting | **Light Absorption**, **Ambient Strength**, **Silver Lining**, **Powder Strength** | How light passes through the clouds: darkness of thick clouds, sky light, bright edges against the sun, dark edges facing it. |
+| Lighting | **Overcast** | Solid cover above the observer, 0..1: dims the direct light of the sun and the moon, softens shadows, hides stars and turns the ambient light gray. |
+| Quality | **Primary Steps**, **Light Steps** | Samples along the view ray and towards the light. More is smoother and slower. |
+
+### Local weather
+
+A script can make local weather: up to 16 zones with their own coverage, density and cloud type. Zones are not saved with the scene, set them from a script:
+
+```angelscript title="StormZone.as"
+class StormZone : ScriptBehaviour
+{
+    float radius = 3000.0f;
+
+    private VolumetricClouds@ m_clouds;
+
+    void Awake()
+    {
+        if (!gameObject.GetComponent(@m_clouds))
+            return;
+
+        m_clouds.SetZone(0, transform.GetTranslation(), radius, 0.9f, 2.0f, 1.0f, 0.3f);
+        m_clouds.SetZoneCount(1);
+    }
+}
+```
+
+The arguments of `SetZone` are the zone index, its center, radius, coverage, density multiplier, cloud type, and softness: the part of the radius over which the zone fades into the surrounding clouds. Zones with a higher index override the lower ones. `GetZoneCapacity()` returns the maximum number of zones.
+
+## Volumetric fog
+
+**Editor → Render → Volumetric Fog** creates the **Volumetric Fog** component. The fog is a layer near the ground: it is densest at **Base Height** and thins with height.
+
+| Group | Fields | Meaning |
+|---|---|---|
+| Density | **Density** | Density multiplier: 1 is 0.005 per meter at the base height. |
+| Density | **Base Height**, **Height Scale** | Height of the densest fog and the layer height: at 1 the density halves every ~9 m, at 100 every ~870 m. |
+| Density | **Start Distance**, **Max Distance** | Fog starts at this distance from the camera and is computed up to the maximum distance. |
+| Color | **Albedo**, **Ambient Strength**, **Sky Color Influence** | Fog color, sky light in it and how much it takes the sky color. |
+| Lighting | **Anisotropy**, **Light Shafts Intensity**, **Shadows** | Glow towards the sun, strength of light shafts, shadows inside the fog. |
+| Noise | **Noise Strength**, **Noise Scale**, **Wind Scale** | Uneven fog and its speed as a share of the wind speed. |
+| Quality | **Steps** | Samples along the view ray. |
+| Aerial Perspective | **Air Density**, **Air Height Scale** | Air between the camera and distant surfaces, with the same model as the sky: distant mountains turn blue and hazy. 0 turns it off, 1 is Earth air. |
+
+Clouds and fog need **Post Process** in the graphics settings, and their **Volumetric Clouds** and **Volumetric Fog** quality must not be **None**. See [Post-processing and graphics settings](../post-processing/).
+
+## Wind and world shape
+
+The **WorldWind** component sets one wind for the whole scene: **Direction**, **Speed** in m/s, **Gust Strength**, **Gust Size** and **Transition Time**. Clouds, fog, particles and plants follow it through their own wind multipliers. Without the component the wind blows at 5 m/s.
+
+The **WorldShape** component tells the sky, fog and clouds what the ground looks like:
+
+- **Flat** — the ground is a plane at **Ground Height**. Without the component the world is flat with the ground at Y = 0.
+- **Sphere** — a planet with its center at the object position and the surface at **Radius** (sea level). The horizon, the fog and the cloud layer curve with the planet.
+
+## Celestial bodies
+
+For a solar system with orbits, day and night and seasons, the engine has the **CelestialSystem** and **CelestialBody** components. Without them the sun is just a directional light that you rotate yourself.
+
+A typical setup:
+
+1. Add **CelestialSystem** to an object of the scene. **Reference Body** is the body the scene stands on: it does not move, everything else moves around it.
+
+2. Add a **CelestialBody** to an object for each body. The star has an empty **Parent**; planets and moons name the body they orbit. Set **Radius**, **Gravitational Parameter**, the orbit (**Semi Major Axis**, **Eccentricity**, **Inclination** and others) and the rotation (**Rotation Period**, **Axial Tilt**, **Precession Period**).
+
+3. Make the light of the star a child object with a **DirectionalLight**. On the star body turn on **Orient To Observer** and set **Oriented Object** to that child: the light then always shines from the star. Do the same for a moon with **Shading** = **ReflectLight** on its light.
+
+4. Turn off **Draw In Sky** on the bodies whose disk is drawn by a directional light, otherwise the disk is drawn twice. Bodies without a light are drawn on the sky by the skybox, with **Sky Color**, **Sky Brightness** and **Sky Bands**.
+
+5. On the reference body set **Surface**: the object with the ground of the body (terrain, **WorldShape**). Everything that stands on the body must be in the hierarchy of this object.
+
+The **Atmosphere** group of the reference body defines the air of the sky: **Atmosphere Density** 0 gives a black sky with stars, 1 is like the Earth; **Atmosphere Height**, **Atmosphere Color** and **Atmosphere Haze** set the thickness, the tint and the dust. Without a celestial system the sky uses an Earth-like atmosphere.
+
+Time of the system is **Universe Time** plus the game time. **Simulate In Edit Mode** advances it in the editor with **Edit Time Scale**, so you can watch the day cycle without **Play**. **Auto Reference** switches the reference body in play mode when the player enters the sphere of influence of another body.

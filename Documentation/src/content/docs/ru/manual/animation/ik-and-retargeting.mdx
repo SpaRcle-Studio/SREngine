@@ -1,0 +1,152 @@
+---
+title: IK и ретаргетинг
+description: Дотягивание до целей двухкостным IK, постановка ног на землю и проигрывание клипов одного скелета на другом.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+## Двухкостный IK
+
+Компонент **IK System** (категория **Animations**) сгибает цепочку из трёх костей так, чтобы её конец дотянулся до цели: рука к рукояти, нога на ступеньку. Он меняет повороты первых двух костей и сохраняет их длины.
+
+| Поле | Описание |
+|---|---|
+| **Type** | Тип решателя. Используйте **TwoBone**: компонент решает только этот тип. |
+| **Weight** | Смешивание анимированной позы (0) и результата IK (1). |
+| **Rotation Reference** | Объект, поворот которого задаёт систему отсчёта цепочки. Пусто — объект компонента. |
+| **Root** | Первая кость цепочки: плечо или бедро. |
+| **Mid** | Средний сустав: предплечье или голень. |
+| **Tip** | Конец цепочки: кисть или стопа. |
+| **Hint** | Необязательный объект, в сторону которого сгибается средний сустав: перед коленом, за локтем. |
+| **Target** | Объект, до которого дотягивается **Tip**. |
+| **Smoothing** | Как быстро результат следует за изменениями, в секунду. `0` — результат применяется сразу. |
+| **Use Initial Rotations** | Решать от поворотов, которые были у костей при запуске IK, относительно **Rotation Reference**. |
+| **Root Angle Limit** / **Mid Angle Limit** | Наибольший угол в градусах, на который кость может отвернуть от своего текущего направления. `0` — без ограничения. |
+| **Max Twist Change Per Frame** | Наибольшее изменение скручивания цепочки за кадр, в градусах. |
+| **Prevent Twist** | Не даёт плоскости сгиба перескакивать между кадрами. |
+| **Show Debug Gizmos** | Рисует кости, цель и hint в сцене. |
+| **Tip Rotation From Target** | **Tip** берёт поворот **Target**, например чтобы стопа легла по земле. |
+
+### Настройка IK на персонаже
+
+<Steps>
+
+1. Создайте объект для цели и объект для hint. Не используйте для них кости: анимация не двигает объекты без ключей, поэтому цели остаются там, куда их поставили вы или скрипт. Сделайте hint дочерним объектом корня персонажа, чтобы он поворачивался вместе с ним.
+
+2. Добавьте **IK System** на любой объект персонажа и задайте в **Root**, **Mid** и **Tip** объекты костей, в **Target** и **Hint** — новые объекты.
+
+3. Добавьте компонент в **Advanced → IK Systems** у **Animator**. Тогда IK решается сразу после позы в том же обновлении. **IK System**, которого нет в этом списке, решает себя сам в `LateUpdate`.
+
+4. Включите **Show Debug Gizmos** и подвигайте цель в окне Scene, чтобы проверить направление сгиба. Если сустав сгибается не в ту сторону, перенесите hint на другую сторону.
+
+</Steps>
+
+Скрипт может менять все поля во время игры, например плавно включать и выключать **Weight**:
+
+```angelscript
+IKSystem@ ik = cast<IKSystem@>(handObject.GetComponent("IKSystem"));
+if (ik !is null)
+    ik.weight = isHolding ? 1.0f : 0.0f;
+```
+
+### Постановка ног
+
+Чтобы ноги стояли на неровной земле, дайте каждой ноге свой **IK System** и пусть скрипт ставит цели на поверхность под стопами. В этом примере каждый **IK System** лежит на объекте своей цели, а **Rotation Reference** указывает на корень персонажа, поэтому скрипт находит компонент там же. Якоря — дочерние объекты корня персонажа, стоящие там, где стопы стоят в позе покоя.
+
+```angelscript title="FootPlacement.as"
+class FootPlacement : ScriptBehaviour
+{
+    EntityRef<GameObject> leftAnchor;
+    EntityRef<GameObject> rightAnchor;
+    EntityRef<GameObject> leftTarget;
+    EntityRef<GameObject> rightTarget;
+
+    float rayHeight = 0.5f;
+    float rayLength = 1.0f;
+    float footHeight = 0.08f;
+
+    private LayerMask m_mask;
+
+    void Update(float dt)
+    {
+        PlaceTarget(leftAnchor.get(), leftTarget.get());
+        PlaceTarget(rightAnchor.get(), rightTarget.get());
+    }
+
+    private void PlaceTarget(GameObject@ anchor, GameObject@ target)
+    {
+        if (anchor is null || target is null)
+            return;
+
+        IKSystem@ ik = cast<IKSystem@>(target.GetComponent("IKSystem"));
+        const FVector3 anchorPosition = anchor.GetTransform().GetGlobalTranslation();
+        const FVector3 origin = anchorPosition + FVector3(0.0f, rayHeight, 0.0f);
+
+        Optional<RayCastHit>@ hit = RayCast3D::Instance().CastSingle(origin, FVector3(0.0f, -1.0f, 0.0f), rayLength, m_mask);
+        if (hit is null || !hit.hasValue())
+        {
+            if (ik !is null)
+                ik.weight = 0.0f;
+            return;
+        }
+
+        const FVector3 point = hit.get().position;
+        target.GetTransform().SetGlobalTranslation(FVector3(point.x, point.y + footHeight, point.z));
+
+        if (ik !is null)
+            ik.weight = 1.0f;
+    }
+}
+```
+
+- Луч не должен попадать в самого персонажа. Если его коллайдер на объекте с тегом, исключите тег через `m_mask.ExcludeTag(...)` в `Awake`. См. [Столкновения и рейкасты](../../physics/collisions-and-raycasts/).
+- Неподвижные якоря подходят для стойки и idle. Пока персонаж идёт, уменьшайте **Weight**, чтобы шаги оставались анимационными.
+- Включите **Tip Rotation From Target** и поворачивайте цели по нормали поверхности, чтобы стопы наклонялись вместе с землёй.
+
+## Ретаргетинг
+
+Ретаргетинг проигрывает клип, сделанный для одного скелета, на другом: с другими именами костей, пропорциями или позой покоя. Он работает через rig.
+
+Rig (`.rig`, тип ассета **SkeletonRig**) описывает скелет:
+
+| Поле | Описание |
+|---|---|
+| **Skeleton Type** | **Generic** или **Humanoid**. |
+| **Skeleton** | Модель, скелет которой описывает rig: **Mesh Path** и **Mesh Id**. |
+| **World Settings** | Смещение, поворот и масштаб, которые переводят скелет в систему координат мира. |
+| **Auto Rig Rules** | Для гуманоидов: кости, которые игнорируются или считаются дополнительными по началу, середине или концу имени, и префиксы, которые удаляются перед сопоставлением. |
+| **Mapping** | Гуманоидная кость (`Hips`, `Spine`, `LeftUpperArm`, ...) → цепочка костей скелета. |
+
+### Настройка ретаргетинга
+
+<Steps>
+
+1. Создайте rig для каждого скелета: в окне Assets выберите **SkeletonRig** в **Type**, введите имя и нажмите **Create asset**. Откройте его, поставьте **Skeleton Type** в **Humanoid**, выберите модель в **Skeleton** и нажмите **Auto Remap Humanoid Bones**. Проверьте **Mapping** и исправьте кости, которые автоматическое сопоставление пропустило.
+
+2. В компоненте **Skeleton** персонажа задайте в **Rig** rig этого персонажа.
+
+3. В каждом клипе задайте в **Rig** rig скелета, для которого клип сделан.
+
+</Steps>
+
+Если rig клипа отличается от rig **Skeleton**, который его проигрывает, клип автоматически пересчитывается под целевой rig — в фоне, при первой необходимости. Пока пересчёт не закончен, стейт с этим клипом не двигает кости и его exit time не наступает. Результат хранится для каждого целевого rig, пока клип загружен.
+
+Маски костей и **Root Motion Bone** принимают имена гуманоидных костей, поэтому один граф работает на любом гуманоидном rig.
+
+### Профили ретаргетинга
+
+Без профиля клип использует алгоритм и IK-коррекцию по умолчанию. Чтобы настроить результат под конкретную цель, добавьте элемент в **Retarget Profiles** клипа:
+
+| Поле | Описание |
+|---|---|
+| **Source Rig** | Rig источника; в клипе можно оставить пустым — тогда берётся rig клипа. |
+| **Target Rig** | Rig, к которому применяется профиль. |
+| **Algorithm** | **RetargetReferencePoseDeltaAlgorithm**: переносит повороты костей источника относительно их позы покоя. Поля: **Bake FPS**, **Animation Tolerance**, **Alignment Warning Angle**, **Correction Warning Angle**, **Scale Factor**, **Target Hips Offset**. |
+| **IK Correction** | **RetargetIKCorrection**: ставит кисти и стопы в позиции источника с поправкой на длину конечностей. Поля: смещения целей кистей и стоп, веса, **Smoothing**, **Two Bone Iterations**, **Two Bone IK Enabled**, **Hand Tip Rotation From Target**, **Foot Tip Rotation From Target**. |
+| **Pose Refinement** | Необязательный дополнительный проход. |
+
+Пересчёт пишет своё качество в лог. Предупреждение о том, что направления кости расходятся больше **Alignment Warning Angle**, обычно означает неверную кость в **Mapping**. Предупреждение про **Correction Warning Angle** значит, что IK-коррекция сильно поворачивает кость; проверьте пропорции и смещения кистей и стоп.
+
+Дальше: [Ткань и волосы на костях](../bone-dynamics/).

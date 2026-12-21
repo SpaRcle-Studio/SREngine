@@ -1,0 +1,135 @@
+---
+title: Lighting and shadows
+description: Directional, point and spot lights, their fields and units, cascaded shadows of the sun and shadows of local lights.
+sidebar:
+  order: 3
+---
+
+Lights are components. **Editor → Lights** creates them: **Directional light**, **Point light** and **Spot light**. The menu also has **Area light** and **Probe light**; the engine shaders do not use them.
+
+All lights have these fields:
+
+| Field | Meaning |
+|---|---|
+| **Intensity** | Brightness. For a directional light it is the illuminance of a surface facing the light; for point and spot lights it is the luminous intensity, see **Intensity Units**. |
+| **Temperature** | Color temperature in Kelvin: 6500 is white, lower is warmer, higher is bluer. |
+| **Filter** | Color multiplied with the temperature color. |
+
+Lights work in the editor without **Play**: changes are visible immediately.
+
+## Directional light
+
+A directional light lights the whole scene from one direction, like the sun or the moon. The direction is the forward axis of the object: rotate the object to move the sun.
+
+**Directional light** in the menu creates the sun and, as its child, the moon turned the opposite way. The moon has a low intensity, a cold temperature, dark sky colors and **Shading** set to **ReflectLight**. When the sun goes below the horizon, the moon takes over.
+
+With several directional lights:
+
+- the brightest one at the moment is the main light: it casts the cascaded shadows and sets the sky and ambient light;
+- the second brightest is drawn on the sky as a disk and lights the clouds;
+- stars appear when all lights with **Shading** = **Emission** are below the horizon.
+
+| Field | Meaning |
+|---|---|
+| **Interacts With Sky** | Near the horizon the direct light keeps less of its sunset tint, and the sky and the ambient light get brighter. |
+| **Sunset Sky**, **Day Sky Color**, **Ground Sky** | Sky color at sunset and at noon, and the tint of the light reflected from the ground. They also set the ambient light in shadows. |
+| **Saturation Min**, **Saturation Max** | Saturation of the light at a low and a high sun. |
+| **Shadow Min**, **Shadow Max** | Shadow strength at a low and a high sun. |
+| **Sky Height Offset** | Shifts the sun height used for the sky colors. |
+| **Shading** | **Emission** for a light source (the sun), **ReflectLight** for a body lit by it (the moon). |
+| **Angular Diameter**, **Disk Intensity**, **Disk Tint** | Size of the disk on the sky in degrees, its brightness and color. |
+| **Body Disk Scale** | Disk enlargement when the light belongs to a celestial body, see [Sky and atmosphere](../sky-and-atmosphere/#celestial-bodies). |
+
+## Point and spot lights
+
+A point light shines in all directions from the object position. A spot light shines in a cone along the forward axis of the object. They share the fields:
+
+| Field | Default | Meaning |
+|---|---|---|
+| **Intensity** | 8 | Luminous intensity in **Intensity Units**. |
+| **Intensity Units** | Candelas | **Candelas** or **Lumens**. Lumens are spread over the solid angle of the light: a narrower spot light is brighter at the same lumens. |
+| **Attenuation Radius** | 10 | The light ends at this distance, meters. |
+| **Source Radius** | 0 | Radius of the light sphere, meters. Widens specular highlights. |
+| **Use Inverse Squared Falloff** | on | Physically based falloff with the square of the distance. Off — falloff by **Light Falloff Exponent**, intensity not divided by distance. |
+| **Light Falloff Exponent** | 8 | Falloff curve when the inverse squared falloff is off. |
+| **Specular Scale** | 1 | Multiplier of specular highlights. |
+| **Cast Shadows** | on | The light casts shadows, see below. |
+| **Shadow Bias**, **Shadow Slope Bias** | 0.5 | Offsets against shadow acne. Raise them if surfaces shadow themselves in stripes, lower them if shadows detach from objects. |
+| **Max Draw Distance** | 0 | The light is not rendered farther from the camera, meters. 0 — always rendered. |
+| **Max Distance Fade Range** | 0 | Fade-out distance before **Max Draw Distance**. |
+
+A spot light adds:
+
+| Field | Default | Meaning |
+|---|---|---|
+| **Inner Cone Angle** | 0 | Half angle of the full-intensity cone, degrees. |
+| **Outer Cone Angle** | 44 | Half angle of the whole cone, degrees, up to 80. |
+
+Each camera draws up to 32 point and spot lights at once: the most noticeable ones in view and within **Max Draw Distance**. Set **Max Draw Distance** on small lights in large levels so that they do not take slots from the lights near the player.
+
+## Shadows
+
+### Cascaded shadows
+
+The main directional light casts cascaded shadows: the view is split into several shadow maps, finer near the camera. Their resolution and number come from **Shadows Quality** in the graphics settings, see [Post-processing and graphics settings](../post-processing/):
+
+| Shadows Quality | Shadow map | Cascades |
+|---|---|---|
+| **None** | — | shadows off |
+| **Low** | 1024 | 2 |
+| **Medium** | 2048 | 3 |
+| **High**, **Ultra** | 4096 | 4 |
+| **Extreme** | 8192 | 4 |
+
+Shadows reach up to 500 m from the camera. The presets are in `Engine/Configs/RenderSettings.sras`.
+
+Objects control their own shadows:
+
+- **Cast Shadows** in the **Rendering** group of a mesh turns casting off for this mesh.
+- The layer decides too: objects on **OpaqueNoShadow** receive shadows but do not cast them.
+
+### Shadows of point and spot lights
+
+Point and spot lights with **Cast Shadows** get shadows when the GPU supports them and **Shadows Quality** is not **None**. A spot light takes one shadow map layer, a point light takes six (one per cube face). The number of lights with shadows at the same time depends on the quality:
+
+| Shadows Quality | Lights with shadows | Layers | Map resolution |
+|---|---|---|---|
+| **Low** | 2 | 12 | 512 |
+| **Medium**, **High**, **Ultra** | 4 | 24 | 1024 |
+| **Extreme** | 8 | 48 | 1024 |
+
+When more lights want shadows, the most noticeable ones get them. Turn **Cast Shadows** off on lights whose shadows the player does not notice.
+
+## Lights from scripts
+
+Light fields are available to scripts by their names. A flickering lamp:
+
+```angelscript title="Flicker.as"
+class Flicker : ScriptBehaviour
+{
+    float baseIntensity = 8.0f;
+    float amount = 0.3f;
+    float speed = 12.0f;
+
+    private PointLight@ m_light;
+    private float m_time = 0.0f;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_light);
+    }
+
+    void Update(float dt)
+    {
+        if (m_light is null)
+            return;
+
+        m_time += dt;
+        m_light.intensity = baseIntensity * (1.0f + amount * Math::Sin(m_time * speed));
+    }
+}
+```
+
+`PointLight@` also finds a **SpotLight**, because a spot light is a kind of point light. A **DirectionalLight** is `DirectionalLight@`: rotate its object through `transform` to move the sun.
+
+Clouds with **Overcast** above zero weaken the direct light and the shadows of the sun and the moon, see [Sky and atmosphere](../sky-and-atmosphere/).

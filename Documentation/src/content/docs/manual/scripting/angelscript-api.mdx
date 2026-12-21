@@ -1,0 +1,194 @@
+---
+title: AngelScript API
+description: Common tasks in AngelScript scripts - input, time, components, transforms, objects, logging, strings, math and performance.
+sidebar:
+  order: 3
+---
+
+This page covers the calls you need most often. The full list of types and methods available to scripts is in `Resources/as.predefined` of the project: if a method is not there, scripts cannot call it.
+
+## Singletons
+
+Engine services are singletons. `Instance()` returns the object; the most used ones are `Input`, `Time`, `GameClock` and `Debug`. Take them in `Awake` and keep them in private fields: every `Instance()` call goes through the engine reflection, and the handles become `null` after a script reload.
+
+```angelscript
+private Input@ m_input;
+private Time@ m_time;
+
+void Awake()
+{
+    @m_input = Input::Instance();
+    @m_time = Time::Instance();
+}
+```
+
+## Input
+
+| Call | Returns |
+|---|---|
+| `GetKey(KeyCode::W)` | `true` while the key is held |
+| `GetKeyDown(KeyCode::Space)` / `GetKeyUp(...)` | `true` in the frame the key was pressed / released |
+| `GetMouse(MouseCode::MouseLeft)`, `GetMouseDown(...)`, `GetMouseUp(...)` | The same for mouse buttons |
+| `GetMousePos()` | Cursor position, `FVector2` |
+| `GetMouseDrag()` | Mouse movement since the last frame, `FVector2` |
+| `GetMouseWheel()` | Wheel steps, `int` |
+| `IsPlayMode()` | `true` while the scene plays |
+
+Key names are in the `KeyCode` enum: letters `KeyCode::A`…`KeyCode::Z`, digits `KeyCode::_0`…`KeyCode::_9`, `LShift`, `LCtrl`, `Escape`, `Enter`, arrows `LeftArrow` and others.
+
+While a UI input field is being edited, it captures the keyboard: `GetKey*` return `false` and `IsKeyboardCaptured()` returns `true`. Keys that must work during text input use `GetKeyDownRaw` and `GetKeyRaw`; the typed text is `GetTextInput()`.
+
+To hide and lock the cursor, keep a `CursorLock` in a field:
+
+```angelscript
+private CursorLock m_cursorLock;
+
+void Awake()
+{
+    m_cursorLock.SetLockMode(CursorLockMode::PlayMode);
+    m_cursorLock.Lock();
+}
+```
+
+## Time
+
+- `Update(float dt)` receives the frame time. In `FixedUpdate()` use `Time::Instance().FixedDeltaTime()`.
+- `Time::Instance().Count()` is the frame counter.
+- `GameClock::Instance()` is the time of the game world in seconds. It runs only while the scene plays, starts from zero when play starts, has its own scale (`SetTimeScale`) and pause (`SetPaused`). Pausing it stops only game time: frames, physics and scripts keep running. Compute things that depend on world time, such as weather or schedules, from `GetTime()` instead of adding up frame times, then `SetTime` jumps correctly.
+
+## Components
+
+The typed form finds a component by the type of the handle you pass. A base type finds derived components too, for example `Rigidbody@` finds a `Rigidbody3D`:
+
+```angelscript
+private Rigidbody3D@ m_body;
+
+void Awake()
+{
+    if (!gameObject.GetComponent(@m_body))
+        Debug::Instance().Warn("Jumper : the object has no Rigidbody3D");
+}
+
+void FixedUpdate()
+{
+    if (m_body !is null && Input::Instance().GetKeyDown(KeyCode::Space))
+        m_body.AddImpulse(FVector3(0.0f, 5.0f, 0.0f));
+}
+```
+
+- `GetOrCreateComponent(@handle)` adds the component if the object has none.
+- The string form returns `Component@`: `cast<Animator@>(gameObject.GetComponent("Animator"))`.
+- `component.SetEnabled(false)` turns a component off; `GetGameObject()` returns its object.
+
+### Other behaviours
+
+The same call finds the script object of another **Behaviour**: pass a handle of its class, of a base class or of an interface it implements.
+
+```angelscript
+interface IDamageable
+{
+    void Damage(int amount);
+}
+
+class Health : ScriptBehaviour, IDamageable
+{
+    int health = 100;
+
+    void Damage(int amount)
+    {
+        health -= amount;
+        if (health <= 0)
+            gameObject.Destroy();
+    }
+}
+
+class Spikes : ScriptBehaviour
+{
+    EntityRef<GameObject> victim;
+
+    void Start()
+    {
+        GameObject@ victimObject = victim.get();
+        IDamageable@ damageable;
+        if (victimObject !is null && victimObject.GetComponent(@damageable))
+            damageable.Damage(10);
+    }
+}
+```
+
+`gameObject.GetComponent("Behaviour")` returns the first **Behaviour** component of the object as an engine component; its `behaviourName` is the class name.
+
+## Transforms
+
+`transform` is the transform of the object. Angles are in degrees.
+
+| Call | What it does |
+|---|---|
+| `GetTranslation()` / `SetTranslation(v)` | Local position |
+| `GetGlobalTranslation()` / `SetGlobalTranslation(v)` | World position |
+| `TranslateXYZ(x, y, z)` | Moves the object |
+| `RotateXYZ(x, y, z)` | Rotates the object by the angles |
+| `SetRotationXYZ(x, y, z)` / `GetRotation()` | Sets / returns the rotation as angles |
+| `SetQuaternion(q)` / `GetQuaternion()` | The same as a quaternion |
+| `GetGlobalRotation()` | World rotation, `Quaternion` |
+| `Forward()`, `Right()`, `Up()` | Direction vectors of the object |
+| `TransformDirection(v)`, `InverseTransformDirection(v)`, `InverseTransformPoint(p)` | Conversion between local and world space |
+| `Follow(target, offset, factor)` | Moves towards another transform with an offset |
+
+Another object's transform: `otherObject.GetTransform()`.
+
+## Objects
+
+| Call | What it does |
+|---|---|
+| `gameObject.CreateChild("Name")` | Creates a child object |
+| `gameObject.GetOrCreateChild("Name")` | Returns the child with this name or creates it |
+| `gameObject.SetEnabled(false)` | Disables the object; `OnDisable` comes on the next update |
+| `gameObject.Destroy()` | Destroys the object |
+| `gameObject.GetName()`, `SetName(...)`, `GetParent()` | Name and parent |
+| `gameObject.GetScene().InstanceFromFile(Path("MyGame/Prefabs/Bullet.prefab"))` | Creates an instance of a prefab or a model, returns `SceneObject@` |
+| `gameObject.GetScene().GetMainCamera()` | The main camera object |
+
+A `SceneObject@` converts to a `GameObject@` with `cast<GameObject@>(sceneObject)`.
+
+## Logging
+
+```angelscript
+Debug@ debug = Debug::Instance();
+debug.Log("Inventory : loaded " + count + " items");
+debug.Warn("Inventory : slot is empty");
+debug.Error("Inventory : unknown item " + id);
+```
+
+Messages go to the engine log. Start them with the class name, as in the example: the log is shared by all systems.
+
+## Strings
+
+`String` positions and lengths are in bytes of UTF-8.
+
+- Concatenation: `"Score: " + score` and `score + " points"` work for integers, `float` and `double`. `String::FromFloat(value, 2)` formats with a fixed precision.
+- Search: `find(text)` returns `-1` when nothing is found; `contains`, `starts_with`, `ends_with`.
+- Editing returns a copy: `Trim()`, `Replace(from, to)`, `substr(begin, count)`, `ToLower()`, `ToUpper()`. Case conversion is reliable only for ASCII text.
+- Splitting: `Split(",")` keeps empty parts; `SplitWords()` splits by whitespace; `String::Join(parts, ", ")` joins.
+- Numbers: `IsNumber()`, `IsInteger()`, `ToInt(fallback)`, `ToFloat(fallback)`. The text must be a plain decimal number without spaces, otherwise the fallback is returned.
+- `Fnv1a64()` is a hash that is the same on every platform and run.
+
+## Math
+
+- Vectors and colors: `FVector2`, `FVector3`, `FVector4`, `Quaternion`, `FColor`. Constructors: `FVector3(1.0f, 2.0f, 3.0f)`, `FColor(1.0f, 0.5f, 0.0f)`.
+- Operators `+ - * /`, `+=` and the others, unary `-` and `==`. A scalar can stand on the left: `2.0f * direction`.
+- Methods: `Length()`, `Normalized()`, `Dot(b)`, `Cross(b)`, `Distance(p)`, `Lerp(to, t)`. `Normalized()` of a zero vector returns zero.
+- Static values through the type name: `FVector3::Up()`, `FVector3::Zero()`, `Quaternion::Identity()`, `FColor::Red()`.
+- Rotations: `Quaternion::FromEulerAngles(FVector3(0.0f, yaw, 0.0f))` takes degrees; `q * v` rotates a vector; `Quaternion::LookAt(direction)`.
+- Scalars: `Math::Clamp`, `Math::Lerp`, `Math::LerpAngle`, `Math::Min`, `Math::Max`, `Math::Abs`, `Math::Sqrt`, `Math::Pow`, `Math::Sin`, `Math::Cos`, `Math::Atan2`, `Math::ToRad`, `Math::ToDeg`.
+
+## Performance
+
+Script code itself is fast; calls into the engine and allocations are what costs time.
+
+- Keep singletons and components in fields. `Instance()`, `GetComponent` and methods that take or return engine objects go through reflection and cost about as much as hundreds of lines of script arithmetic. Calls on math types, strings and enums are direct.
+- In hot loops prefer plain `float` arithmetic to creating vectors, and write small helpers like clamping in the script.
+- Every copy or concatenation of a non-empty `String` allocates memory. Do not build strings every frame. Append with `+=`, not `s = s + x`. Assigning to an existing string field reuses its memory.
+- Compare a state string with a literal in place (`state == "Idle"`) instead of returning a new `String` from a method.
+- Engine structures such as `LayerMask` are allocated on the heap each time you create one, even as a local variable. Create them once and keep them in fields.
+- `AudioSource.IsPlaying()` and `IsPaused()` wait for the audio thread, sometimes for a millisecond or two. Check them on events, not every frame. A sound loads in the background: right after `Play()`, `IsPlaying()` is `false` and `IsPending()` is `true`.

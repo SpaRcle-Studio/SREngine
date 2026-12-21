@@ -1,0 +1,141 @@
+---
+title: Animation overview
+description: Skinned models, skeletons, animation clips and the Animator component.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A character is animated by three parts that live on its objects:
+
+| Part | What it is |
+|---|---|
+| **Skeleton** | Component on the root of a model. It knows the bone tree; every bone is a child object with its own transform. |
+| **SkinnedMesh** | Mesh component that is deformed by the bones of a **Skeleton**. |
+| **Animator** | Component that plays a single clip or an animator graph and writes the pose into the bone transforms. |
+
+Animation data is stored in two kinds of assets:
+
+| File | Content |
+|---|---|
+| `.animation` | An animation clip: a reference to a take inside an FBX file, its import settings, events, sync markers, root motion and property curves. |
+| `.animator` | An animator graph: parameters, a pose graph with state machines and blends, and an optional event graph. See [Animator graph](../animator-graph/). |
+
+Both can also be embedded in an **Animator**: then they are saved with the scene or prefab instead of a separate file.
+
+## Import an animated model
+
+<Steps>
+
+1. Put the model file (FBX or another format the importer reads) into the project, for example `Resources/MyGame/Models/Character.fbx`.
+
+2. Choose **Editor → Instance from file** and pick the file. The editor creates an object for every node of the file, so each bone becomes an object in the Hierarchy. Meshes that have bones get a **SkinnedMesh** component, and the root object gets a **Skeleton** that the meshes reference.
+
+3. Select the root object and add **Animator** from the **Animations** category in the Inspector. The **Animator** finds the **Skeleton** on its own object, so **Skeleton** can stay empty. Set it only when the skeleton is on another object.
+
+</Steps>
+
+:::note
+Bone objects are ordinary objects. You can attach weapons and effects to them, but do not rename them: the **Skeleton** finds bones by name.
+:::
+
+## Play a single clip
+
+The fastest way to see the model move is the clip mode of the **Animator**.
+
+<Steps>
+
+1. In **Animation Clip** of the **Animator**, switch the source from **None** to **Embedded**. The clip settings appear under the field.
+
+2. In **Clip Path**, pick the FBX file that contains the animation. It can be the model file itself or a separate file with animations.
+
+3. In **Clip Name**, type the name of the take inside the file. If the name is wrong, the engine log lists the names of all takes in the file.
+
+4. In **Rig**, pick the rig of the skeleton the clip was made for, or leave **Rig** empty and pick the model in **Skeleton**. Without one of them the keys cannot be matched to bones.
+
+5. Press **Play**. The model plays the clip in a loop.
+
+</Steps>
+
+To reuse the clip, press **Export** next to the field and save a `.animation` file. The field switches to **File** mode and references that file. File data is shared by every owner: edit it in the same field and press **Save** to write the file.
+
+:::caution
+While **Animation Clip** is not **None**, the **Animator** plays only this clip and ignores **Animation Graph**. Set it back to **None** to use the graph.
+:::
+
+## Animator fields
+
+| Field | Description |
+|---|---|
+| **Skeleton** | The **Skeleton** to animate. Empty means the **Skeleton** on the same object. Without a skeleton only property curves play. |
+| **Speed** | Speed multiplier of all states and transitions. Negative values play backwards. |
+| **Apply Root Motion** | Root motion of the clips moves and rotates the object of the **Animator**. Without it the movement is only available to scripts. |
+| **Queue Events** | Clip events are also kept in a queue that a script on another object can read. See [Animation from scripts](../scripting-animation/). |
+| **Animation Clip** | A single clip. When set, it overrides the graph. |
+| **Animation Graph** | The animator graph, from a `.animator` file or embedded. |
+| **Advanced → Tolerance** | A bone component that differs from the pose by less than this value is not written. |
+| **Advanced → Sync** | The **Animator** updates in `FixedUpdate` with a fixed step instead of every frame. |
+| **Advanced → IK Systems** | **IK System** components solved right after the pose. See [IK and retargeting](../ik-and-retargeting/). |
+| **Advanced → Pose Post Processors** | Components run after the animation and IK, for example **Bone Dynamics**. See [Cloth and hair bones](../bone-dynamics/). |
+
+The buttons at the bottom of the component open the editors: **Inspect Graph** opens the graph in the Flux editor (available when a graph is set and **Animation Clip** is **None**), **Edit Animation** opens the **Animation** window with the clip of this **Animator**.
+
+## Clip settings
+
+| Field | Description |
+|---|---|
+| **Clip Name** | Name of the take in the source file. |
+| **Clip Path** | Source file with the animation. |
+| **Rig** | Rig of the skeleton the clip was authored for. When the target **Skeleton** has another rig, the clip is retargeted automatically. |
+| **Skeleton** | Model whose skeleton the clip uses, if **Rig** is empty. |
+| **Bone Prefix From** / **Bone Prefix To** | Replace a prefix of bone names in the file, for clips exported with a different prefix. |
+| **Excluded Bones** | Bones whose channels are skipped. |
+| **Locked Bones** | Axes of translation, rotation or scale that stay unchanged for a bone. |
+| **Start Time** | Optional start time inside the take. |
+| **Loop Mode** | **Loop** or **Once**. |
+| **Speed** | Playback speed of the clip. |
+| **Translation Scale** | Multiplier of translation keys on import, converts the units of the source into scene units. The default `0.01` converts centimetres to metres. |
+| **Source** | **Imported** — bone keys from the file with these settings. **Authored** — keys edited in the **Animation** window; import settings do not apply to them. |
+| **Property Curves** | Curves that animate properties of components. |
+| **Events** | Named events at given times. |
+| **Sync Markers** | Step phase markers used to synchronize clips. |
+| **Root Motion** group | Movement of a bone that is moved to the object. See below. |
+| **Additive** group | Makes the clip additive. See [Additive poses](../animator-graph/#additive-poses). |
+
+A clip loads its keys in the background the first time it is used. Until they are ready, the clip does not move bones and states with it do not advance.
+
+## Root motion
+
+With root motion the animation decides how far the character moves.
+
+| Field | Description |
+|---|---|
+| **Root Motion** | **None**, **Horizontal** (movement in the ground plane) or **Full** (all axes). |
+| **Root Motion Rotation** | Rotation of the bone around the Y axis of the object is moved to the object too. |
+| **Root Motion Bone** | Bone whose movement is extracted: a bone name or a humanoid bone of the rig. Default `Hips`. It must not be the root of the skeleton. |
+
+The extracted movement is removed from the bone, so the animation plays in place, and the **Animator** reports it each update. With **Apply Root Motion** it moves its object directly. For a character with a **CharacterController**, leave **Apply Root Motion** off and pass the movement to `Move` from a script: writing the transform would carry the controller through walls. See [Root motion with a character controller](../scripting-animation/#root-motion-with-a-character-controller).
+
+## The Animation window
+
+The **Animation** window edits clips: keys, property curves, events and sync markers. Open it with **Edit Animation** on the **Animator**, with **Window → Editors → Animation**, or by double-clicking a `.animation` file in the Assets window.
+
+- **Animator from selection** takes the **Animator** selected in the Hierarchy. The window edits its clip, or one of the clips of its graph chosen in **Clip**. With an **Animator** the window previews the clip on the model; without one, preview is off.
+- **Open clip...** opens a `.animation` file. **Save** writes it.
+- **Preview**, **Play**, **Time**, **View** and **FPS** control the preview and the timeline.
+- Click a track or a key to select it. Double-click a track to add a key, right-click for the key and track menu. The inspector under the tracks edits the selected key.
+- The **Events** track holds clip events: each has **Name**, **Payload** and **Min weight**. The **Sync Markers** track holds markers with a **Name**.
+- **+ Property** adds a curve for a numeric property of the **Animator** object or its children. **+ Bone** adds a bone track.
+- **Key** writes the current value of the selected track from the scene at the current time. **Key all bones** keys every bone.
+
+Bone keys from an FBX file are read-only. **Make Editable** copies them into the clip and switches **Source** to **Authored**; switching **Source** back to **Imported** restores the keys from the file.
+
+Before the scene is saved, the preview is removed, so previewed values do not get into the scene file.
+
+## Next steps
+
+- [Animator graph](../animator-graph/) — state machines, blends and parameters.
+- [Animation from scripts](../scripting-animation/) — control the **Animator** and react to events.
+- [IK and retargeting](../ik-and-retargeting/) — reach targets with limbs and share clips between skeletons.
+- [Cloth and hair bones](../bone-dynamics/) — physics on skirts, hair and tails.

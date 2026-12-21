@@ -4,6 +4,7 @@
 	--sl-color-accent-low: #00313d;
 	--sl-color-accent: #00a8cc;
 	--sl-color-accent-high: #a8f0ff;
+	--sl-content-width: 60rem;
 }
 
 :root[data-theme='dark'] {
@@ -35,4 +36,11 @@ h1#_top,
 	-webkit-background-clip: text;
 	background-clip: text;
 	color: transparent;
+}
+
+.hero-screenshot {
+	width: 100%;
+	height: auto;
+	border-radius: 0.75rem;
+	border: 1px solid var(--sl-color-gray-5);
 }

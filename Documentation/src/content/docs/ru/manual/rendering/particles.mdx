@@ -1,0 +1,151 @@
+---
+title: Частицы
+description: Компонент ParticleSystem, его модули, материалы и пресеты, суб-эмиттеры, силовые поля и управление из скриптов.
+sidebar:
+  order: 6
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Компонент **ParticleSystem** — один эмиттер: один материал и один способ отрисовки. Эффект из нескольких частей — пламя, искры и дым — это иерархия объектов, на каждом из которых свой **ParticleSystem**. Системы частиц работают в редакторе и без **Play**, так что эффект виден прямо во время настройки.
+
+## Создание эффекта
+
+<Steps>
+
+1. Выберите **Editor → Render → Effects → Particle System**. Новый объект стоит на слое **Particles**, и у него встроенный материал с `Engine/Shaders/Particle/particle.srsl`.
+
+2. В **Effect** выберите **Embedded**: под полем появятся настройки эффекта. Чтобы использовать эффект на других объектах, нажмите **Export** и сохраните его в файл `.particle`; другие эмиттеры выберут его через **File**.
+
+3. Настройте модули (см. ниже) и смотрите результат в окне Scene.
+
+</Steps>
+
+То же меню **Effects** перечисляет готовые пресеты из `Engine/Particles/Presets`: **Fire**, **Smoke**, **Sparks**, **Explosion**, **Rain**, **Snow**, **DustMotes**, **Rubble**, **Trails**, **RibbonTrails**, **Electricity**, **ThunderStrike**, **BladeStorm** и **FeatureShowcase**. Меню добавляет в сцену независимую копию. Чтобы использовать пресет как префаб своей игры, скопируйте его файл `.prefab` в проект и меняйте копию, а не файл движка.
+
+:::caution[Слой экземпляра префаба частиц]
+Полупрозрачные частицы рисуются только на слое **Particles**. Слой корневого объекта экземпляра префаба хранится в сцене, а не берётся из префаба. Проверьте, что у каждого экземпляра префаба частиц **Layer** = **Particles**: на **Default** эффект не виден.
+:::
+
+## Поля компонента
+
+| Поле | Назначение |
+|---|---|
+| **Material** | Материал частиц, см. [Материалы частиц](#материалы-частиц). |
+| **Effect** | Эффект: **File** (ассет `.particle`, общий для нескольких эмиттеров) или **Embedded** (хранится в этом компоненте). |
+| **Play On Enable** | Запускать эффект, когда объект становится активным. |
+| **Emission Scale** | Множитель **Rate Over Time** и **Rate Over Distance**, 0..1000. Меняет интенсивность одного эмиттера, не трогая общий файл эффекта. |
+| **Sub Emitter Event** | Делает эмиттер суб-эмиттером эмиттера на родительском объекте, см. [Суб-эмиттеры](#суб-эмиттеры). |
+| **Mesh Path** | Модель, которая рисуется для каждой частицы при **Render Mode** = **Mesh**. |
+| **Cast Shadows** | Частицы отбрасывают тени. |
+
+## Модули
+
+Эффект состоит из модулей. У модулей, кроме **Main** и **Renderer**, есть флаг **Enabled**: **Emission** и **Shape** включены по умолчанию, остальные выключены.
+
+| Модуль | Что делает |
+|---|---|
+| **Main** | **Duration** цикла, **Looping**, **Prewarm**, начальные значения (**Start Delay**, **Start Lifetime**, **Start Speed**, **Start Size**, **Start Rotation**, **Start Color**), **Gravity Modifier**, **Simulation Space** (**World** — частицы не следуют за движущимся эмиттером), **Simulation Speed**, **Max Particles**, **Random Seed** (0 — новый seed при каждом запуске), **Culling Mode**, **Stop Action**, **Ring Buffer Mode**. |
+| **Emission** | **Rate Over Time** (частиц в секунду), **Rate Over Distance** (на метр пути эмиттера) и **Bursts** — всплески в заданные моменты цикла. |
+| **Shape** | Где рождаются частицы: **Point**, **Sphere**, **Hemisphere**, **Cone**, **Box**, **Circle**, **Edge**, **Rectangle** или **Mesh** (вершины, рёбра или поверхность модели). |
+| **Velocity Over Lifetime** | Скорость по осям, орбитальная скорость вокруг центра, скорость **Radial** от центра. |
+| **Limit Velocity Over Lifetime** | Предел скорости с **Dampen** и сопротивлением среды **Drag**. |
+| **Inherit Velocity** | Добавляет скорость эмиттера при рождении (**Initial**) или всё время жизни (**Current**). |
+| **Force Over Lifetime** | Постоянное ускорение по осям. |
+| **External Forces** | Силы компонентов **Particle Force Field** и ветер сцены (**Wind Influence**). |
+| **Color Over Lifetime**, **Size Over Lifetime**, **Rotation Over Lifetime** | Цвет, размер и поворот меняются с возрастом. |
+| **Color By Speed**, **Size By Speed**, **Rotation By Speed** | То же по скорости частицы в диапазоне **Speed Range**. |
+| **Noise** | Турбулентность: **Strength**, **Frequency**, **Scroll Speed**, октавы. |
+| **Collision** | Отскок от плоскостей (**Planes**) или от физических коллайдеров сцены (**World**): **Bounce**, **Dampen**, **Lifetime Loss**, **Min Kill Speed**. |
+| **Chain** | Частицы выстраиваются в изломанные цепочки точек с ответвлениями — для молний. |
+| **Jitter** | Частицы блуждают вокруг своего пути, не меняя скорость. |
+| **Texture Sheet Animation** | Покадровая анимация из текстуры, разбитой на **Tiles X** × **Tiles Y** кадров. |
+| **Renderer** | **Render Mode**: **Billboard**, **StretchedBillboard**, **HorizontalBillboard**, **VerticalBillboard**, **Mesh** или **Ribbon** (лента через частицы). **Sort Mode** задаёт порядок отрисовки внутри эмиттера. |
+
+У числовых значений вроде **Start Size** есть **Mode**: **Constant**, **RandomBetweenConstants**, **Curve** или **RandomBetweenCurves**. У цветов — **Color**, **RandomBetweenColors**, **Gradient** или **RandomBetweenGradients**.
+
+**Culling Mode** определяет, что происходит вне поля зрения камеры: **Automatic** замораживает повторяющиеся эффекты и симулирует однократные; **AlwaysSimulate**, **Pause** и **PauseAndCatchup** задают одно поведение принудительно. **Stop Action** **Disable** или **Destroy** выключает или удаляет объект, когда излучение закончилось и частиц не осталось: **Destroy** подходит однократным эффектам, создаваемым во время игры.
+
+## Материалы частиц
+
+| Шейдер | Для чего |
+|---|---|
+| `Engine/Shaders/Particle/particle.srsl` | Полупрозрачные частицы: дым, пыль, дождь. |
+| `Engine/Shaders/Particle/particle-additive.srsl` | Аддитивное свечение: огонь, искры, магия. |
+| `Engine/Shaders/Particle/particle-mesh.srsl` | Непрозрачные частицы-меши (**Render Mode** = **Mesh**): обломки, камни. Они пишут глубину, на них ложатся туман, SSAO и тени друг от друга. Ставьте такие эмиттеры на слой **Default**, а не **Particles**. |
+
+Параметры шейдеров частиц:
+
+| Параметр | Назначение |
+|---|---|
+| `diffuse`, `color` | Текстура и цвет частицы. |
+| `emission` | Множитель яркости: больше 1 светится через bloom. |
+| `softCircle` | 1 — круглая мягкая частица без текстуры, 0 — форма только из текстуры. |
+| `noiseStrength`, `noiseScale` | Процедурный шум по альфе: рваные края без текстуры, для пламени и дыма. |
+| `softDistance` | Расстояние в метрах, на котором частица плавно исчезает перед поверхностью, а не врезается в неё. |
+| `lit` | 0 — цвет как есть, 1 — освещение солнцем и небом, как у шара; для дыма и пыли. |
+
+Для частиц со смешиванием ставьте **Sort Mode** = **ByDistance** в **Renderer**, чтобы ближние частицы рисовались поверх дальних.
+
+## Суб-эмиттеры
+
+Дочерний объект с **ParticleSystem** становится суб-эмиттером, когда у него задан **Sub Emitter Event**. Сам он не излучает, а рождает частицы по событиям эмиттера на родительском объекте:
+
+| Событие | Когда |
+|---|---|
+| **Birth**, **Death**, **Collision** | Родительская частица родилась, погибла или столкнулась. |
+| **Trail** | Вдоль пути каждой родительской частицы через каждые **Sub Emitter Trail Spacing** метров. |
+| **Manual** | Когда скрипт вызывает `TriggerSubEmitter` у родителя. |
+
+**Sub Emitter Count** — число частиц на событие. **Sub Emitter Inherit Velocity**, **Inherit Color**, **Inherit Size**, **Inherit Rotation** и **Inherit Lifetime** передают новым частицам свойства родительской.
+
+## Силовые поля
+
+Компонент **Particle Force Field** действует на частицы эмиттеров с модулем **External Forces** внутри сферы (**Sphere**, **Radius**) или параллелепипеда (**Box**, **Box Size**):
+
+- **Directional** — постоянное ускорение в осях объекта поля, м/с²;
+- **Gravity** — ускорение к центру, отрицательное — от центра;
+- **Rotation Speed**, **Rotation Attraction** — вихрь вокруг оси Y поля;
+- **Drag** — сопротивление внутри поля.
+
+**Influence Mask** модуля **External Forces** выбирает поля по тегу их объектов.
+
+## Частицы из скриптов
+
+```angelscript title="Blast.as"
+class Blast : ScriptBehaviour
+{
+    uint count = 60;
+
+    private ParticleSystem@ m_particles;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_particles);
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        if (m_particles is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            m_particles.Emit(count);
+    }
+}
+```
+
+| Метод | Что делает |
+|---|---|
+| `Play()`, `Stop()`, `Pause()`, `Restart()`, `Clear()` | Управляют симуляцией; `Stop` прекращает излучение, а живые частицы доживают свой срок. |
+| `Emit(count)` | Выпустить частицы сейчас. |
+| `EmitAt(position, velocity, count)` | Выпустить частицы формы эмиттера, перенесённые в точку мира, с добавочной скоростью. |
+| `SetEmissionScale(scale)` | То же, что **Emission Scale**: меняет интенсивность только этого эмиттера. |
+| `IsPlaying()`, `IsEmitting()`, `IsAlive()`, `GetParticleCount()` | Состояние эффекта. |
+| `TriggerSubEmitter(index)` | Вызвать событие **Manual** суб-эмиттеров от частицы `index`. |
+
+Отдельные частицы доступны по номеру от 0 до `GetParticleCount() - 1`: `GetParticlePosition`, `SetParticleVelocity`, `KillParticle` и другие. Позиции и скорости — мировые. Номера действительны только до следующего обновления частиц: погибшую частицу заменяет последняя.
+
+Не меняйте общий файл `.particle` во время игры, чтобы ослабить один костёр: изменятся все эмиттеры с этим файлом. Вызывайте `SetEmissionScale` у нужного эмиттера.

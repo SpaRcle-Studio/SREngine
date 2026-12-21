@@ -1,0 +1,100 @@
+---
+title: Cloth and hair bones
+description: Add secondary motion to skirts, hair, tails and soft parts with the Bone Dynamics component.
+sidebar:
+  order: 5
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+**Bone Dynamics** (category **Physics**) simulates bones that should swing on their own: skirts, hair, capes, tails, ears, soft parts of a body. It takes the animated pose, lets the bones lag behind, fall under gravity and push out of colliders, then writes the result back into the bones. It is a light simulation of its own: it does not use rigidbodies and does not affect the physics scene.
+
+## Modes
+
+| Mode | How it works | For |
+|---|---|---|
+| **Chain** | Every entry of **Roots** is the first bone of a chain. The chain goes down through the first child of each bone to the end of the hierarchy. The bones rotate. | Hair strands, skirt panels, tails, capes. |
+| **Jiggle** | Every entry of **Roots** is a single bone on a spring. The bone moves instead of rotating. | Soft parts that should wobble in place. |
+
+After changing **Mode** or **Roots**, press **Rebuild**.
+
+## Set up
+
+<Steps>
+
+1. Add **Bone Dynamics** to the character, for example to its root.
+
+2. Add the first bone of each chain to **Roots**. For a skirt, add the top bone of every panel in order around the body.
+
+3. Add the component to **Advanced → Pose Post Processors** of the **Animator**. Then it runs after the animation and IK in the same update. Without an **Animator** it updates itself in `LateUpdate`.
+
+4. Add colliders (see below) so the bones do not pass through the body.
+
+5. Turn on **Debug** to see the particles, links and colliders, and press **Play**. To see the motion without playing the scene, turn on **Simulate In Editor**.
+
+</Steps>
+
+## Fields
+
+| Field | Description |
+|---|---|
+| **Mode** | **Chain** or **Jiggle**. |
+| **Roots** | First bones of the chains (**Chain**) or the bones on springs (**Jiggle**). |
+| **Colliders** | **BoneDynamicsCollider** components the bones collide with. |
+| **Physics Shapes** | **CollisionShape** components of physics bodies to collide with: spheres, capsules and planes. |
+| **Root Object** | Object whose movement is the movement of the character. Empty means the object of the component. |
+| **Weight** | Blend between the animated pose (0) and the simulation (1). |
+| **Sub Step Rate** | Minimum number of simulation steps per second. Higher is more accurate and stiffer, but costs more. |
+| **Gravity** | Gravity acceleration. |
+| **Wind** | Constant force. |
+| **Wind Influence** | Acceleration per m/s of the world wind. Works only in a scene with a **WorldWind** component. |
+| **Damping** | Share of the velocity lost per 1/60 s. Does not depend on the frame rate. |
+| **Contact Damping** | Damping of the velocity relative to a collider at the moment of contact. Removes jerks from fast legs without making everything viscous. |
+| **Inertia** | How much the bones lag behind the character: 0 — they move with it, 1 — they stay in place in the world. |
+| **Stiffness Compliance Root** / **Tip** | Pull towards the animated pose, in thousandths, at the start and at the end of a chain. Smaller is stiffer. |
+| **Bend Compliance Root** / **Tip** | Resistance to bending of a chain. Smaller is stiffer. **Chain** only. |
+| **Radius Root** / **Radius Tip** | Collision radius of the bones at the start and at the end of a chain. **Jiggle** uses **Radius Root**. |
+| **Max Angle** | Largest angle in degrees between a bone and its animated direction. `0` means no limit. **Chain** only. |
+| **Max Distance** | How far a bone may move from its animated position. `0` means no limit. In **Jiggle** it is the amplitude. |
+| **Lateral Mode** | Links between neighbouring chains: **None**, **Open** (a row), **Closed** (a ring, the last chain links to the first). **Chain** only. |
+| **Lateral Compliance** | Stiffness of the links between chains. Smaller is stiffer. |
+| **Collide Edges** | Collide the segments of bones and of the links between chains, not only their ends. Horizontal segments exist only with **Lateral Mode** **Open** or **Closed**. |
+| **End Length** | Length of the virtual segment after the last bone of a chain. |
+| **Teleport Distance** | If the root object moves farther than this in one frame, the simulation resets instead of swinging wildly. |
+| **Simulate In Editor** | Simulate while the scene does not play. Otherwise the editor only draws the debug view and does not touch the bones. |
+| **Debug** | Draw particles, links and colliders. |
+
+The buttons **Rebuild**, **Reset Pose** and **Switch Debug** rebuild the chains, put the bones back into the animated pose and toggle the debug view.
+
+## Colliders
+
+**BoneDynamicsCollider** (category **Physics**) is a light collider used only by **Bone Dynamics**; physics bodies do not see it. Put it on a bone object, for example a thigh or the spine, so it follows the animation, and add it to **Colliders**.
+
+| Field | Description |
+|---|---|
+| **Type** | **Sphere**, **Capsule** (along the local Y axis) or **Plane** (normal along the local Y axis). |
+| **Center** | Offset in the space of the object. |
+| **Radius** | Radius of a sphere or capsule. |
+| **Height** | Full height of a capsule without the hemispheres. |
+| **Debug** | Draw the collider. With **Debug** on in **Bone Dynamics**, its colliders are drawn too. |
+
+Capsules on the thighs and the shins keep a skirt off the legs; a plane at the feet keeps long hair or a cape above the ground. Existing physics bodies of the character, such as a ragdoll, can be reused through **Physics Shapes**.
+
+## Typical settings
+
+Start from the defaults and change one value at a time.
+
+| Effect | Change |
+|---|---|
+| Bones hang down too much | Lower **Stiffness Compliance Root** and **Tip**, so the animation holds them. |
+| A chain is too stiff | Raise **Stiffness Compliance Tip**, so the end of the chain moves freely while the start follows the body. |
+| A skirt opens in gaps or flies apart | **Lateral Mode** **Closed**, lower **Lateral Compliance**. |
+| Legs pass through a skirt | Capsules on the legs, **Collide Edges** on, a little **Contact Damping**. |
+| Hair goes through the head or shoulders | Larger **Radius Root**/**Radius Tip**, or a **Max Angle** limit. |
+| Motion swings too long | Raise **Damping**. |
+| Bones lag too much when running | Lower **Inertia**. |
+| Swinging after a teleport or respawn | Lower **Teleport Distance**, or press **Reset Pose** from the editor. |
+
+:::note
+Simulated bones may have keys in the clips: the simulation pulls them towards the animated pose. Bones without keys are pulled towards their rest pose.
+:::

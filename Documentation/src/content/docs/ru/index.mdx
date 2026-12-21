@@ -4,8 +4,6 @@ description: Документация SpaRcle Engine — кроссплатфо�
 template: splash
 hero:
   tagline: Кроссплатформенный 2D/3D игровой движок на C++ с рендером на Vulkan и WebGPU, скриптами на AngelScript, Flux и C++ и полным контролем над пайплайном рендера.
-  image:
-    file: ../../../assets/hero.webp
   actions:
     - text: Начать
       link: getting-started/installation/
@@ -17,14 +15,19 @@ hero:
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import hero from '../../../assets/hero.webp';
+
+<Image src={hero} alt="Процедурный террейн с лесами и озёрами" class="hero-screenshot" widths={[960, 1440, 1920]} sizes="(min-width: 60rem) 60rem, 100vw" />
 
 :::caution[В разработке]
-Документация переписывается под релиз 1.0. Следующими появятся руководства по сценам, скриптам, рендеру, анимации и физике.
+Документация переписывается под релиз 1.0. Следующими появятся руководства по террейну, воде, звуку, UI и сети и генерируемый справочник API.
 :::
 
 <CardGrid>
 	<LinkCard title="Установка" description="Скачать релиз или получить исходный код." href="getting-started/installation/" />
 	<LinkCard title="Первый проект" description="Создать проект, сцену и скрипт, затем экспортировать игру." href="getting-started/first-project/" />
+	<LinkCard title="Руководство" description="Сцены, скрипты, рендер, анимация и физика подробно." href="manual/scenes/overview/" />
 	<LinkCard title="Сборка из исходников" description="Сборка движка на Windows и Linux." href="getting-started/building-windows/" />
 	<LinkCard title="SRSL" description="Шейдерный язык движка: стадии, настройки пайплайна и свойства материала." href="reference/srsl/" />
 	<LinkCard title="Automation" description="Управление запущенным движком из скриптов, тестов и ИИ-ассистентов." href="guides/automation/" />

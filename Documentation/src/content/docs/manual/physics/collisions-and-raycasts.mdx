@@ -1,0 +1,153 @@
+---
+title: Collisions and raycasts
+description: React to contacts and triggers in scripts and find objects with raycasts filtered by tags.
+sidebar:
+  order: 3
+---
+
+## Collision callbacks
+
+A behaviour receives contacts of the body on its object. Declare any of these methods in the script class:
+
+```angelscript
+void OnCollisionEnter(ScriptCollisionData@ data)
+void OnCollisionStay(ScriptCollisionData@ data)
+void OnCollisionExit(ScriptCollisionData@ data)
+void OnTriggerEnter(ScriptCollisionData@ data)
+void OnTriggerStay(ScriptCollisionData@ data)
+void OnTriggerExit(ScriptCollisionData@ data)
+```
+
+Each method can also be declared without the argument, for example `void OnCollisionEnter()`, when the data is not needed. Other signatures are not called.
+
+| Callback | When |
+|---|---|
+| `OnCollisionEnter` | The bodies started touching. |
+| `OnCollisionStay` | Every physics step while they keep touching. |
+| `OnCollisionExit` | The bodies stopped touching. |
+
+The callbacks come to the components of the object that has the **Rigidbody3D**, not of the object that has the **CollisionShape**. Put the script on the object with the body.
+
+The callbacks run during the physics step, before `FixedUpdate()` of the same tick, and only while the scene plays.
+
+### ScriptCollisionData
+
+| Property | Description |
+|---|---|
+| `point` | Contact point in world space, averaged over the contact points of the pair. |
+| `impulse` | Contact impulse, averaged the same way. Its length shows how hard the hit was. |
+
+In `OnCollisionExit` and in trigger callbacks both values are zero. The data does not tell which object was hit.
+
+```angelscript title="Crate.as"
+class Crate : ScriptBehaviour
+{
+    float breakImpulse = 5.0f;
+
+    void OnCollisionEnter(ScriptCollisionData@ data)
+    {
+        if (data.impulse.Length() > breakImpulse)
+            Debug::Instance().Log("Crate : hard hit, impulse " + data.impulse.Length());
+    }
+}
+```
+
+### Which pairs report contacts
+
+| Pair | Collide | Report |
+|---|---|---|
+| Dynamic and any body | Yes | Yes |
+| Kinematic and kinematic, kinematic and static | No | Yes |
+| Static and static | No | No |
+
+A kinematic body therefore gets `OnCollisionEnter` when it moves into a wall, but stops neither itself nor the wall.
+
+## Triggers
+
+A body with **Is Trigger** does not collide: other bodies and characters pass through it, and the overlap is reported. Make trigger bodies kinematic or static, otherwise a trigger falls through the floor under gravity.
+
+The two sides of an overlap get different callbacks:
+
+| Object | Gets |
+|---|---|
+| The object that entered: a body or a **CharacterController** | `OnTriggerEnter`, `OnTriggerExit` |
+| The object with the trigger body | `OnCollisionEnter`, `OnCollisionExit` |
+
+`OnTriggerStay` is not called: remember the overlap between `Enter` and `Exit` yourself.
+
+A pickup: its object has a **Rigidbody3D** with **Is Trigger** and **Is Kinematic**, a **CollisionShape** and this script. It reacts to any body or character that enters:
+
+```angelscript title="Pickup.as"
+class Pickup : ScriptBehaviour
+{
+    void OnCollisionEnter()
+    {
+        Debug::Instance().Log("Pickup : collected");
+        gameObject.SetEnabled(false);
+    }
+}
+```
+
+## Raycasts
+
+`RayCast3D::Instance()` casts rays into the physics world. `CastSingle` returns the closest hit:
+
+```angelscript
+Optional<RayCastHit>@ CastSingle(const FVector3&in origin, const FVector3&in direction, float maxDistance, const LayerMask&in mask)
+```
+
+- `direction` must be normalized: use `Normalized()`.
+- The ray hits shapes of rigid bodies, including triggers. **CharacterController** capsules are not hit.
+- A ray that starts inside a box, sphere, capsule or convex shape hits it at once, with `distance` 0. A ray cast from the center of an object hits the object itself: exclude it with the mask, or start the ray outside its shape. A triangle mesh is not hit from inside.
+- Raycasts find nothing in edit mode, see [Physics overview](../overview/).
+
+| `RayCastHit` member | Description |
+|---|---|
+| `position` | Hit point in world space. |
+| `normal` | Surface normal at the hit point. |
+| `distance` | Distance from `origin` to the hit point. |
+| `GetSceneObject()` | Object of the body that was hit. |
+| `GetComponent()` | The **Rigidbody3D** that was hit. |
+
+### Filtering by tags
+
+`LayerMask` filters objects by their **Tag**, not by their render layer. By default it lets everything through; `ExcludeTag` removes one tag:
+
+- The tag is checked on the object that has the **Rigidbody3D**.
+- An object with the **Untagged** tag takes the tag of its parent.
+- Tags are chosen in the **Tag** field of the Inspector; the list of tags is in `Engine/Configs/TagManagerSettings.xml`. `ExcludeTag` with a tag that is not in this list is an error.
+
+A probe that looks for the ground under an object tagged **Player**:
+
+```angelscript title="GroundProbe.as"
+class GroundProbe : ScriptBehaviour
+{
+    float distance = 10.0f;
+
+    private LayerMask m_mask;
+
+    void Awake()
+    {
+        m_mask.ExcludeTag("Player");
+    }
+
+    void FixedUpdate()
+    {
+        FVector3 origin = transform.GetGlobalTranslation();
+        FVector3 direction = FVector3(0.0f, -1.0f, 0.0f);
+
+        Optional<RayCastHit>@ result = RayCast3D::Instance().CastSingle(origin, direction, distance, m_mask);
+        if (result is null || !result.hasValue())
+            return;
+
+        RayCastHit@ hit = result.get();
+        SceneObject@ hitObject = hit.GetSceneObject();
+        if (hitObject !is null)
+            Debug::Instance().Log("GroundProbe : " + hitObject.GetName() + " at " + hit.distance);
+    }
+}
+```
+
+`LayerMask` is created on the heap: keep it in a field, as above, instead of creating one in every call.
+
+Next: [Character controller](../character-controller/).
