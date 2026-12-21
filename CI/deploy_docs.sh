@@ -43,6 +43,8 @@ publish() {
   # GitHub Pages serves only the root 404.html; the latest version's page loads its assets by absolute paths.
   if [ "$VERSION" = "latest" ]; then
     cp latest/404.html 404.html
+    # Search engines and messengers request the icon from the root of the domain.
+    cp latest/favicon.ico favicon.ico
   fi
 
   if [ ! -f index.html ]; then
