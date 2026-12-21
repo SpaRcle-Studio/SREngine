@@ -1,0 +1,199 @@
+---
+title: Animator graph
+description: Build animation logic with pose graphs, state machines, transitions, parameters, blend spaces and layers.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+An animator graph (`.animator`) describes how an **Animator** chooses and mixes clips. It has three parts:
+
+- **Parameters** — named values (Bool, Int, Float, Trigger) that scripts set and the graph reads.
+- **Pose graph** — a Flux graph of the `Animation` domain. Its nodes produce and mix poses; the result goes into the **Output Pose** node.
+- **Event graph** — an optional Logic Flux graph that the **Animator** runs every frame before the pose.
+
+The graph is a definition shared by every **Animator** that uses it. Each **Animator** keeps its own playback state: parameter values, current states, clip times.
+
+## Create a graph
+
+<Steps>
+
+1. In the Assets window, choose the folder, select **AnimationGraphAsset** in **Type**, enter a **Name** and press **Create asset**. The new `.animator` file contains a graph with an **Output Pose** node.
+
+2. Assign the file to **Animation Graph** of an **Animator** (mode **File**). Set **Animation Clip** to **None**, otherwise the clip overrides the graph.
+
+3. Press **Inspect Graph** on the **Animator**, or double-click the `.animator` file. The graph opens in the **Flux** window (**Window → Editors → Flux**).
+
+</Steps>
+
+An embedded graph (**Animation Graph** in mode **Embedded**) is saved with the scene or prefab. A file graph is written by **Save** in the toolbar of the Flux window.
+
+## Working in the editor
+
+- Right-click the canvas to add a node. Nodes of the pose graph are in the **Pose**, **Blends**, **Additive** and **Values** categories.
+- Drag from an output pin to an input pin to connect them. Pose pins connect only to pose pins.
+- Select a node to edit its properties on the left. With nothing selected, the left panel shows **Animator parameters** and the **Event graph** buttons.
+- Double-click a **State Machine** or **Sub-graph** node to open it. The breadcrumbs above the canvas lead back; **Graph** returns to the root.
+
+When the graph was opened with **Inspect Graph** and the scene plays, the editor works live: it shows the progress of states and transitions of this **Animator**, and edits apply at once. Edits of a file graph affect every **Animator** that uses the file; edits of an embedded graph affect only this one. **Live parameters** on the left changes parameter values of this **Animator** only; the defaults in the graph stay the same. Graphs with **Slot** nodes also get buttons to play a clip in a slot.
+
+## Parameters
+
+Parameters are declared in **Animator parameters → Parameters**. Each has a **Name**, a **Type** and a default value.
+
+| Type | Use |
+|---|---|
+| **Bool** | On/off state, for example "is crouching". |
+| **Int** | Index or mode. |
+| **Float** | Speed, direction, blend amount. |
+| **Trigger** | One-shot signal, for example "jump". It stays set until a transition that checks it starts, then it is cleared. |
+
+Machines have no parameters of their own: every condition and every **Get Parameter** node reads the parameters of the graph. A parameter that is not declared, or is used with another type, is ignored with one warning in the log.
+
+## Pose graph nodes
+
+| Node | Category | What it does |
+|---|---|---|
+| **Output Pose** | Pose | The final pose. A graph has exactly one. |
+| **Clip Player** | Pose | Plays a clip. Fields: **Clip**, **Speed**, **Start Position**, **Loop Mode**, **Sync Group**. The **Play Rate** pin multiplies the speed. |
+| **Reference Pose** | Pose | The rest pose of the skeleton. |
+| **State Machine** | Pose | A state machine; double-click to open. **Name** is shown as the title. |
+| **Slot** | Pose | Plays a clip started by `PlayOneShot` over the **Source** pose. See below. |
+| **Sub-graph** | Pose | A nested pose graph with **Input Count** pose inputs. Inside, **Input Pose** nodes with **Index** read these inputs. |
+| **Blend** | Blends | Mixes **A** and **B** by **Alpha**: 0 is **A**, 1 is **B**. The **Alpha** field is used while the pin is not connected. |
+| **Blend by Bool** | Blends | Picks **True** or **False** by the **Active** pin, crossfading over **Blend Time**. |
+| **Blend by Int** | Blends | Picks one of **Pose Count** poses by **Active Index**, crossfading over **Blend Time**. |
+| **Blend Space 1D** / **Blend Space 2D** | Blends | Mixes clips placed on an axis or a plane by **X** (and **Y**). |
+| **Layered Blend per Bone** | Blends | Puts layers over a **Base Pose** on selected bones. |
+| **Make Additive** / **Apply Additive** | Additive | Builds and applies additive poses. |
+| **Get Parameter** | Values | Value of a parameter, chosen in **Parameter**. |
+| **Interp To** | Values | Moves **Value** smoothly towards **Target** at **Speed**. |
+
+Value pins also accept constants, graph variables and numeric functions of `MathUtils`.
+
+:::note
+A pose that is computed but not needed by the output costs nothing: inputs with zero weight advance their time but do not build a pose. A node output can feed several inputs; it is computed once per frame.
+:::
+
+## State machines
+
+Add a **State Machine** node, connect it to **Output Pose** and double-click it. Every machine has three service states:
+
+- **Entry** — where the machine starts. Its transition picks the first state.
+- **Any State** — its transitions are checked from every state, before the transitions of the current state.
+- **Exit** — in the root machine it restarts the machine from **Entry**. In a nested machine it finishes the machine, and the transitions of its owner state in the parent machine can fire.
+
+Right-click the canvas to add a state. State types:
+
+| Type | Pose |
+|---|---|
+| **AnimationClipState** | A clip. Fields: **Clip**, **Speed**, **Speed Parameter** (a Float parameter that also multiplies the speed), **Cycle Offset** (normalized start time), **Loop Mode** (**FromClip**, **Loop**, **Once**). |
+| **AnimationGraphState** | A nested pose graph, for example a blend space. Double-click to open it. **Cycle Duration** in seconds is used for exit time and relative transition durations. |
+| **AnimationSubStateMachineState** | A nested state machine. Double-click to open it. Its own transitions are checked only after the nested machine reaches **Exit**. |
+| **AnimationNoneState** | No pose. |
+
+Every state has a **State Name** (used by `Play`, `CrossFade` and in callbacks) and a **Tag** that scripts can check, for example to mark all attack states.
+
+### Transitions
+
+Drag from the **Out** pin of a state to the **In** pin of another, or right-click a state and choose **New transition**. Select the arrow to edit the transition.
+
+| Field | Description |
+|---|---|
+| **Condition** | When the transition may start. Empty means no condition. |
+| **Exit Time → Has Exit Time** | The transition also waits until the source state reaches **Exit Time**. On by default. |
+| **Exit Time → Exit Time** | Normalized time of the source state, default `0.75`. In a looping state the transition starts in the frame the state passes this time; values above 1 wait for several loops. |
+| **Exit Time → Duration** | Length of the crossfade. |
+| **Exit Time → Fixed Duration** | **Duration** is in seconds; otherwise it is a fraction of the source state length. |
+| **Offset** | Normalized time from which the target state starts. |
+| **Interruption Source** | Whose transitions may interrupt this one while it blends: **None**, **Current** (source state), **Next** (target state), **CurrentThenNext**, **NextThenCurrent**. |
+| **Ordered Interruption** | Only transitions placed higher in the list of the source state can interrupt. |
+| **Can Transition To Self** | For **Any State** transitions: whether the transition may restart the state that is already playing. |
+
+:::caution
+A new transition has **Has Exit Time** on: it does not start before the source state reaches **Exit Time**, even when the condition is already true. Turn it off for transitions that must react at once, such as jump or hit.
+:::
+
+Pick the condition type in **Condition**:
+
+| Condition | True when |
+|---|---|
+| **AnimationStateConditionBool** | The Bool parameter **Variable Name** equals **Value**. |
+| **AnimationStateConditionInt** / **AnimationStateConditionFloat** | The parameter compared with **Value** by **Comparison** (**Equal**, **NotEqual**, **Less**, **LessOrEqual**, **Greater**, **GreaterOrEqual**). |
+| **AnimationStateConditionTrigger** | The Trigger parameter is set. Starting the transition clears it. |
+| **AnimationStateConditionAnd** / **AnimationStateConditionOr** | All / any of the nested **Conditions**. |
+| **AnimationStateConditionNot** | The nested condition is false. |
+| **AnimationStateConditionTrue** | Always. |
+
+For logic that conditions cannot express, press **Create rule graph** in the transition properties. The rule graph is a value graph with a **Transition Result** node: the transition can start only when its **Can Enter** pin is true and the condition holds. An unconnected **Can Enter** forbids the transition.
+
+Rules worth knowing:
+
+- Conditions are checked every update until the transition starts. A started transition always blends to the end, even if the condition becomes false.
+- **Any State** transitions are checked during transitions too and interrupt them regardless of **Interruption Source**.
+- A transition always restarts the target state from **Offset**; a nested machine starts again from **Entry**.
+- At most one transition into a regular state happens per update. Instant chains pass only through service states.
+- While the clip of a state is still loading, its time stays at 0 and exit time does not come.
+
+## Blend spaces
+
+A blend space mixes clips by one or two values, for example a walk-run cycle by speed or eight directions by velocity.
+
+<Steps>
+
+1. Add **Blend Space 1D** or **Blend Space 2D**, either in the pose graph or inside an **AnimationGraphState**.
+
+2. Add points to **Samples**. Each point has a **Clip**, a **Position** (Y is used only in 2D) and a **Phase Offset** that shifts the clip so that the same foot lands at the same time.
+
+3. Connect a **Get Parameter** node to **X** (and **Y**).
+
+</Steps>
+
+The node inspector draws the points and their current weights; drag a point to move it. All points share one normalized time, so clips of different length stay in step. When the clips have **Sync Markers** (for example `Left` and `Right` for foot contacts), points are aligned by the markers instead. Clip events come only from the point with the largest weight.
+
+**Clip Player** nodes and blend spaces with the same **Sync Group** follow the node with the largest weight in the same way.
+
+## Layers per bone
+
+**Layered Blend per Bone** puts poses over a **Base Pose** on chosen bones, for example an upper-body aim over legs that walk. Each entry in **Layers** adds a **Layer N** pose pin and a **Weight N** pin (1 when not connected), and has a bone mask:
+
+| Field | Description |
+|---|---|
+| **Branches → Bone** | A bone and its descendants. Use a bone name of the skeleton or a humanoid bone of the rig (`Hips`, `Spine`, `Chest`, `Neck`, `LeftUpperArm` and others), so one mask works on skeletons with different bone names. |
+| **Branches → Blend Depth** | `0` — the bone and all descendants at full weight. `N` — the weight grows over `N` bones down the chain. Below `0` — the branch is excluded. |
+
+An empty mask means all bones. Layers are blended in the local space of the bones: the rotation of an upper-body layer does not compensate a tilt of the pelvis in the base pose.
+
+## One-shot slots
+
+A **Slot** node passes its **Source** pose through until a script calls `PlayOneShot` with its **Slot Name**. Then it plays that clip once over the source, on the bones of **Bone Mask**, fading in over **Blend In** and out over **Blend Out** seconds. Use it for actions that can happen in any state: drinking, waving, reloading. Several **Slot** nodes may share a name; `PlayOneShot` starts all of them.
+
+## Additive poses
+
+An additive pose is a difference from a base pose, not a pose by itself.
+
+- **Make Additive** outputs **Target** minus **Base** (minus the rest pose if **Base** is not connected).
+- A clip with **Additive Reference** set to **FirstFrame** or **Clip** is additive by itself: it outputs the difference from its first frame or from a frame (**Additive Time**) of **Additive Clip**.
+- **Apply Additive** adds **Additive** to **Base** with **Alpha**.
+
+Connect additive poses only to **Apply Additive**. In any other node they are mixed as regular poses and distort the character.
+
+## Event graph
+
+Press **Create event graph** in the left panel (with nothing selected) to add a Logic graph to the animator. The **Animator** runs its **Event** nodes:
+
+| Event | When |
+|---|---|
+| `Start` | When the **Animator** creates its playback state. |
+| `Update` | Every frame before the pose, with the frame time. Parameters set here act in the same frame. |
+| `AnimationEvent` | For every clip event, with its name and payload. |
+
+Inside the graph, `AnimationUtils.GetActiveAnimator` returns the **Animator** that runs it, so the graph can call its methods, for example set parameters.
+
+## Limits
+
+- `Play`, `CrossFade`, `PlayOneShot` and the current-state queries see only state machines and slots of the root pose graph, not those inside a **Sub-graph** or an **AnimationGraphState**. The editor also shows live progress only for them.
+- A graph without a reachable **Output Pose**, or with a cycle, produces no pose; the error is written to the log once.
+
+Next: [Animation from scripts](../scripting-animation/).

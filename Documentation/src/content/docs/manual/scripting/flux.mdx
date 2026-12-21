@@ -1,0 +1,115 @@
+---
+title: Flux visual scripting
+description: Flux graphs - the Flux component, the graph editor, nodes, variables and functions.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Flux is the visual scripting system of the engine. A graph is a set of nodes connected by links: **Exec** links set the order of actions, the other links carry values. A graph calls the same engine methods that AngelScript scripts call.
+
+Examples in the engine: `Engine/Flux/DayCycle.flux` rotates an object every physics step, `Engine/Flux/PlayerController.flux` is a character controller, the same one as the script `Engine/Flux/PlayerController.as`, and `Engine/Flux/TerrainMining.flux` deforms the terrain at the point hit by a ray cast.
+
+## Put a graph on an object
+
+<Steps>
+
+1. Select the object and add the **Flux** component (category **Scripting** in the add component menu).
+
+2. In **Graph** choose where the graph is stored:
+   - **File** — a `.flux` file; **...** picks it, **Save** writes your changes to the file. Several objects can share one file.
+   - **Embedded** — the graph is stored in the component itself, inside the scene or prefab. **Export** saves it as a `.flux` file.
+
+3. Press **Inspect Graph** in the component. The Flux editor opens with this graph.
+
+4. Press **Play**. While the editor shows the graph of this component, the nodes that run are highlighted.
+
+</Steps>
+
+A `.flux` file also opens with a double click in the **Assets** window or with **Open** in the editor, and the editor itself is in **Window → Editors → Flux**. A graph opened from a file is not linked to an object, so its nodes are not highlighted.
+
+## The editor
+
+| Part | What it does |
+|---|---|
+| **Open**, **Save**, **Save at** | Open a `.flux` file, save it, save it under a new name |
+| **Zoom** | Fit the graph into the window |
+| **Execute** | Run the first event of the graph once, outside play mode. The result goes to the log |
+| **Close** | Close the graph |
+| Canvas | Right-click the empty space to add a node; the search field at the top of the menu filters the list. Drop a link on the empty space to add a node already connected to it |
+| **Inspector** tab | Properties of the selected node; with nothing selected, the graph variables and functions |
+| **Preview code** tab | The compiled program of the graph, useful when a graph does not do what you expect |
+
+<kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>Ctrl</kbd>+<kbd>V</kbd> copy and paste the selected nodes, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes a change.
+
+## How a graph runs
+
+The **Flux** component starts the graph when the scene plays and sends it events:
+
+| Event | When | Argument |
+|---|---|---|
+| `Start` | Once, when the graph starts | — |
+| `Update` | Every frame | Frame time |
+| `FixedUpdate` | Every physics step | — |
+
+An **Event** node with one of these names in **Name** is where the actions begin. The arguments of the event come out of its **Arg** pins.
+
+- The graph runs in ticks of 1/60 s with a limit of instructions per tick. A long chain of actions, such as a big loop, continues on the next frames instead of freezing the game.
+- A new `Update` is not started while the previous one has not finished.
+- Each object with the component has its own copy of the graph state and variables.
+- Changing the logic of the graph while the scene plays restarts it on every object: variables return to their defaults and `Start` runs again. Moving nodes does not restart anything. If the changed graph does not compile, objects keep running the previous version.
+- To get the object a graph runs on, start from `FluxUtils.GetActiveFluxComponent`, then `FluxComponent.GetGameObject`. This is how `DayCycle.flux` reaches the transform it rotates.
+
+## Nodes
+
+The menu groups nodes in categories.
+
+| Category | Nodes |
+|---|---|
+| **Events** | **Event** — an entry point, the event name is set in **Name** |
+| **Calls** | **Evaluate** and **Invoke** call a method; **ReadProperty** and **WriteProperty** read and write a property of an object |
+| **Values** | **Constant**, **ReadVariable** (**Get**), **WriteVariable** (**Set**) |
+| **Flow** | **Branch**, **For**, **While**, **Sequence**, **ParallelSequence**, **Cast** |
+| **Functions** | **Call** nodes of the graph functions; **FunctionReturn** inside a function |
+
+- **Evaluate** and **Invoke** call a method of a class. In the node properties type the class in **Object** and pick the method in **Function**. A method that does not change anything (marked as an evaluation in the engine) becomes a pure **Evaluate** node without **Exec** pins: it runs when its result is needed. Other methods become **Invoke** nodes with **Exec** pins. For a singleton such as `Input` or `Time` the node has no **Object** pin; for other classes connect the object to **Object**.
+- **ReadProperty** / **WriteProperty**: **Class** and **Property** in the node properties.
+- **Branch** sends the flow to **True** or **False** by **Condition**. **For** runs **Body** for each **Index** from **First** to **Last** with **Step**, then **Completed**. **While** repeats **Body** while **Condition** is true.
+- **Sequence** runs its **Then** outputs one after another. **ParallelSequence** starts its **Branch** outputs as independent flows.
+- **Cast** checks the type of **Object** (the type is set in **Target type**): on success the flow goes to **Exec** and the result to **As Object**, otherwise to **Cast Failed**.
+- **Constant** is a fixed value; its type and value are edited in the node properties.
+- Math and string helpers are in the classes `MathUtils` and `StringUtils`, for example `MathUtils.ClampFloat`. Other categories hold special nodes of the engine.
+
+The **Inspector** tab warns about mistakes in a node: an unknown class, a method that is not found, a variable that is not declared.
+
+## Variables
+
+With no node selected, the **Inspector** tab shows **Graph variables**. Type a name and press **Add Variable**, then open the variable and set its type and default value. **X** removes it. In a **Get** or **Set** node choose the variable in **Variable**.
+
+Graph variables belong to the graph: every object with this graph starts with the same defaults. Values that differ per object, such as references to other objects, go into **Variables** of the **Flux** component; the graph reads them with `FluxComponent.GetVariable`.
+
+## Functions
+
+A function is a separate graph inside the graph with its own inputs and outputs.
+
+<Steps>
+
+1. With no node selected, type a name in **Functions** and press **Add Function**.
+
+2. Press **Open** next to the function. The canvas switches to its body; the bar at the top shows **Graph > Name**, and **Graph** returns to the main graph.
+
+3. With nothing selected inside the function, edit its inputs and outputs in **Function signature**. The body starts at the **Entry** node and ends at **Return** nodes.
+
+4. In the main graph add the call from the **Functions** category of the menu. A double click on a **Call** node opens the function.
+
+</Steps>
+
+- Functions see the variables of the graph.
+- Renaming a function does not update its **Call** nodes: choose the function again in their **Function** property.
+- A path through the body that does not reach **Return** gives default values for the outputs.
+- **ParallelSequence** is not allowed inside a function.
+
+## Graph domain
+
+**Domain** in the graph inspector is **Logic** for graphs that run on a **Flux** component. Graphs with the **Animation** domain compute animation poses for the **Animator**, allow only a limited set of nodes and cannot run on a **Flux** component.

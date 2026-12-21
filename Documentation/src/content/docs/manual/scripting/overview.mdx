@@ -1,0 +1,82 @@
+---
+title: Scripting overview
+description: The three ways to write game logic in SpaRcle Engine and how to choose between them.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid, FileTree } from '@astrojs/starlight/components';
+
+Game logic in SpaRcle Engine lives in components attached to objects. You can write it in three ways:
+
+- **AngelScript** — text scripts (`.as`) with a C++-like syntax. The main way to script a game.
+- **Flux** — visual graphs (`.flux`) of nodes and links, edited in the Flux editor.
+- **C++ scripts** — C++ classes compiled by the editor into a library and reloaded on the fly.
+
+All three reach the same engine API: components, transforms, input, time, physics and so on. A class or method is available to scripts and graphs when the engine exposes it through reflection.
+
+## Comparison
+
+| | AngelScript | Flux | C++ scripts |
+|---|---|---|---|
+| Files | `.as` anywhere in `Resources` | `.flux` asset or a graph embedded in the component | `.cpp`/`.h` in a folder with a `.module` file |
+| Component on the object | **Behaviour** | **Flux** | **Behaviour** |
+| Hot reload | On every save of a `.as` file | On every change in the editor | After the module is recompiled |
+| Field values kept on reload | Yes, if the name and type did not change | Graph variables start over | Yes, for `@property` fields |
+| Needs a compiler | No | No | MSVC on Windows, g++ on Linux |
+| Debugger | Any DAP client, port 4711 | Executed nodes are highlighted in the editor | Native C++ debugger |
+| In an exported game | Yes | Yes | **No** |
+
+:::caution[C++ scripts are editor-only]
+The game exporter excludes `.cpp`, `.h`, `.hpp`, `.dll` and `.pdb` files from the build, and the exported game does not compile scripts. A behaviour written in C++ is missing in the exported game. The **Build Game** window warns about it: "C++ scripts are excluded from exported builds."
+:::
+
+## Which one to use
+
+- **AngelScript** for most game code: characters, game rules, UI logic, save data. Scripts are short, reload instantly and ship with the game.
+- **Flux** for logic that is easier to see than to read: simple reactions, sequences of actions, small per-object behaviours. Graphs ship with the game too. Animator event graphs and transition rules are also Flux graphs.
+- **C++ scripts** for experiments with the full C++ API of the engine inside the editor. For shipped C++ code, add it to the engine itself.
+
+AngelScript and Flux can live on the same object. A **Flux** component and a **Behaviour** component are independent: each runs its own `Start`, `Update` and `FixedUpdate`.
+
+## Where the files go
+
+Scripts and graphs are ordinary files of the project resources. A layout that keeps them apart from the engine files:
+
+<FileTree>
+
+- Resources
+  - MyGame
+    - Scripts
+      - Player.as
+      - Inventory.as
+    - Flux
+      - Door.flux
+    - Sources C++ scripts, only if you use them
+      - .module
+      - Spinner.cpp
+    - Scenes
+      - Main.scene
+  - as.predefined the script API, written by the engine
+
+</FileTree>
+
+The folder names are up to you: the engine finds `.as` files anywhere in `Resources`, `.flux` files are picked in the **Flux** component, and a C++ module is any folder with a `.module` file.
+
+## Common rules
+
+- Callbacks run only while the scene plays (**Play** above the Hierarchy), unless a behaviour asks to run in edit mode.
+- A behaviour name is global: an AngelScript class and a C++ class with the same name conflict, and neither can share a name with an engine type such as `Camera`.
+- `Resources/as.predefined` of the project lists everything scripts can call. The engine writes it at startup; do not edit it.
+- Errors from scripts and graphs go to the engine log.
+
+## Pages in this section
+
+<CardGrid>
+	<LinkCard title="AngelScript" description="Behaviours, callbacks, fields, hot reload, coroutines and the debugger." href="../angelscript/" />
+	<LinkCard title="AngelScript API" description="Input, time, components, transforms, objects, logging, strings and math." href="../angelscript-api/" />
+	<LinkCard title="Flux" description="Visual graphs: the editor, nodes, variables and functions." href="../flux/" />
+	<LinkCard title="C++ scripts" description="Modules, compilation and reload of C++ behaviours." href="../cpp-scripts/" />
+</CardGrid>
+
+A first script step by step: [Your first scene and script](../../../getting-started/first-scene-and-script/).

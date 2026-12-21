@@ -1,0 +1,128 @@
+---
+title: Prefabs
+description: Create reusable objects as prefab files, edit them, place instances, override their fields and spawn them from scripts.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A prefab is a `.prefab` file with one root object and its children, components and values. Place it in scenes as many times as you need: every instance loads its content from the file, so a change in the prefab reaches all instances.
+
+A scene stores only a link to the prefab for each instance: the name, enabled state, tag, layer and transform of the instance root, and the fields you changed on this instance (overrides). The content of the prefab is not copied into the scene.
+
+Examples in the engine: `Engine/Prefabs/Button.prefab`, `Engine/Prefabs/ScrollView.prefab`, `Engine/Prefabs/Terrain.prefab`. The **UI → Button**, **UI → Scroll View** and **World → Terrain** menu items place instances of them.
+
+## Creating a prefab from an object
+
+<Steps>
+
+1. Build the object in a scene with its children and components.
+
+2. Right-click it in the Hierarchy and choose **Make prefab**. Choose a file in the project, for example `Resources/MyGame/Prefabs/Lamp.prefab`.
+
+3. The object becomes an instance of the new prefab, and the editor opens the prefab for editing. To go back, open the scene with **File → Open Scene...**.
+
+</Steps>
+
+## Creating an empty prefab
+
+<Steps>
+
+1. Choose **File → New Prefab**. The editor saves the current scene and opens a new prefab with a root object named `Root`.
+
+2. Add objects under `Root`: select it and use the **Editor** menu, or right-click it and choose **Add child**.
+
+3. Choose **File → Save As...** and save the prefab into the project with the `.prefab` extension. Until then it lives in the engine cache.
+
+</Steps>
+
+## Editing a prefab
+
+Open a prefab in one of these ways:
+
+- right-click an instance in the Hierarchy and choose **Edit**;
+- double-click the `.prefab` file in the **Assets** window;
+- **File → Open Scene...** and pick the `.prefab` file.
+
+A prefab opens like a scene, with these differences:
+
+- it has exactly one root object, and the root cannot be deleted;
+- right-clicking empty space in the Hierarchy does nothing. New objects created from the **Editor** menu go under the selected object or under the root;
+- the view shows a temporary light, sky and floor so you can see the object. They are not part of the prefab and are not saved.
+
+Save the prefab with **File → Save**. Switching to another scene also saves it.
+
+## Placing instances
+
+- **Editor → Instance from file** and pick a `.prefab` file. If one object is selected, the instance becomes its child.
+- From a script, with `Scene.InstanceFromFile`, see [below](#spawning-from-scripts).
+- With the **Instantiate** component, see [below](#instantiate-component).
+
+Instances are shown in cyan in the Hierarchy.
+
+## Overrides
+
+Change a field of an instance in the Inspector, on its root or on any object inside it, and the change is stored in the scene as an override of this instance. Overridden fields are shown in yellow. All other fields keep following the prefab.
+
+To return a field to the prefab value, right-click the name of the field and choose **Revert prefab override**.
+
+:::caution[Only field values]
+Overrides store changed field values. Adding or removing components and child objects on an instance is not saved with the scene. Make such changes in the prefab itself, or break the link.
+:::
+
+**Break link** in the context menu of an instance turns it into ordinary objects: the scene then stores them in full, and they no longer follow the prefab.
+
+## Nested prefabs
+
+A prefab can contain instances of other prefabs. They are stored in the parent prefab as links in the same way, and the Hierarchy alternates cyan and orange for each nesting level. The same prefab can be placed several times inside one scene or prefab.
+
+## References and prefabs
+
+`EntityRef` fields (see [Components](../components/#references-between-objects)) keep the ID of their target. With prefabs:
+
+- references between objects inside one prefab work in every instance;
+- references from a prefab to objects of the scene it is placed in work;
+- a reference from a scene object to an object **inside** an instance is not reliable: each instance gets its own IDs for its inner objects. Point to the root of the instance instead, and find the inner object from a script.
+
+## Spawning from scripts
+
+`Scene.InstanceFromFile` creates an instance at the root of the scene and returns it:
+
+```angelscript title="Spawner.as"
+class Spawner : ScriptBehaviour
+{
+    String prefabPath = "MyGame/Prefabs/Enemy.prefab";
+    EntityRef<GameObject> spawnPoint;
+
+    void Start()
+    {
+        SceneObject@ instance = gameObject.GetScene().InstanceFromFile(Path(prefabPath));
+        GameObject@ enemy = cast<GameObject>(instance);
+        GameObject@ point = spawnPoint.get();
+        if (enemy is null || point is null)
+            return;
+
+        enemy.GetTransform().SetTranslation(point.GetTransform().GetGlobalTranslation());
+    }
+}
+```
+
+The path is relative to `Resources`. To place the instance under another object, call `instance.MoveToTree(parent)`.
+
+The components of a new instance become active on a later scene update, not inside this call. Do not expect their `Awake` or `OnEnable` to have run when `InstanceFromFile` returns.
+
+## Instantiate component
+
+The **Instantiate** component (category **Game**) creates objects without a script. The created objects become children of **Target**.
+
+| Field | Meaning |
+|---|---|
+| **Instance Mode** | `Clone` copies the **Source** object of the scene, `Prefab` creates instances of the prefab **Prefab Id** |
+| **Activate Mode** | `OnStart` creates the objects when the scene starts, `OnEnable` each time the component is enabled, `Manual` does not create them automatically |
+| **Count** | How many objects to create |
+| **Activity On Instantiate** | If set, enables or disables the created objects |
+| **Instance Name** | If set, the name of the created objects |
+| **Target** | Parent of the created objects |
+| **Source** | Object to copy, for `Clone` |
+| **Prefab Id** | Path of the prefab from `Resources`, for `Prefab`, for example `Engine/Prefabs/Button.prefab` |

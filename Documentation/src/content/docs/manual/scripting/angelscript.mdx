@@ -1,0 +1,193 @@
+---
+title: AngelScript
+description: Behaviours, callbacks, fields, hot reload, coroutines and debugging of AngelScript scripts.
+sidebar:
+  order: 2
+---
+
+AngelScript is the main scripting language of the engine. A step-by-step first script is in [Your first scene and script](../../../getting-started/first-scene-and-script/); this page describes the rules behind it.
+
+## Scripts and the module
+
+- A script is any `.as` file in `Resources`, except the cache folder. Put game scripts in the project folder, for example `Resources/MyGame/Scripts/`.
+- All `.as` files of the project, of its packages and mods are compiled into **one module**. Classes, interfaces, enums and global functions of one file are visible in every other file without `#include`.
+- A compilation error anywhere stops the whole module from building. The previous version keeps running and the error goes to the engine log.
+- Two classes with the same name in different files are an error too, so give classes project-specific names.
+
+## Behaviours
+
+A behaviour is a class derived from `ScriptBehaviour`:
+
+```angelscript title="Door.as"
+class Door : ScriptBehaviour
+{
+    float openAngle = 90.0f;
+    bool isOpen = false;
+
+    void Open()
+    {
+        isOpen = true;
+        transform.SetRotationXYZ(0.0f, openAngle, 0.0f);
+    }
+}
+```
+
+To put it on an object, add the **Behaviour** component (category **Scripting** in the add component menu) and choose the class in **Behaviour Name**. If the class does not exist, for example because the module failed to compile, the name is shown in red. The saved field values stay in the scene and are applied when the class appears again.
+
+Inside a behaviour three fields are always set:
+
+| Field | Type | What it is |
+|---|---|---|
+| `gameObject` | `GameObject@` | The object with the **Behaviour** component |
+| `sceneObject` | `SceneObject@` | The same object as a scene object |
+| `transform` | `Transform@` | Transform of the object |
+
+A behaviour can derive from another behaviour or implement your own interfaces. Every class that derives from `ScriptBehaviour`, directly or not, appears in **Behaviour Name**.
+
+## Callbacks
+
+The engine calls a method only if its signature matches exactly. A method with a different return type or parameter list is an ordinary method and is never called by the engine.
+
+| Signature | When it is called |
+|---|---|
+| `void Awake()` | The object is created or loaded, and after every script reload |
+| `void Start()` | Before the first update |
+| `void OnEnable()` / `void OnDisable()` | The component or its object is enabled or disabled |
+| `void OnAttached()` / `void OnDetached()` | The component is attached to an object or removed from it |
+| `void OnDestroy()` | The component is destroyed |
+| `void Update(float dt)` | Every frame; `dt` is the frame time in seconds |
+| `void FixedUpdate()` | Every physics step; the step length is `Time::Instance().FixedDeltaTime()` |
+| `bool ExecuteInEditMode() const` | Return `true` to receive updates when the scene is not playing |
+| `void OnCollisionEnter(ScriptCollisionData@ data)` | A collision starts; `Stay` and `Exit` variants exist |
+| `void OnTriggerEnter(ScriptCollisionData@ data)` | A trigger is entered; `Stay` and `Exit` variants exist |
+| `void OnAnimationStateEnter(const String &in state)` | The Animator on the same object enters a state |
+| `void OnAnimationStateExit(const String &in state)` | The Animator on the same object leaves a state |
+| `void OnAnimationEvent(const String &in name, const String &in payload)` | An event of an animation clip fires |
+
+- Collision and trigger callbacks can also be declared without the parameter: `void OnTriggerEnter()`. `ScriptCollisionData` has `point` and `impulse`.
+- Animation callbacks reach only a behaviour on the object that has the **Animator**.
+- `SetEnabled(false)` does not call `OnDisable` immediately: the change is applied on the next update of the scene.
+- Any `void Name()` method without parameters can be called by name: UI buttons call script methods this way, and `Behaviour.InvokeEvent("Open")` does it from code.
+
+## Fields and the Inspector
+
+| Field | Inspector | Saved with the scene |
+|---|---|---|
+| Public field | Shown, editable | Yes |
+| `const` public field | Shown, read-only | No |
+| `private` or `protected` field | Hidden | Yes |
+| Handle to an engine object (`Animator@`, `Input@`) | — | Not restored; take it again in `Awake` |
+
+The Inspector shows the field `walkSpeed` as **Walk Speed**. Supported types: numbers, `bool`, `String`, enums, `FVector2`, `FVector3`, `FVector4`, `Quaternion`, `FColor`, `Vector<T>`, `Set<T>`, `Map<K, V>`, `EntityRef<T>`, `ResourceRef<T>` and your own script classes.
+
+- The scene stores only values that differ from the initializer in the script. Changing `float speed = 5.0f;` to `6.0f` updates every object that kept the default.
+- Renaming a field or changing its type drops the saved value.
+
+### References to objects
+
+`EntityRef<GameObject>` is a reference to another object of the scene. In the Inspector drag the object from the Hierarchy onto the field.
+
+```angelscript
+class Follower : ScriptBehaviour
+{
+    EntityRef<GameObject> target;
+
+    void Update(float dt)
+    {
+        GameObject@ targetObject = target.get();
+        if (targetObject is null)
+            return;
+
+        transform.SetGlobalTranslation(targetObject.GetTransform().GetGlobalTranslation());
+    }
+}
+```
+
+`get()` returns `null` while the reference is empty or the object was destroyed: check it every time.
+
+### Field tags
+
+Metadata in square brackets before a field gives it a tag that an engine system reads. `[replicated]` marks a field that a **NetworkObject** sends from the owner of the object to other players:
+
+```angelscript
+[replicated] int health = 100;
+```
+
+Tags work only on public fields of non-script types. An unknown tag produces a warning in the log.
+
+## Hot reload
+
+When you save a `.as` file, the module is rebuilt and every behaviour instance is recreated:
+
+- Field values, private ones included, move to the new instance if the field name and type are the same.
+- Handles to engine objects (components, `Input`, `Time`) become `null`. Handles to objects of other script classes survive.
+- Global variables are reset to their initializers.
+- `Awake` runs again.
+- Running coroutines are aborted.
+
+So take components and singletons in `Awake`, not behind an "initialized" flag: the flag survives the reload, the handles do not, and every frame then fails with `Null pointer access`. **Tools → Reload Scripts** rebuilds the scripts without changing a file.
+
+A runtime error, such as a `null` handle, stops the current callback and writes the message with the function and line to the log. The callback is called again on the next frame.
+
+## Coroutines
+
+A coroutine is a function that can stop in the middle with `Yield()` and continue from the same place on the next `Resume()`. The entry is any `void Name()` function or method:
+
+```angelscript title="Countdown.as"
+class Countdown : ScriptBehaviour
+{
+    private Coroutine@ m_routine;
+    private Time@ m_time;
+    private Debug@ m_debug;
+
+    void Awake()
+    {
+        @m_time = Time::Instance();
+        @m_debug = Debug::Instance();
+        @m_routine = Coroutine(CoroutineEntry(this.Run));
+    }
+
+    void Update(float dt)
+    {
+        if (!m_routine.IsFinished())
+            m_routine.Resume();
+    }
+
+    void Run()
+    {
+        for (int i = 3; i > 0; --i)
+        {
+            m_debug.Log("Countdown: " + i);
+            Wait(1.0f);
+        }
+        m_debug.Log("Go!");
+    }
+
+    void Wait(float seconds)
+    {
+        while (seconds > 0.0f)
+        {
+            Yield();
+            seconds -= m_time.DeltaTime();
+        }
+    }
+}
+```
+
+- The engine does not resume coroutines by itself: call `Resume()` where it fits, usually in `Update`.
+- `Yield()` works in any function the coroutine calls. Outside a coroutine it throws an error; `IsInCoroutine()` tells which case it is.
+- `Resume()` returns `false` after an error; `GetError()` gives the message. `Abort()` stops the coroutine.
+- The state of a coroutine is not saved and does not survive a script reload: create coroutines in `Awake`.
+
+## Debugging
+
+The editor runs a debugger server with the Debug Adapter Protocol (DAP) on `127.0.0.1:4711`. It supports breakpoints, stepping, the call stack, variables, evaluation on hover and stopping on script exceptions (the **AngelScript exceptions** filter). While the debugger is stopped, the engine waits.
+
+- Connect with an **attach** request. A DAP client that talks over TCP connects to port 4711 directly.
+- A client that starts an adapter process uses the engine executable as the adapter: `SREngine.exe --angelscript-dap-bridge --port 4711`. It passes the protocol between standard input and output and the port.
+- The client must send file paths (`pathFormat: path`), not URIs.
+- The environment variable `SR_ANGELSCRIPT_DAP_PORT` changes the port; `0` turns the server off. A game started without the editor listens only when this variable is set.
+
+In CLion add a debug profile of type DAP with the engine executable, the arguments `--angelscript-dap-bridge --port 4711`, stdio communication and the attach request. The engine repository has a script that writes this profile: `CI/scripts/configure_clion_angelscript.py`. In VS Code use an extension that lets you run a generic DAP adapter, and give it the same command or the port.
+
+Next: [AngelScript API](../angelscript-api/).

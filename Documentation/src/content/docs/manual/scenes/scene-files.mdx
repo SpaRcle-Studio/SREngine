@@ -1,0 +1,121 @@
+---
+title: Scene files
+description: When the editor saves scenes and prefabs, what goes into the file, and how to read and edit the SRA text format.
+sidebar:
+  order: 4
+---
+
+Scenes (`.scene`) and prefabs (`.prefab`) are text files in the SRA format. Materials (`.mat`) and engine settings (`.sras`) use the same format. The files are meant to be written by the editor, but they are readable, compare well in version control, and can be fixed by hand.
+
+## Saving
+
+| Action | What is saved |
+|---|---|
+| **File → Save** | The open scene or prefab, to its file |
+| **File → Save As...** | A copy under a new name, which then becomes the open scene. The extension must stay the same: a scene is saved as `.scene`, a prefab as `.prefab` |
+| Switching to another scene | **File → Open Scene...**, **New Scene**, **New Prefab**, **Close Scene**, **Edit** and **Make prefab** on an object save the open scene first |
+| **Play** | Saves the scene before running it |
+
+While the scene plays, nothing is saved: **Stop** loads the scene as it was before **Play**. Switching scenes clears the undo history.
+
+At startup the editor opens the scene that was open last.
+
+## What goes into the file
+
+- All objects of the scene with their names, transforms, tags, layers and components.
+- For each component, only the fields that differ from their default value. A missing field means the default from the engine.
+- For a script (**Behaviour**), the class name and the values of its fields, including private ones.
+- For a prefab instance, only the link to the prefab, the name, state, tag, layer and transform of its root, and its overrides. See [Prefabs](../prefabs/).
+
+Not saved:
+
+- objects and components marked as not saved: their names are yellow in the Hierarchy, and the Inspector shows `Saving is disabled for this object` or `[Dont save]`;
+- children of an object on which a script called `SetChildrenTransient(true)`.
+
+## The SRA format
+
+An SRA file starts with a header and has one key or value per line. Each tab of indentation is one level of nesting; a value is one level deeper than its key.
+
+```text title="Engine/Scenes/simple.scene (part)"
+sra format
+use tabs: true
+use numeric depth: false
+-r:Root
+	-v:entityId
+		-i:2708507929099053970
+	-o:logic
+		-v:type
+			-s:SceneAssetLogic
+		-o:ptr
+	-a:root
+		-k:i
+			-o:d
+				-v:type
+					-s:GameObject
+				-o:ptr
+					-v:entityId
+						-i:4283954858373124208
+					-a:components
+						-k:i
+							-o:d
+								-v:type
+									-s:Camera
+								-o:ptr
+									-v:entityId
+										-i:3080589062641922675
+					-v:name
+						-s:Camera
+					-o:transform
+						-v:type
+							-s:Transform3D
+						-o:ptr
+							-o:translation
+								-v:y
+									-f:2
+								-v:z
+									-f:-5
+```
+
+| Prefix | Meaning |
+|---|---|
+| `-r:` | The root of the file |
+| `-v:name` | A named value; the value is on the next line |
+| `-o:name` | A named object with nested keys |
+| `-a:name` | An array; each element is `-k:i` with `-o:d` inside |
+| `-i:` `-f:` `-d:` `-b:` | Integer, float, double, bool |
+| `-s:` | String, or the name of an enum value |
+
+An object is stored as its type (`-v:type`, here `GameObject`) and its data (`-o:ptr`). A component is stored the same way: its class name in `type`, its fields in `ptr`. Field names are the property names, for example `translation`, `isEnabled`, `layer`. Above, the camera has `translation` with only `y` and `z`: `x` is zero, the default, and is not written.
+
+## Entity IDs
+
+Every object and component has an `entityId`, unique within the file. A reference field (`EntityRef`) stores the ID of its target. In `Engine/Prefabs/Button.prefab`, the button component points to its state objects this way:
+
+```text
+-o:idle
+	-v:entityId
+		-i:4541808826767172028
+```
+
+Somewhere in the same file, an object has `-v:entityId` with `-i:4541808826767172028`.
+
+## Prefab files
+
+A prefab file has `ScenePrefabLogic` as its logic, the type of the root in `-o:info`, and the root object with all its content in `-o:data`. An instance of it in a scene is a root object with an `entityId`, `name`, `layer`, `transform`, the path of the prefab in `prefab`, and the changed fields in `prefabOverrides`.
+
+## Editing by hand
+
+Use the editor for normal work. A text editor is reasonable for:
+
+- resolving merge conflicts in version control;
+- replacing a path in many files after an asset was moved or renamed;
+- fixing a value that prevents a scene from loading.
+
+Rules:
+
+- Do not edit a file that is open in the editor. The editor saves the open scene when you switch scenes or press **Play** and overwrites your changes. Open another scene first.
+- Indent with tabs, one per level. A value at the wrong depth is read as a different key.
+- Every `entityId` must stay unique within the file. When you copy a block of objects, give the copies new IDs; IDs used by references in the copied block must be changed together.
+- After editing, open the file in the editor, check it and save it. The editor writes it back in its own form.
+
+Older files that start with numbered levels (`0-r:Root`, without the `use numeric depth` line), such as `Engine/Configs/Layers.sras`, are read as well. The editor rewrites them with tabs when it saves them; write new files with tabs.

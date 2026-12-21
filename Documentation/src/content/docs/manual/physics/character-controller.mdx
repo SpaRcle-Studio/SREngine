@@ -1,0 +1,144 @@
+---
+title: Character controller
+description: Move players and NPCs with the CharacterController capsule from a script.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+**CharacterController** is a capsule for characters. It is not a simulated body: it moves only when a script calls `Move`, slides along walls, climbs steps and stops on slopes that are too steep. After each physics step it writes its position into the transform of its object.
+
+## Set up a character
+
+<Steps>
+
+1. Create an object for the character and add **CharacterController** from the **Physics** category in the Inspector.
+
+2. Set the size of the capsule in **Config**: **Radius**, **Height** and **Offset**.
+
+3. Add a script that calls `Move` in `FixedUpdate()`, see below.
+
+</Steps>
+
+Do not add a **Rigidbody3D** or a **CollisionShape** for the character to the same object: the controller has its own capsule and owns the position of the object.
+
+## Fields
+
+| Field | Description |
+|---|---|
+| **Material** | Physics material of the capsule. Empty means `Engine/PhysicsMaterials/DefaultMaterial.sras`. |
+| **Offset** | Center of the capsule relative to the object origin. |
+| **Radius** | Radius of the capsule. Default 0.5. |
+| **Height** | Length of the straight part of the capsule. Default 1.8. |
+| **Step Offset** | Highest step the character climbs. Default 0.5. |
+| **Slope Limit** | Steepest slope in degrees the character walks up and counts as ground. Default 45. |
+| **Contact Offset** | Thin skin around the capsule that keeps it from touching surfaces exactly. Default 0.1. |
+| **Invisible Wall Height** | Height of the walls that PhysX creates in front of slopes steeper than **Slope Limit**. 0 — no walls. |
+| **Max Jump Height** | Highest jump, used together with **Invisible Wall Height**. |
+| **Ground Probe Distance** | How far below the feet `IsGrounded()` looks for ground. Default 0.05. |
+| **Ground Probe Offset** | Moves the start of the ground probe down from the feet. |
+| **Interpolate** | Moves the object smoothly between physics steps. Without it the object moves in steps of the physics rate. |
+| **Push Strength** | Dynamic bodies in the way are accelerated up to the speed of the character times this number. 0 — bodies are not pushed. |
+
+The settings are applied when the controller enters the physics world, that is when the scene starts playing or the component is enabled. To change them while the scene plays, disable and enable the component.
+
+### The size of the capsule
+
+The full height of the capsule is **Height** + 2 × **Radius**. With the defaults it is 2.8 m. For a character 1.8 m tall with **Radius** 0.5, set **Height** to 0.8.
+
+The capsule is centered on the object origin plus **Offset**. If the origin of the character is at its feet, set **Offset** to `0, Height / 2 + Radius, 0`: for the 1.8 m character above it is `0, 0.9, 0`.
+
+## Moving a character
+
+```angelscript
+CharacterControllerCollisionFlags Move(const FVector3&in displacement, float minDistance, float elapsedTime)
+```
+
+- `displacement` — movement for this step in world space, in meters, not a velocity.
+- `minDistance` — movements shorter than this are skipped. Pass 0 while the character moves vertically, otherwise small steps near the top of a jump are lost.
+- `elapsedTime` — time since the previous call: `Time::Instance().FixedDeltaTime()` in `FixedUpdate()`.
+
+The controller has no gravity of its own: the script adds the vertical movement. `Move` returns flags of what the capsule touched during this move: `Sides`, `Up` and `Down` of `CharacterControllerCollisionFlags`.
+
+`IsGrounded()` checks for ground under the feet: a sphere of the capsule's **Radius** is swept down by **Ground Probe Distance**, and a surface not steeper than **Slope Limit** counts as ground.
+
+A character that walks with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> relative to its facing and jumps with <kbd>Space</kbd>:
+
+```angelscript title="SimpleWalker.as"
+class SimpleWalker : ScriptBehaviour
+{
+    float speed = 4.0f;
+    float jumpSpeed = 5.0f;
+    float gravity = 9.81f;
+
+    private CharacterController@ m_controller;
+    private Input@ m_input;
+    private float m_verticalVelocity = 0.0f;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+        gameObject.GetComponent(@m_controller);
+    }
+
+    void FixedUpdate()
+    {
+        if (m_controller is null)
+            return;
+
+        const float dt = Time::Instance().FixedDeltaTime();
+
+        FVector3 direction = FVector3();
+        if (m_input.GetKey(KeyCode::W))
+            direction.z += 1.0f;
+        if (m_input.GetKey(KeyCode::S))
+            direction.z -= 1.0f;
+        if (m_input.GetKey(KeyCode::A))
+            direction.x -= 1.0f;
+        if (m_input.GetKey(KeyCode::D))
+            direction.x += 1.0f;
+
+        FVector3 move = transform.TransformDirection(direction).Normalized() * (speed * dt);
+
+        const bool grounded = m_verticalVelocity <= 0.0f && m_controller.IsGrounded();
+        if (grounded && m_input.GetKeyDown(KeyCode::Space))
+            m_verticalVelocity = jumpSpeed;
+        else if (grounded)
+            m_verticalVelocity = 0.0f;
+        else
+            m_verticalVelocity -= gravity * dt;
+
+        move.y = m_verticalVelocity * dt;
+
+        CharacterControllerCollisionFlags flags = m_controller.Move(move, 0.0f, dt);
+        if ((flags & CharacterControllerCollisionFlags::Up) != 0 && m_verticalVelocity > 0.0f)
+            m_verticalVelocity = 0.0f;
+    }
+}
+```
+
+The check `m_verticalVelocity <= 0.0f` matters: right after a jump the ground probe still reaches the floor and would cancel the jump.
+
+`Resources/Engine/Flux/PlayerController.as` is a complete first-person controller from the engine: running, crouching, mouse look and animation parameters.
+
+## Rotation and teleporting
+
+The controller moves its object but never rotates it, and the capsule always stays upright. Turn the character by rotating its transform, for example `transform.RotateXYZ(0.0f, yaw, 0.0f)` in `Update`.
+
+To teleport a character, set the position of its transform, for example with `transform.SetGlobalTranslation`. On the next step the controller moves to the new position. The `Move` of that step is lost.
+
+## Pushing bodies
+
+With **Push Strength** above 0, the character pushes dynamic bodies it walks into. A body is accelerated along the ground, up to the speed of the character times **Push Strength**; a character standing on a body does not press it down. Kinematic and static bodies are not pushed.
+
+Bodies do not push the character: for them the capsule behaves like a kinematic body.
+
+## Characters, triggers and raycasts
+
+- A character entering a trigger gets `OnTriggerEnter` and `OnTriggerExit` on its object, see [Collisions and raycasts](../collisions-and-raycasts/).
+- Raycasts do not hit **CharacterController** capsules, so a ray cast from the character does not hit the character itself.
+
+## Up direction
+
+`SetUpDirection(const FVector3&in)` sets which way is up for the capsule, steps, slopes and `IsGrounded()`; `GetUpDirection()` returns it. The default is `0, 1, 0`. For gravity that changes direction, for example on a round planet, set it every step together with the direction of gravity in your movement code.

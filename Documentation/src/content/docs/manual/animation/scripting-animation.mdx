@@ -1,0 +1,218 @@
+---
+title: Animation from scripts
+description: Set Animator parameters, switch states, play one-shot clips and react to animation events in AngelScript.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Scripts drive the **Animator** through parameters and a few direct calls, and receive callbacks when states change and clip events fire. All methods below are listed under `class Animator` in `Resources/as.predefined`.
+
+## Get the Animator
+
+Take the component in `Awake` and keep the handle:
+
+```angelscript title="CharacterAnimation.as"
+class CharacterAnimation : ScriptBehaviour
+{
+    private Animator@ m_animator;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+        @m_animator = cast<Animator@>(gameObject.GetComponent("Animator"));
+    }
+
+    void Update(float dt)
+    {
+        if (m_animator is null)
+            return;
+
+        const bool moving = m_input.GetKey(KeyCode::W);
+        m_animator.SetFloat("Speed", moving ? 4.0f : 0.0f);
+        m_animator.SetBool("Crouch", m_input.GetKey(KeyCode::C));
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            m_animator.SetTrigger("Jump");
+    }
+}
+```
+
+The parameters `Speed`, `Crouch` and `Jump` must be declared in the graph with these types. A call with an unknown name or a wrong type is ignored with one warning in the log.
+
+## Parameters
+
+| Method | Description |
+|---|---|
+| `void SetBool(const String&in, bool)` | Sets a Bool parameter. |
+| `void SetInt(const String&in, int)` | Sets an Int parameter. |
+| `void SetFloat(const String&in, float)` | Sets a Float parameter. |
+| `void SetTrigger(const String&in)` | Sets a Trigger. It stays set until a transition that checks it starts. |
+| `void ResetTrigger(const String&in)` | Clears a Trigger that has not been used yet. |
+| `Optional<bool>@ GetBool(const String&in) const` | Current value; empty if the parameter is not declared. `GetInt` and `GetFloat` work the same way. |
+| `int GetParameterId(const String&in)` | Index of a parameter for `SetBoolById`, `SetIntById`, `SetFloatById`; `-1` if it is not declared. |
+
+Parameters set before the first frame are kept. For parameters set every frame, the index avoids the name lookup:
+
+```angelscript
+private int m_speedId = -1;
+
+void Start()
+{
+    m_speedId = m_animator.GetParameterId("Speed");
+}
+
+void Update(float dt)
+{
+    if (m_speedId >= 0)
+        m_animator.SetFloatById(m_speedId, 4.0f);
+}
+```
+
+The index is valid until the parameter list of the graph changes or another graph is assigned. Take it again after `SetGraph`.
+
+## States
+
+| Method | Description |
+|---|---|
+| `bool Play(const String&in, float)` | Switches to a state at once, starting at the given normalized time. The state is also searched in nested machines. |
+| `bool CrossFade(const String&in, float, bool)` | Blends into a state over a duration: seconds if the last argument is `true`, otherwise a fraction of the current state length. |
+| `String GetCurrentStateName() const` | Current state of the first state machine; the deepest one when machines are nested. |
+| `String GetCurrentStateTag() const` | **Tag** of the current state. |
+| `float GetCurrentStateNormalizedTime() const` | Time of the current state inside its cycle, 0 to 1. |
+| `bool IsInTransition() const` | A transition is blending. |
+| `bool IsStateActive(const String&in) const` | The state is current or is the target of the running transition. |
+
+```angelscript
+if (m_input.GetKeyDown(KeyCode::F) && m_animator.GetCurrentStateTag() != "Attack")
+    m_animator.CrossFade("Attack", 0.1f, true);
+```
+
+These methods work with state machines of the root pose graph. In clip mode there are no states.
+
+## One-shot clips
+
+A **Slot** node of the graph plays a clip once over the current pose:
+
+```angelscript
+m_animator.PlayOneShot("UpperBody", Path("MyGame/Animations/Wave.animation"));
+```
+
+| Method | Description |
+|---|---|
+| `bool PlayOneShot(const String&in, const Path&in)` | Plays the clip in every **Slot** with this **Slot Name**. |
+| `void StopSlot(const String&in)` | Fades the slot out over its **Blend Out** time. |
+| `bool IsSlotPlaying(const String&in) const` | The slot is playing a clip. |
+
+The clip is loaded at the moment of the call. A clip that fails to load does not interrupt what is playing. Calling `PlayOneShot` again while the slot plays restarts the clip; the fade-in continues from the current weight of the slot.
+
+## Clip, graph and time
+
+| Method | Description |
+|---|---|
+| `void SetGraph(const Path&in)` | Assigns an `.animator` file. |
+| `void SetClip(const Path&in)` | Assigns a `.animation` file and switches to clip mode; the clip starts from 0. |
+| `bool SetClipNormalizedTime(float)` | Moves the clip in clip mode, or all **Clip Player** nodes of the root graph, to a normalized time. Events of the skipped part do not fire. |
+| `float GetClipNormalizedTime() const` | Time of the clip in clip mode, or of the first **Clip Player** of the root graph. |
+| `void SetSpeed(float)` / `float GetSpeed() const` | Speed multiplier of the whole **Animator**. |
+
+`SetClipNormalizedTime` right after `SetClip` applies to the new clip. Together they let a script drive an animation by a value, for example open a door by the angle of a lever, with **Speed** set to 0.
+
+## State and event callbacks
+
+A behaviour on the same object as the **Animator** receives these methods if it declares them with exactly these signatures:
+
+```angelscript title="CharacterSounds.as"
+class CharacterSounds : ScriptBehaviour
+{
+    private AudioSource@ m_audio;
+
+    void Awake()
+    {
+        @m_audio = cast<AudioSource@>(gameObject.GetComponent("AudioSource"));
+    }
+
+    void OnAnimationStateEnter(const String &in stateName)
+    {
+    }
+
+    void OnAnimationStateExit(const String &in stateName)
+    {
+    }
+
+    void OnAnimationEvent(const String &in name, const String &in payload)
+    {
+        if (name == "Footstep" && m_audio !is null)
+            m_audio.Play();
+    }
+}
+```
+
+- `OnAnimationStateEnter` comes when a transition into the state starts, `OnAnimationStateExit` when the state is left: at the end of the transition out of it or when the transition is interrupted. Every enter has exactly one exit; re-entering an active state gives an exit and then an enter.
+- `OnAnimationEvent` comes for every clip event that the playback passes, with the **Name** and **Payload** set in the **Animation** window. Each event fires at most once per update, also when the clip loops or plays backwards.
+- An event fires only if the weight of its clip in the pose is at least its **Min weight**. Clips that follow a sync group, and points of a blend space other than the strongest one, give no events.
+- Callbacks come after the pose of the frame is applied. They can call `Play`, `CrossFade` and set parameters.
+
+## Events for scripts on other objects
+
+Callbacks reach only components on the object of the **Animator**. A script that controls an **Animator** on another object, for example a manager of many characters, reads the event queue instead:
+
+<Steps>
+
+1. Turn on **Queue Events** in the **Animator**, or set `queueEvents = true` from the script.
+
+2. Read and clear the queue every frame:
+
+</Steps>
+
+```angelscript
+void Update(float dt)
+{
+    const uint count = m_animator.GetQueuedEventsCount();
+    for (uint i = 0; i < count; ++i)
+    {
+        if (m_animator.GetQueuedEventName(i) == "Hit")
+            OnHit(m_animator.GetQueuedEventPayload(i));
+    }
+
+    m_animator.ClearQueuedEvents();
+}
+
+private void OnHit(const String &in payload)
+{
+}
+```
+
+Only the reader clears the queue. If it is not cleared, it stops at 256 events and drops new ones with an error in the log.
+
+## Root motion with a character controller
+
+`GetRootMotionTranslation()` returns the movement of the last **Animator** update in world space, `GetRootMotionRotation()` the rotation. With a **CharacterController** keep **Apply Root Motion** off and pass the movement to the controller, so it collides with the world:
+
+```angelscript title="RootMotionMover.as"
+class RootMotionMover : ScriptBehaviour
+{
+    private Animator@ m_animator;
+    private CharacterController@ m_controller;
+
+    void Awake()
+    {
+        @m_animator = cast<Animator@>(gameObject.GetComponent("Animator"));
+        @m_controller = cast<CharacterController@>(gameObject.GetComponent("CharacterController"));
+    }
+
+    void Update(float dt)
+    {
+        if (m_animator is null || m_controller is null)
+            return;
+
+        m_controller.Move(m_animator.GetRootMotionTranslation(), 0.0f, dt);
+    }
+}
+```
+
+The clips must have **Root Motion** set, see [Root motion](../overview/#root-motion). For the controller itself see [Character controller](../../physics/character-controller/).
+
+Next: [IK and retargeting](../ik-and-retargeting/).

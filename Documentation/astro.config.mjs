@@ -64,8 +64,19 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'Guides',
-					translations: { ru: 'Руководства' },
+					label: 'Manual',
+					translations: { ru: 'Руководство' },
+					items: [
+						{ label: 'Scenes', translations: { ru: 'Сцены' }, items: [{ autogenerate: { directory: 'manual/scenes' } }] },
+						{ label: 'Scripting', translations: { ru: 'Скрипты' }, items: [{ autogenerate: { directory: 'manual/scripting' } }] },
+						{ label: 'Rendering', translations: { ru: 'Рендер' }, items: [{ autogenerate: { directory: 'manual/rendering' } }] },
+						{ label: 'Animation', translations: { ru: 'Анимация' }, items: [{ autogenerate: { directory: 'manual/animation' } }] },
+						{ label: 'Physics', translations: { ru: 'Физика' }, items: [{ autogenerate: { directory: 'manual/physics' } }] },
+					],
+				},
+				{
+					label: 'Tools',
+					translations: { ru: 'Инструменты' },
 					items: [{ slug: 'guides/automation' }],
 				},
 				{

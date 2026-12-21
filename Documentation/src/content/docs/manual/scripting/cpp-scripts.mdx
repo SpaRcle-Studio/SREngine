@@ -1,0 +1,113 @@
+---
+title: C++ scripts
+description: C++ behaviours compiled and reloaded by the editor, and their limits.
+sidebar:
+  order: 5
+---
+
+import { Steps, FileTree } from '@astrojs/starlight/components';
+
+C++ scripts are behaviours written in C++ against the engine API. The editor compiles them into a dynamic library (`.dll` on Windows, `.so` on Linux), loads it and reloads it when the sources change.
+
+:::caution[Not included in exported games]
+The game exporter skips `.cpp`, `.h`, `.hpp`, `.dll` and `.pdb` files, and an exported game does not compile scripts. Objects that use a C++ behaviour lose it in the exported game. The **Build Game** window shows "C++ scripts are excluded from exported builds." when the project has C++ files.
+:::
+
+## When to use them
+
+- Experiments and editor-side tools that need the full C++ API of the engine, which is wider than the API of scripts.
+- Prototyping code that you plan to move into the engine itself.
+
+For game logic that ships, use [AngelScript](../angelscript/) or [Flux](../flux/).
+
+## Requirements
+
+- **Windows**: the MSVC compiler (`cl.exe`). On the first start with C++ scripts enabled the engine asks for it: **Yes** in the "MSVC compiler not set" dialog lets you pick `cl.exe`, **No** starts the Visual Studio Build Tools installer and closes the engine, **Cancel** turns C++ scripts off and the engine stops asking. The chosen compiler is remembered for the user.
+- **Linux**: `g++` (`sudo apt install g++`).
+- The engine headers for scripts in the `Resources/API` folder. Without them compilation is turned off and the log says that the engine sources folder is not found.
+
+C++ scripts are turned on by **Enable Cpp Scripts** in **File → Project → Project Settings**. The setting is read when the editor starts. Turn it off in projects without C++ code: the editor then does not look for a compiler.
+
+## A module
+
+C++ sources belong to a module: a folder in `Resources` with a file named `.module`. Every `.cpp`, `.h`, `.hpp` and `.cxx` file in this folder and its subfolders is part of the module.
+
+<FileTree>
+
+- Resources
+  - MyGame
+    - Sources
+      - .module
+      - Spinner.cpp
+      - MyGameSources.dll the compiled library, written by the editor
+
+</FileTree>
+
+The `.module` file is a text file in the engine format:
+
+```text title=".module"
+sra format
+0-r:Root
+	1-v:moduleName
+		2-s:MyGameSources
+	1-v:linkMode
+		2-s:Dynamic
+```
+
+- `moduleName` is the name of the library. It must be unique among the modules of the project.
+- `linkMode` is `Dynamic` for a library loaded by the editor.
+
+## A behaviour
+
+A C++ behaviour is a class derived from `CppBehaviour` with the `SR_CLASS()` macro. Fields marked `/// @property` appear in the Inspector and are saved with the scene. The file ends with the include of its generated code: `Codegen/` plus the file name plus `.generated.hpp`.
+
+```cpp title="Spinner.cpp"
+#include <Scripting/Cpp/CppBehaviour.h>
+
+namespace MyGame {
+    class Spinner : public SR_SCRIPTING_NS::CppBehaviour {
+        SR_CLASS()
+    public:
+        void Update(float_t dt) override {
+            transform->RotateXYZ(0.f, speed * dt, 0.f);
+        }
+
+    private:
+        /// @property
+        float_t speed = 90.f;
+
+    };
+}
+
+#include <Codegen/Spinner.generated.hpp>
+```
+
+The class appears in the add component menu and in **Behaviour Name** of the **Behaviour** component, like an AngelScript behaviour. The name must be unique among all behaviours, AngelScript ones included.
+
+Inside the class `gameObject`, `sceneObject` and `transform` give the object and its transform. The engine calls the overrides of these virtual methods:
+
+| Method | When it is called |
+|---|---|
+| `Awake()`, `Start()` | Creation and the first update |
+| `OnEnable()`, `OnDisable()` | The component or its object is enabled or disabled |
+| `OnAttached()`, `OnDetached()`, `OnDestroy()` | Attaching, removing, destroying the component |
+| `Update(float_t dt)`, `FixedUpdate()` | Every frame and every physics step |
+| `OnCollisionEnter/Stay/Exit(const CollisionData&)`, `OnTriggerEnter/Stay/Exit(const CollisionData&)` | Collisions and triggers |
+| `OnAnimationStateEnter/Exit(StringAtom)`, `OnAnimationEvent(StringAtom, StringAtom)` | Animator states and clip events on the same object |
+| `ExecuteInEditMode() const` | Return `true` to receive updates when the scene is not playing |
+
+## Build and reload
+
+<Steps>
+
+1. Save a source file. About 200 ms after the last change the editor generates the reflection code and compiles the module in the background, in Debug or Release like the editor itself.
+
+2. If compilation succeeds, the library is copied next to `.module` together with its `.pdb`.
+
+3. The editor saves the fields of every instance of the module's behaviours, unloads the old library, loads the new one and restores the fields.
+
+</Steps>
+
+- Compilation errors go to the engine log, and the module is not reloaded until they are fixed.
+- **Tools → Reload Scripts** reloads all modules and AngelScript scripts.
+- Fields without `@property` are not saved and start from their initializers after a reload.

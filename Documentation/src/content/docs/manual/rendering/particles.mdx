@@ -1,0 +1,151 @@
+---
+title: Particles
+description: The ParticleSystem component, its modules, materials and presets, sub-emitters, force fields and control from scripts.
+sidebar:
+  order: 6
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A **ParticleSystem** component is one emitter: one material and one way of drawing. An effect made of several parts — flame, sparks and smoke — is a hierarchy of objects with a **ParticleSystem** on each of them. Particle systems run in the editor without **Play**, so you see the effect while you tune it.
+
+## Create an effect
+
+<Steps>
+
+1. Choose **Editor → Render → Effects → Particle System**. The new object is on the **Particles** layer and has an embedded material with `Engine/Shaders/Particle/particle.srsl`.
+
+2. In **Effect** choose **Embedded**: the effect settings appear under the field. To reuse the effect on other objects, press **Export** and save it as a `.particle` file; other emitters then pick it with **File**.
+
+3. Set up the modules below and watch the result in the Scene window.
+
+</Steps>
+
+The same **Effects** menu lists the ready presets from `Engine/Particles/Presets`: **Fire**, **Smoke**, **Sparks**, **Explosion**, **Rain**, **Snow**, **DustMotes**, **Rubble**, **Trails**, **RibbonTrails**, **Electricity**, **ThunderStrike**, **BladeStorm** and **FeatureShowcase**. The menu places an independent copy into the scene. To use a preset as a prefab of your game, copy its `.prefab` file into the project and change the copy, not the engine file.
+
+:::caution[Layer of a particle prefab instance]
+Semi-transparent particles are drawn only on the **Particles** layer. The layer of the root object of a prefab instance is stored in the scene, not taken from the prefab. Check that **Layer** of every particle prefab instance is **Particles**: on **Default** the effect is not visible.
+:::
+
+## Component fields
+
+| Field | Meaning |
+|---|---|
+| **Material** | Material of the particles, see [Particle materials](#particle-materials). |
+| **Effect** | The effect: **File** (a `.particle` asset shared by several emitters) or **Embedded** (stored in this component). |
+| **Play On Enable** | Start the effect when the object becomes active. |
+| **Emission Scale** | Multiplier of **Rate Over Time** and **Rate Over Distance**, 0..1000. Changes the intensity of one emitter without editing a shared effect file. |
+| **Sub Emitter Event** | Makes this emitter a sub-emitter of the emitter on the parent object, see [Sub-emitters](#sub-emitters). |
+| **Mesh Path** | Model drawn for each particle when **Render Mode** is **Mesh**. |
+| **Cast Shadows** | Particles cast shadows. |
+
+## Modules
+
+The effect consists of modules. Modules other than **Main** and **Renderer** have an **Enabled** flag: **Emission** and **Shape** are on by default, the others are off.
+
+| Module | What it does |
+|---|---|
+| **Main** | **Duration** of a cycle, **Looping**, **Prewarm**, start values (**Start Delay**, **Start Lifetime**, **Start Speed**, **Start Size**, **Start Rotation**, **Start Color**), **Gravity Modifier**, **Simulation Space** (**World** — particles do not follow the moving emitter), **Simulation Speed**, **Max Particles**, **Random Seed** (0 — new seed on every start), **Culling Mode**, **Stop Action**, **Ring Buffer Mode**. |
+| **Emission** | **Rate Over Time** (particles per second), **Rate Over Distance** (per meter moved by the emitter) and **Bursts** at given times of the cycle. |
+| **Shape** | Where particles are born: **Point**, **Sphere**, **Hemisphere**, **Cone**, **Box**, **Circle**, **Edge**, **Rectangle** or **Mesh** (vertices, edges or the surface of a model). |
+| **Velocity Over Lifetime** | Speed along the axes, orbital speed around a center, **Radial** speed. |
+| **Limit Velocity Over Lifetime** | Speed limit with **Dampen** and air **Drag**. |
+| **Inherit Velocity** | Adds the emitter speed at birth (**Initial**) or during the whole life (**Current**). |
+| **Force Over Lifetime** | Constant acceleration along the axes. |
+| **External Forces** | Forces of **Particle Force Field** components and the scene wind (**Wind Influence**). |
+| **Color Over Lifetime**, **Size Over Lifetime**, **Rotation Over Lifetime** | Change color, size and rotation with age. |
+| **Color By Speed**, **Size By Speed**, **Rotation By Speed** | The same by the particle speed within **Speed Range**. |
+| **Noise** | Turbulence: **Strength**, **Frequency**, **Scroll Speed**, octaves. |
+| **Collision** | Bounce off **Planes** or off the physics colliders of the scene (**World**): **Bounce**, **Dampen**, **Lifetime Loss**, **Min Kill Speed**. |
+| **Chain** | Each particle becomes a jagged chain of points with branches, for lightning. |
+| **Jitter** | Particles wander around their path without changing their speed. |
+| **Texture Sheet Animation** | Flipbook from a texture split into **Tiles X** × **Tiles Y** frames. |
+| **Renderer** | **Render Mode**: **Billboard**, **StretchedBillboard**, **HorizontalBillboard**, **VerticalBillboard**, **Mesh** or **Ribbon** (a strip through the particles). **Sort Mode** sets the drawing order inside the emitter. |
+
+Numeric values such as **Start Size** have a **Mode**: **Constant**, **RandomBetweenConstants**, **Curve** or **RandomBetweenCurves**. Colors have **Color**, **RandomBetweenColors**, **Gradient** or **RandomBetweenGradients**.
+
+**Culling Mode** decides what happens outside the camera view: **Automatic** freezes looping effects and simulates one-shot ones; **AlwaysSimulate**, **Pause** and **PauseAndCatchup** force one behavior. **Stop Action** **Disable** or **Destroy** turns off or removes the object when emission has ended and no particles are left: use **Destroy** for one-shot effects spawned at runtime.
+
+## Particle materials
+
+| Shader | Use |
+|---|---|
+| `Engine/Shaders/Particle/particle.srsl` | Semi-transparent particles: smoke, dust, rain. |
+| `Engine/Shaders/Particle/particle-additive.srsl` | Additive glow: fire, sparks, magic. |
+| `Engine/Shaders/Particle/particle-mesh.srsl` | Opaque mesh particles (**Render Mode** **Mesh**): debris, stones. They write depth and receive fog, SSAO and shadows from each other. Put these emitters on the **Default** layer, not **Particles**. |
+
+Parameters of the particle shaders:
+
+| Parameter | Meaning |
+|---|---|
+| `diffuse`, `color` | Texture and color of a particle. |
+| `emission` | Brightness multiplier: above 1 glows through bloom. |
+| `softCircle` | 1 — a round soft particle without a texture, 0 — shape only from the texture. |
+| `noiseStrength`, `noiseScale` | Procedural noise in the alpha: ragged edges without a texture, for flame and smoke. |
+| `softDistance` | Distance in meters over which a particle fades in front of a surface instead of cutting through it. |
+| `lit` | 0 — the color as is, 1 — lit by the sun and the sky like a ball, for smoke and dust. |
+
+For blended particles set **Sort Mode** **ByDistance** in **Renderer** so that near particles are drawn over far ones.
+
+## Sub-emitters
+
+A child object with a **ParticleSystem** becomes a sub-emitter when its **Sub Emitter Event** is set. It does not emit on its own, but spawns particles at the events of the emitter on the parent object:
+
+| Event | When |
+|---|---|
+| **Birth**, **Death**, **Collision** | A parent particle is born, dies or hits something. |
+| **Trail** | Along the path of each parent particle every **Sub Emitter Trail Spacing** meters. |
+| **Manual** | When a script calls `TriggerSubEmitter` on the parent. |
+
+**Sub Emitter Count** is the number of particles per event. **Sub Emitter Inherit Velocity**, **Inherit Color**, **Inherit Size**, **Inherit Rotation** and **Inherit Lifetime** pass properties of the parent particle to the new ones.
+
+## Force fields
+
+The **Particle Force Field** component pushes particles of emitters with the **External Forces** module inside a **Sphere** (**Radius**) or a **Box** (**Box Size**):
+
+- **Directional** — constant acceleration in the axes of the field object, m/s²;
+- **Gravity** — acceleration towards the center, negative pushes away;
+- **Rotation Speed**, **Rotation Attraction** — a vortex around the Y axis of the field;
+- **Drag** — resistance inside the field.
+
+**Influence Mask** of the **External Forces** module selects fields by the tag of their objects.
+
+## Particles from scripts
+
+```angelscript title="Blast.as"
+class Blast : ScriptBehaviour
+{
+    uint count = 60;
+
+    private ParticleSystem@ m_particles;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_particles);
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        if (m_particles is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            m_particles.Emit(count);
+    }
+}
+```
+
+| Method | What it does |
+|---|---|
+| `Play()`, `Stop()`, `Pause()`, `Restart()`, `Clear()` | Control the simulation; `Stop` ends emission and lets the particles live out. |
+| `Emit(count)` | Emit particles now. |
+| `EmitAt(position, velocity, count)` | Emit particles of the emitter shape moved to a world position, with an added velocity. |
+| `SetEmissionScale(scale)` | The same as **Emission Scale**: change the intensity of this emitter only. |
+| `IsPlaying()`, `IsEmitting()`, `IsAlive()`, `GetParticleCount()` | State of the effect. |
+| `TriggerSubEmitter(index)` | Fire the **Manual** event of sub-emitters from particle `index`. |
+
+Single particles are available by index from 0 to `GetParticleCount() - 1`: `GetParticlePosition`, `SetParticleVelocity`, `KillParticle` and others. Positions and velocities are in world space. The indices are valid only until the next particle update, because a dead particle is replaced by the last one.
+
+Do not change a shared `.particle` file at runtime to make one fire weaker: every emitter with this file would change. Use `SetEmissionScale` on the emitter instead.

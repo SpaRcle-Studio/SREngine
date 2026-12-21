@@ -1,0 +1,153 @@
+---
+title: Столкновения и лучи
+description: Реакция на касания и триггеры в скриптах и поиск объектов лучами с фильтром по тегам.
+sidebar:
+  order: 3
+---
+
+## Колбэки столкновений
+
+Поведение получает касания тела своего объекта. Объявите в классе скрипта любые из этих методов:
+
+```angelscript
+void OnCollisionEnter(ScriptCollisionData@ data)
+void OnCollisionStay(ScriptCollisionData@ data)
+void OnCollisionExit(ScriptCollisionData@ data)
+void OnTriggerEnter(ScriptCollisionData@ data)
+void OnTriggerStay(ScriptCollisionData@ data)
+void OnTriggerExit(ScriptCollisionData@ data)
+```
+
+Каждый метод можно объявить и без аргумента, например `void OnCollisionEnter()`, если данные не нужны. Методы с другими сигнатурами не вызываются.
+
+| Колбэк | Когда |
+|---|---|
+| `OnCollisionEnter` | Тела коснулись. |
+| `OnCollisionStay` | Каждый шаг физики, пока касание продолжается. |
+| `OnCollisionExit` | Тела перестали касаться. |
+
+Колбэки приходят компонентам объекта, на котором стоит **Rigidbody3D**, а не объекта с **CollisionShape**. Вешайте скрипт на объект с телом.
+
+Колбэки вызываются во время шага физики, до `FixedUpdate()` того же тика, и только пока сцена запущена.
+
+### ScriptCollisionData
+
+| Свойство | Описание |
+|---|---|
+| `point` | Точка контакта в мировых координатах, среднее по точкам контакта пары. |
+| `impulse` | Импульс контакта, усреднённый так же. Его длина показывает силу удара. |
+
+В `OnCollisionExit` и в колбэках триггеров оба значения нулевые. С каким объектом произошло столкновение, данные не сообщают.
+
+```angelscript title="Crate.as"
+class Crate : ScriptBehaviour
+{
+    float breakImpulse = 5.0f;
+
+    void OnCollisionEnter(ScriptCollisionData@ data)
+    {
+        if (data.impulse.Length() > breakImpulse)
+            Debug::Instance().Log("Crate : hard hit, impulse " + data.impulse.Length());
+    }
+}
+```
+
+### Какие пары сообщают о касании
+
+| Пара | Сталкиваются | Сообщают |
+|---|---|---|
+| Динамическое и любое тело | Да | Да |
+| Кинематическое и кинематическое, кинематическое и статическое | Нет | Да |
+| Статическое и статическое | Нет | Нет |
+
+Поэтому кинематическое тело получает `OnCollisionEnter`, когда въезжает в стену, но не останавливается само и не сдвигает стену.
+
+## Триггеры
+
+Тело с **Is Trigger** не сталкивается: другие тела и персонажи проходят сквозь него, а о пересечении сообщается. Делайте триггеры кинематическими или статическими, иначе под действием гравитации триггер провалится сквозь пол.
+
+Две стороны пересечения получают разные колбэки:
+
+| Объект | Получает |
+|---|---|
+| Вошедший объект: тело или **CharacterController** | `OnTriggerEnter`, `OnTriggerExit` |
+| Объект с телом-триггером | `OnCollisionEnter`, `OnCollisionExit` |
+
+`OnTriggerStay` не вызывается: запоминайте пересечение между `Enter` и `Exit` сами.
+
+Подбираемый предмет: на его объекте **Rigidbody3D** с **Is Trigger** и **Is Kinematic**, **CollisionShape** и этот скрипт. Он срабатывает на любое тело или персонажа, которые в него вошли:
+
+```angelscript title="Pickup.as"
+class Pickup : ScriptBehaviour
+{
+    void OnCollisionEnter()
+    {
+        Debug::Instance().Log("Pickup : collected");
+        gameObject.SetEnabled(false);
+    }
+}
+```
+
+## Лучи
+
+`RayCast3D::Instance()` пускает лучи в физический мир. `CastSingle` возвращает ближайшее попадание:
+
+```angelscript
+Optional<RayCastHit>@ CastSingle(const FVector3&in origin, const FVector3&in direction, float maxDistance, const LayerMask&in mask)
+```
+
+- `direction` должен быть нормализован: используйте `Normalized()`.
+- Луч попадает в формы твёрдых тел, в том числе в триггеры. Капсулы **CharacterController** луч не видит.
+- Луч, начатый внутри коробки, сферы, капсулы или выпуклой формы, сразу попадает в неё с `distance` 0. Луч из центра объекта попадает в сам объект: исключите его маской или начинайте луч за пределами его формы. Меш из треугольников изнутри луч не видит.
+- В режиме редактирования лучи ничего не находят, см. [Обзор физики](../overview/).
+
+| Член `RayCastHit` | Описание |
+|---|---|
+| `position` | Точка попадания в мировых координатах. |
+| `normal` | Нормаль поверхности в точке попадания. |
+| `distance` | Расстояние от `origin` до точки попадания. |
+| `GetSceneObject()` | Объект тела, в которое попал луч. |
+| `GetComponent()` | **Rigidbody3D**, в который попал луч. |
+
+### Фильтр по тегам
+
+`LayerMask` фильтрует объекты по их **Tag**, а не по слою рендера. По умолчанию маска пропускает всё; `ExcludeTag` убирает один тег:
+
+- Тег проверяется у объекта, на котором стоит **Rigidbody3D**.
+- Объект с тегом **Untagged** получает тег родителя.
+- Тег выбирается в поле **Tag** в Inspector; список тегов — в `Engine/Configs/TagManagerSettings.xml`. `ExcludeTag` с тегом не из этого списка — ошибка.
+
+Проба земли под объектом с тегом **Player**:
+
+```angelscript title="GroundProbe.as"
+class GroundProbe : ScriptBehaviour
+{
+    float distance = 10.0f;
+
+    private LayerMask m_mask;
+
+    void Awake()
+    {
+        m_mask.ExcludeTag("Player");
+    }
+
+    void FixedUpdate()
+    {
+        FVector3 origin = transform.GetGlobalTranslation();
+        FVector3 direction = FVector3(0.0f, -1.0f, 0.0f);
+
+        Optional<RayCastHit>@ result = RayCast3D::Instance().CastSingle(origin, direction, distance, m_mask);
+        if (result is null || !result.hasValue())
+            return;
+
+        RayCastHit@ hit = result.get();
+        SceneObject@ hitObject = hit.GetSceneObject();
+        if (hitObject !is null)
+            Debug::Instance().Log("GroundProbe : " + hitObject.GetName() + " at " + hit.distance);
+    }
+}
+```
+
+`LayerMask` создаётся в куче: храните её в поле, как выше, а не создавайте при каждом вызове.
+
+Дальше: [Контроллер персонажа](../character-controller/).

@@ -1,0 +1,110 @@
+---
+title: Physics overview
+description: How 3D physics works in SpaRcle Engine, its components, the fixed update and the debugging tools.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+SpaRcle Engine simulates 3D physics with NVIDIA PhysX. Objects take part in the simulation through components; scripts push bodies, react to contacts and cast rays.
+
+## Components
+
+All physics components are in the **Physics** category of the add component menu in the Inspector.
+
+| Component | What it does |
+|---|---|
+| **Rigidbody3D** | Makes the object a physical body: dynamic, kinematic or static. Holds mass, gravity, axis locks and the trigger flag. |
+| **CollisionShape** | Gives a body its form: box, sphere, capsule, plane, convex mesh or triangle mesh. A body can have several shapes. |
+| **CharacterController** | A capsule for player and NPC movement that walks over steps and slopes without being simulated as a body. |
+
+Physics materials (friction and bounciness) are assets, not components. They are set in the **Material** field of a **CollisionShape** or a **CharacterController**.
+
+A **CollisionShape** does nothing on its own: it always belongs to a **Rigidbody3D**. Level geometry that never moves also needs a body, with **Is Static** turned on.
+
+Only 3D physics is available. The **Rigidbody2D** component exists, but the standard engine build has no 2D physics backend: do not use it.
+
+See [Rigidbodies and colliders](../rigidbodies-and-colliders/) for the fields of these components.
+
+## Objects with physics from the editor
+
+The primitives from **Editor → Instantiate** already have physics:
+
+| Menu item | Body | Shape |
+|---|---|---|
+| **Cube** | Dynamic, mass 1 | Box3D |
+| **Sphere** | Dynamic, mass 1 | Sphere3D |
+| **Capsule** | Dynamic, mass 1 | Capsule3D |
+| **Cylinder** | Dynamic, mass 1 | Cylinder3D |
+| **Plane** | Dynamic, mass 1 | Plane3D |
+| **Statue**, **Monkey** | Dynamic, mass 1 | Convex3D from the model |
+
+All of them fall when the scene plays. Turn on **Is Static** for floors and walls, or **Is Kinematic** for objects that a script moves.
+
+:::caution[Cylinder has no collision]
+PhysX has no cylinder shape: a **Cylinder3D** shape is not created and the body does not collide. Change **Type** to **Convex3D** and set **Mesh Path** to `Engine/Models/cylinder.obj`, or use **Capsule3D**.
+:::
+
+The ground plane of a new scene (**File → New Scene**) is a static body with a **Plane3D** shape, so dynamic objects land on it.
+
+## Physics runs only in play mode
+
+In the editor the simulation is paused until you press **Play**:
+
+- bodies do not fall and do not move;
+- collision and trigger callbacks are not called;
+- raycasts find nothing, because bodies enter the physics world only when the simulation starts.
+
+You can edit the transforms of physical objects freely in edit mode. When the scene starts, every body is created at its current transform. **Pause** freezes the simulation; the next-frame button runs exactly one physics step.
+
+## The fixed update
+
+Physics steps at a fixed rate of 60 steps per second, independent of the frame rate. In one fixed tick the engine:
+
+<Steps>
+
+1. Steps the physics world. Collision and trigger callbacks of scripts are called during this step.
+
+2. Writes the new positions of bodies into their transforms.
+
+3. Calls `FixedUpdate()` of scripts.
+
+</Steps>
+
+Forces, impulses and velocities set in `FixedUpdate()` take effect in the next step. The step length is `Time::Instance().FixedDeltaTime()`. When the frame rate is low, several steps run in one frame; when it is high, some frames have no step.
+
+Do physics work (forces, character movement, raycasts that drive gameplay) in `FixedUpdate()`, and visual work (camera, effects) in `Update(float dt)`.
+
+Positions of rigid bodies change only on physics steps. The **CharacterController** can smooth its object between steps, see [Character controller](../character-controller/).
+
+Gravity is 9.81 m/s² downwards along the Y axis. Units are meters, kilograms and seconds.
+
+**Options → Game Speed** in the Scene window toolbar changes how many steps run per second of real time; the length of a step stays the same.
+
+## Debug visualization
+
+The outlines of collision shapes are drawn in the Scene window, also in edit mode. Boxes, planes, spheres and capsules are drawn as their geometry, convex and triangle meshes as the mesh.
+
+- **Options → Debug draw** in the Scene window toolbar turns all debug drawing on and off.
+- In **Game** mode (the button above the Hierarchy) the outlines are hidden.
+
+The **CharacterController** capsule has no outline. Use the PhysX Visual Debugger to see it.
+
+## PhysX Visual Debugger
+
+The PhysX Visual Debugger (PVD) is a separate NVIDIA application that shows the physics world as PhysX sees it: all actors and shapes, contacts, character controllers and scene queries, with a timeline.
+
+<Steps>
+
+1. Start PVD on the same computer.
+
+2. Press **Connect PVD** in the toolbar of the Scene window. The engine connects to `127.0.0.1` on port 5425, the default port of PVD.
+
+3. Press **Play**. PVD records the simulation while the scene plays.
+
+</Steps>
+
+Pressing **Connect PVD** again drops the previous connection and connects anew. The connection attempt is written to the engine log.
+
+Next: [Rigidbodies and colliders](../rigidbodies-and-colliders/).

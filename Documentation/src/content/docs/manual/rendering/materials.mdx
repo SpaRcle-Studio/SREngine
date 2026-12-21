@@ -1,0 +1,135 @@
+---
+title: Materials
+description: Create material assets, choose a shader, set parameters and textures, and assign materials to meshes.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A material is a shader together with values for its parameters: colors, numbers, textures and feature flags. Material assets are `.mat` files. Every mesh, skybox and particle system has a **Material** field.
+
+Objects created without a material get the engine default, `Engine/Materials/default.mat`, which uses the standard lit shader `Engine/Shaders/standard.srsl`.
+
+## Create a material
+
+<Steps>
+
+1. In the Assets window open the folder for the material, for example `Resources/MyGame/Materials`.
+
+2. At the bottom of the window choose **FileMaterialResource** in **Type**, enter a **Name** and press **Create asset**. The `.mat` extension is added for you.
+
+3. Click the new file. The **Asset inspector** shows the material.
+
+4. In **Shader** pick a shader, for example `Engine/Shaders/standard.srsl`. The shader parameters appear under it.
+
+5. Set the parameters and press **Save** at the top of the Asset inspector. **Discard** reverts unsaved changes.
+
+</Steps>
+
+## Assign a material
+
+Select an object and find **Material** in its mesh component. The source of the material is chosen in the combo box:
+
+| Source | Meaning |
+|---|---|
+| **File** | Uses a `.mat` file; **...** picks another one. All objects with this file share its data: a change in the Inspector changes all of them. **Save** writes the change to the file. |
+| **Embedded** | The material is stored inside the scene or prefab and belongs to this object only. **Export** saves it as a `.mat` file. |
+| **None** | No material. |
+
+From a script, `SetMaterial` loads a material file into any render component:
+
+```angelscript title="MaterialSwitcher.as"
+class MaterialSwitcher : ScriptBehaviour
+{
+    private Mesh3D@ m_mesh;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_mesh);
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        if (m_mesh is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            m_mesh.SetMaterial(Path("MyGame/Materials/Highlight.mat"));
+    }
+}
+```
+
+## Parameters
+
+Parameters are the shader variables marked `[[public]]`. Each row has a button with the parameter name: pressing it resets the value to the shader default. Texture parameters have a **...** button that opens a file dialog (`png`, `jpg`, `jpeg`, `tga`, `bmp`, or `srtexarray` for texture arrays) and a preview; clicking the preview opens the texture in the **Texture inspector**.
+
+A parameter appears only if the current shader variant uses it. For example, the `normal` texture of the standard shader appears after **Has Normals** is turned on.
+
+### The standard shader
+
+`Engine/Shaders/standard.srsl` is a metallic-roughness PBR shader, the same model as glTF 2.0.
+
+| Parameter | Meaning |
+|---|---|
+| `color` | Base color, multiplied with the `diffuse` texture. Alpha is the opacity. |
+| `diffuse` | Base color texture. |
+| `metallic`, `roughness` | 0..1. With texture maps they multiply the map values. |
+| `specular` | Reflectance of non-metals, 0.5 by default. |
+| `tiling`, `offset` | UV scale and offset for all textures. A negative tiling mirrors the texture. |
+| `normalStrength`, `occlusionStrength` | Strength of the normal map and of ambient occlusion from the `ORM` map. |
+| `emissionColor`, `emissionIntensity` | Light emitted by the surface. Values above 1 glow through bloom. |
+| `alphaThreshold` | With **Has Alpha**: pixels with a lower alpha are cut out. |
+
+Feature flags in the **Params** group turn on parts of the shader and add the matching texture parameters:
+
+| Flag | Effect |
+|---|---|
+| **Has Normals** | Normal map `normal`. |
+| **Has ORM** | Packed `ORM` texture: R occlusion, G roughness, B metallic. |
+| **Has Roughness**, **Has Metalic** | Separate `roughnessMap` and `metalicMap` (R channel), used when **Has ORM** is off. |
+| **Has Emission** | `emission` texture, multiplied with `emissionColor` and `emissionIntensity`. |
+| **Has Alpha** | Transparency: alpha blending and the `alphaThreshold` cutout. |
+| **Disable Blending** | With **Has Alpha**: only the cutout, without blending. Use it for foliage and fences. |
+| **Has Alpha Mask** | `alphaMask` texture: its R channel multiplies the alpha. |
+| **Has Height** | Parallax from `heightMap` with `heightScale` and `heightBias`. |
+| **Has SSS** | Subsurface scattering: `sss` texture, `sssColor`, `sssIntensity`. |
+| **Has Detail Weight** | `detailWeight` texture makes the surface rougher by `detailRoughnessStrength`. |
+| **Has Skeleton** | Required for skinned meshes animated by bones. |
+| **Disable Culling** | Draw both sides of faces. |
+
+Changing a flag rebuilds the shader variant, so the first frame after the change can take longer.
+
+:::tip
+A semi-transparent material (**Has Alpha** with blending) should be on an object with the **Transparent** layer, so that it is drawn after opaque objects. See [render layers](../overview/#render-layers).
+:::
+
+### Other engine shaders
+
+| Shader | Use |
+|---|---|
+| `Engine/Shaders/standard.srsl` | Lit meshes. |
+| `Engine/Shaders/hair.srsl` | Hair cards with their own highlight model. |
+| `Engine/Shaders/skybox-procedural.srsl`, `Engine/Shaders/skybox.srsl` | Procedural sky and cube map sky, see [Sky and atmosphere](../sky-and-atmosphere/). |
+| `Engine/Shaders/Particle/particle.srsl` and its variants | Particles, see [Particles](../particles/). |
+
+Your own shaders are `.srsl` files anywhere in `Resources`. The language, material properties and engine hooks of the standard shader are described in the [SRSL reference](../../../reference/srsl/).
+
+## Textures
+
+The engine reads how to use a texture from `<texture>.meta` next to it. Open the texture in the **Texture inspector** (click it in the Assets window), change the fields and press **Save**: this writes the `.meta` file.
+
+| Field | Meaning |
+|---|---|
+| **Image Type** | **Albedo** (color in sRGB) by default. Set **Normal** for normal maps and **ORM** for packed occlusion-roughness-metallic maps: they hold linear data. |
+| **Filter**, **Address Mode** | Sampling filter and wrapping (**Repeat** by default). |
+| **Mip Levels** | Number of mip levels; 0 is the default. |
+| **Load Mode** | **Async** by default: the texture loads in the background and a placeholder is drawn until it is ready. |
+
+:::caution
+A normal map without a `.meta` file is loaded as an sRGB color texture. Lighting then looks wrong without any error. Set **Image Type** to **Normal** for every normal map.
+:::
+
+If shaders behave strangely after an engine update, **Tools → Clear Shaders Cache** rebuilds them.

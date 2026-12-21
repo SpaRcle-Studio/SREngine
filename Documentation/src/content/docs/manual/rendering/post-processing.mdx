@@ -1,0 +1,97 @@
+---
+title: Post-processing and graphics settings
+description: The Settings window, quality levels, HDR, auto exposure, bloom, SSAO, SSR, anti-aliasing and changing the settings from scripts.
+sidebar:
+  order: 5
+---
+
+Effects of the frame — shadows, ambient occlusion, reflections, bloom, clouds and fog — are switched and scaled by the **graphics settings**. They are global for the game; a camera can override some of them in **Render Parameters**, see [Cameras](../overview/#cameras).
+
+## The Settings window
+
+**Tools → Engine Settings** opens the **Settings** window. The upper part holds editor options, the lower part — the graphics settings:
+
+- a change applies on the next frame;
+- **Save** writes the settings into the user data folder of the project; the editor and the game load them at startup;
+- **Reset** loads the saved settings again.
+
+Without a saved file the engine uses the defaults for the platform: the browser starts with lighter settings than the desktop.
+
+:::note
+Most changes reload the shaders, so the frame after a change can take a while. Change settings in a menu, not every frame. **Swapchain Images** applies only after saving and restarting.
+:::
+
+## Settings
+
+| Field | Default | Meaning |
+|---|---|---|
+| **Vsync** | on | Wait for the display refresh. |
+| **Framerate Limit** | not set | Upper limit of frames per second. |
+| **MSAA** | 1 | Multisampling: samples per pixel, 1 is off. |
+| **FXAA** | on | Anti-aliasing of the finished frame. Cheaper than MSAA, slightly blurs textures. Needs **Post Process**; without it, MSAA 1 is replaced with 4x. |
+| **Depth Prepass** | on | A depth-only pass for foliage with alpha cutout: each of its pixels is lit once. Needs **Post Process**. |
+| **Swapchain Images** | 3 | Frames buffered by the swapchain. |
+| **Instancing**, **Shadows Instancing** | on | GPU instancing; with both on, all shadow cascades are drawn in one pass. |
+| **Post Process** | on | Render the scene into an off-screen buffer and apply effects. Off — the scene goes straight to the screen, and the effects that need post-processing are off. |
+| **Hdr** | on | High dynamic range scene color. Needed by bloom and auto exposure. |
+| **Auto Exposure** | on | Adapt the brightness to the scene, like an eye. Needs **Hdr** and **Post Process**. |
+| **Shadows Quality** | High | Resolution and number of shadow cascades and local light shadows, see [Shadows](../lighting/#shadows). |
+| **SSAO** | High | Screen-space ambient occlusion: darkens corners and contacts. |
+| **SSR** | None | Screen-space reflections on smooth surfaces. |
+| **Bloom** | High | Glow around bright pixels. Needs **Hdr**. |
+| **Volumetric Clouds**, **Volumetric Fog** | High | Quality of the clouds and the fog. **None** turns them off even if the scene has the components. |
+| **Color Buffer Quality** | High | Resolution of the object ID buffer used to pick objects with the mouse. |
+| **Render Scale** | 1 | Share of the window resolution for the 3D scene, 0.25..1. The interface stays at full resolution. Needs **Post Process**. |
+
+Quality fields take **None**, **Low**, **Medium**, **High**, **Ultra** or **Extreme**. **None** turns the effect off.
+
+## Effects
+
+### Auto exposure and HDR
+
+With **Hdr** the scene keeps brightness above 1: the sun, emissive materials, bright particles. Auto exposure then picks the brightness of the frame: entering a dark room the image brightens over a moment, leaving it, it darkens. Emissive values above 1 in materials give the brightest areas that feed bloom.
+
+### Bloom
+
+Bloom spreads the light of pixels brighter than a threshold. Its parameters are in the bloom integration of the render technique: **Threshold** (1), **Knee** (0.5, softness of the threshold), **Clamp Max** (64, limits single very bright pixels) and **Scatter** (0.7, how wide the glow spreads). The post-process material of the main view has `bloomIntensity` (0.6). See [Render techniques](../overview/#render-techniques) on how to change them for a project.
+
+### SSAO
+
+Ambient occlusion darkens the ambient light where surfaces are close to each other. **Low** and **Medium** use 32 samples at half resolution, **High** — 64.
+
+### SSR
+
+Screen-space reflections add reflections of the visible scene on smooth and metallic surfaces. They are off by default. Only what is on screen can be reflected: objects outside the view and behind others are missing from the reflections, which fade at the screen edges. The integration has **Thickness**, **Max Roughness** (rougher surfaces get no reflections), **Edge Fade** and **Blur Radius**; the post-process material has `ssrIntensity`.
+
+### Vignette and chromatic aberration
+
+The post-process material of the main view in `Engine/Render/Render.srptech` sets `vignetteIntensity` (0.585) and `chromaticAberrationIntensity` (1). Set them to 0 in your copy of the technique to turn the effects off.
+
+## Settings from scripts
+
+`Engine` gives scripts a copy of the current settings and accepts changed ones. A quality menu can do this:
+
+```angelscript title="GraphicsMenu.as"
+class GraphicsMenu : ScriptBehaviour
+{
+    void ApplyLow()
+    {
+        Engine@ engine = ApplicationManager::Instance().GetApplication().GetEngine();
+
+        ActiveGraphicsSettings@ settings = engine.GetGraphicsSettings();
+        settings.shadowsQuality = Quality::Low;
+        settings.SSAO = Quality::None;
+        settings.volumetricClouds = Quality::Low;
+        settings.renderScale = 0.75f;
+
+        engine.SetGraphicsSettings(settings);
+        engine.SaveGraphicsSettings();
+    }
+}
+```
+
+- `GetGraphicsSettings()` returns a copy: changing it does nothing until you pass it to `SetGraphicsSettings`.
+- `SetGraphicsSettings` applies the settings at the start of the next frame.
+- `SaveGraphicsSettings()` writes the settings to the same user file as the **Save** button, so the next start uses them.
+
+Field names in scripts are the names from the table in camelCase: `vsync`, `framerateLimit`, `MSAA`, `FXAA`, `postProcess`, `hdr`, `autoExposure`, `SSAO`, `SSR`, `bloom`, `shadowsQuality`, `volumetricFog`, `renderScale` and others; quality fields take the `Quality` enum.

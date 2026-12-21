@@ -1,0 +1,218 @@
+---
+title: Анимация из скриптов
+description: Параметры Animator, переключение стейтов, разовые клипы и реакция на события анимации в AngelScript.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Скрипты управляют **Animator** через параметры и несколько прямых вызовов и получают колбэки при смене стейтов и срабатывании событий клипов. Все методы ниже перечислены в `class Animator` в `Resources/as.predefined`.
+
+## Получение Animator
+
+Возьмите компонент в `Awake` и сохраните хендл:
+
+```angelscript title="CharacterAnimation.as"
+class CharacterAnimation : ScriptBehaviour
+{
+    private Animator@ m_animator;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+        @m_animator = cast<Animator@>(gameObject.GetComponent("Animator"));
+    }
+
+    void Update(float dt)
+    {
+        if (m_animator is null)
+            return;
+
+        const bool moving = m_input.GetKey(KeyCode::W);
+        m_animator.SetFloat("Speed", moving ? 4.0f : 0.0f);
+        m_animator.SetBool("Crouch", m_input.GetKey(KeyCode::C));
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            m_animator.SetTrigger("Jump");
+    }
+}
+```
+
+Параметры `Speed`, `Crouch` и `Jump` должны быть объявлены в графе с этими типами. Вызов с неизвестным именем или неверным типом игнорируется с одним предупреждением в логе.
+
+## Параметры
+
+| Метод | Описание |
+|---|---|
+| `void SetBool(const String&in, bool)` | Задаёт Bool-параметр. |
+| `void SetInt(const String&in, int)` | Задаёт Int-параметр. |
+| `void SetFloat(const String&in, float)` | Задаёт Float-параметр. |
+| `void SetTrigger(const String&in)` | Взводит Trigger. Он остаётся взведённым, пока не начнётся переход, который его проверяет. |
+| `void ResetTrigger(const String&in)` | Гасит ещё не использованный Trigger. |
+| `Optional<bool>@ GetBool(const String&in) const` | Текущее значение; пусто, если параметр не объявлен. `GetInt` и `GetFloat` работают так же. |
+| `int GetParameterId(const String&in)` | Индекс параметра для `SetBoolById`, `SetIntById`, `SetFloatById`; `-1`, если параметр не объявлен. |
+
+Параметры, заданные до первого кадра, не теряются. Для параметров, которые задаются каждый кадр, индекс избавляет от поиска по имени:
+
+```angelscript
+private int m_speedId = -1;
+
+void Start()
+{
+    m_speedId = m_animator.GetParameterId("Speed");
+}
+
+void Update(float dt)
+{
+    if (m_speedId >= 0)
+        m_animator.SetFloatById(m_speedId, 4.0f);
+}
+```
+
+Индекс действует, пока не изменится список параметров графа или не будет назначен другой граф. После `SetGraph` получите его заново.
+
+## Стейты
+
+| Метод | Описание |
+|---|---|
+| `bool Play(const String&in, float)` | Сразу переводит в стейт, начиная с заданного нормализованного времени. Стейт ищется и во вложенных машинах. |
+| `bool CrossFade(const String&in, float, bool)` | Плавный переход в стейт за заданное время: в секундах, если последний аргумент `true`, иначе в долях длительности текущего стейта. |
+| `String GetCurrentStateName() const` | Текущий стейт первой стейт-машины; при вложенных машинах — самый вложенный. |
+| `String GetCurrentStateTag() const` | **Tag** текущего стейта. |
+| `float GetCurrentStateNormalizedTime() const` | Время текущего стейта внутри цикла, от 0 до 1. |
+| `bool IsInTransition() const` | Идёт переход. |
+| `bool IsStateActive(const String&in) const` | Стейт текущий или целевой для идущего перехода. |
+
+```angelscript
+if (m_input.GetKeyDown(KeyCode::F) && m_animator.GetCurrentStateTag() != "Attack")
+    m_animator.CrossFade("Attack", 0.1f, true);
+```
+
+Эти методы работают со стейт-машинами корневого графа позы. В режиме клипа стейтов нет.
+
+## Разовые клипы
+
+Узел **Slot** графа один раз проигрывает клип поверх текущей позы:
+
+```angelscript
+m_animator.PlayOneShot("UpperBody", Path("MyGame/Animations/Wave.animation"));
+```
+
+| Метод | Описание |
+|---|---|
+| `bool PlayOneShot(const String&in, const Path&in)` | Проигрывает клип во всех **Slot** с этим **Slot Name**. |
+| `void StopSlot(const String&in)` | Плавно выводит слот за его **Blend Out**. |
+| `bool IsSlotPlaying(const String&in) const` | Слот проигрывает клип. |
+
+Клип загружается в момент вызова. Клип, который не загрузился, не прерывает текущее проигрывание. Повторный `PlayOneShot` во время проигрывания перезапускает клип; вход продолжается с текущего веса слота.
+
+## Клип, граф и время
+
+| Метод | Описание |
+|---|---|
+| `void SetGraph(const Path&in)` | Назначает файл `.animator`. |
+| `void SetClip(const Path&in)` | Назначает файл `.animation` и включает режим клипа; клип начинается с 0. |
+| `bool SetClipNormalizedTime(float)` | Ставит клип в режиме клипа или все узлы **Clip Player** корневого графа на нормализованное время. События пропущенного отрезка не срабатывают. |
+| `float GetClipNormalizedTime() const` | Время клипа в режиме клипа или первого **Clip Player** корневого графа. |
+| `void SetSpeed(float)` / `float GetSpeed() const` | Множитель скорости всего **Animator**. |
+
+`SetClipNormalizedTime` сразу после `SetClip` действует на новый клип. Вместе они позволяют вести анимацию значением из скрипта, например открывать дверь по углу рычага при **Speed**, равном 0.
+
+## Колбэки стейтов и событий
+
+Поведение на том же объекте, что и **Animator**, получает эти методы, если объявит их ровно с такими сигнатурами:
+
+```angelscript title="CharacterSounds.as"
+class CharacterSounds : ScriptBehaviour
+{
+    private AudioSource@ m_audio;
+
+    void Awake()
+    {
+        @m_audio = cast<AudioSource@>(gameObject.GetComponent("AudioSource"));
+    }
+
+    void OnAnimationStateEnter(const String &in stateName)
+    {
+    }
+
+    void OnAnimationStateExit(const String &in stateName)
+    {
+    }
+
+    void OnAnimationEvent(const String &in name, const String &in payload)
+    {
+        if (name == "Footstep" && m_audio !is null)
+            m_audio.Play();
+    }
+}
+```
+
+- `OnAnimationStateEnter` приходит в начале перехода в стейт, `OnAnimationStateExit` — при выходе из стейта: по окончании перехода из него или при прерывании перехода. Каждому входу соответствует ровно один выход; повторный вход в активный стейт даёт выход, а затем вход.
+- `OnAnimationEvent` приходит на каждое событие клипа, которое прошло проигрывание, с **Name** и **Payload** из окна **Animation**. Каждое событие срабатывает не больше раза за обновление, в том числе при зацикливании и проигрывании назад.
+- Событие срабатывает, только если вес его клипа в позе не меньше его **Min weight**. Клипы, которые следуют за группой синхронизации, и точки blend space, кроме самой сильной, событий не дают.
+- Колбэки приходят после применения позы кадра. Из них можно вызывать `Play`, `CrossFade` и задавать параметры.
+
+## События для скриптов на других объектах
+
+Колбэки получают только компоненты на объекте **Animator**. Скрипт, который управляет **Animator** на другом объекте, например менеджер многих персонажей, читает очередь событий:
+
+<Steps>
+
+1. Включите **Queue Events** у **Animator** или задайте `queueEvents = true` из скрипта.
+
+2. Читайте и очищайте очередь каждый кадр:
+
+</Steps>
+
+```angelscript
+void Update(float dt)
+{
+    const uint count = m_animator.GetQueuedEventsCount();
+    for (uint i = 0; i < count; ++i)
+    {
+        if (m_animator.GetQueuedEventName(i) == "Hit")
+            OnHit(m_animator.GetQueuedEventPayload(i));
+    }
+
+    m_animator.ClearQueuedEvents();
+}
+
+private void OnHit(const String &in payload)
+{
+}
+```
+
+Очищает очередь только читатель. Если её не очищать, она останавливается на 256 событиях и отбрасывает новые с ошибкой в логе.
+
+## Root motion с контроллером персонажа
+
+`GetRootMotionTranslation()` возвращает перемещение последнего обновления **Animator** в мировом пространстве, `GetRootMotionRotation()` — поворот. С **CharacterController** оставьте **Apply Root Motion** выключенным и передавайте перемещение контроллеру, чтобы он сталкивался с миром:
+
+```angelscript title="RootMotionMover.as"
+class RootMotionMover : ScriptBehaviour
+{
+    private Animator@ m_animator;
+    private CharacterController@ m_controller;
+
+    void Awake()
+    {
+        @m_animator = cast<Animator@>(gameObject.GetComponent("Animator"));
+        @m_controller = cast<CharacterController@>(gameObject.GetComponent("CharacterController"));
+    }
+
+    void Update(float dt)
+    {
+        if (m_animator is null || m_controller is null)
+            return;
+
+        m_controller.Move(m_animator.GetRootMotionTranslation(), 0.0f, dt);
+    }
+}
+```
+
+У клипов должен быть задан **Root Motion**, см. [Root motion](../overview/#root-motion). О самом контроллере — [Контроллер персонажа](../../physics/character-controller/).
+
+Дальше: [IK и ретаргетинг](../ik-and-retargeting/).

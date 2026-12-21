@@ -1,0 +1,103 @@
+---
+title: Rendering overview
+description: Graphics backends, cameras, render layers, render techniques and render targets of SpaRcle Engine.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+The renderer draws every active scene through its cameras. What a camera draws and how is set by its **render technique**: a file that lists the passes (shadows, the scene itself, clouds and fog, post-processing). The engine's default technique adapts itself to the graphics settings, so most games never edit it.
+
+## Graphics backends
+
+| Platform | Backend |
+|---|---|
+| Windows, Linux, Android | Vulkan |
+| Browser | WebGPU |
+
+Shaders are written once in SRSL and translated for both backends, see the [SRSL reference](../../../reference/srsl/). The browser build starts with lighter graphics defaults: no instancing, HDR, auto exposure, SSAO and bloom, and medium shadows.
+
+## Cameras
+
+A scene is rendered by a **Camera** component. **Editor → Render → Camera** creates one; the scene from **File → New Scene** already has it.
+
+| Field | Meaning |
+|---|---|
+| **Type** | **Main** for game cameras. **Editor** and **EditorPrefab** are used by the editor itself. |
+| **Priority** | Among active cameras with priority 0 or higher, the game shows the one with the highest priority. Cameras with a negative priority are rendered off-screen. |
+| **Far**, **Near**, **FOV** | Clipping planes in meters and the vertical field of view in degrees. Defaults: 750, 0.25 and 60. |
+| **Render Technique** | A `.srtech` or `.srptech` file. Empty uses the engine default, `Engine/Render/Render.srptech`. |
+| **Render Parameters** | Per-camera overrides of the graphics settings, see below. |
+| **Use Fixed Size**, **Fixed Size** | Render at a fixed resolution instead of the window size. |
+
+In the editor the **Scene** window shows the editor camera. The game camera is used in the exported game and when you press **Game** above the Hierarchy.
+
+### Render parameters
+
+**Render Parameters** override the global graphics settings for one camera. A field that is not set keeps the global value.
+
+| Field | Meaning |
+|---|---|
+| **Include Layers**, **Exclude Layers** | Draw only these layers or skip these layers. |
+| **Post Process**, **Hdr**, **Auto Exposure** | Turn the effect on or off for this camera. |
+| **Shadows Quality**, **SSAO**, **Bloom**, **SSR**, **Color Buffer Quality** | Quality of the effect for this camera; **None** turns it off. |
+| **Screen Scale** | Multiplier of the 3D scene resolution, together with **Render Scale** of the graphics settings. |
+
+A minimap or a mirror camera can use them to drop expensive effects.
+
+## Render layers
+
+Every object has a **Layer** at the top of the Inspector. The layer decides which pass draws the object's meshes and whether they cast and receive shadows. Layers are drawn in the order of `Engine/Configs/Layers.sras`.
+
+| Layer | Use it for |
+|---|---|
+| **Default** | Opaque geometry. Casts and receives shadows. |
+| **OpaqueNoShadow** | Opaque geometry that receives shadows but does not cast them. |
+| **Skybox** | The object with the **Skybox** component, see [Sky and atmosphere](../sky-and-atmosphere/). |
+| **Particles** | Semi-transparent particle effects, see [Particles](../particles/). |
+| **Transparent** | Meshes with blended, semi-transparent materials: they are drawn after opaque geometry. |
+| **UI** | Interface elements. |
+
+:::caution
+An object on a layer that the camera's technique does not draw is invisible without any error. If an object disappears, check its **Layer** first.
+:::
+
+## Render techniques
+
+A camera's **Render Technique** is one of two file types:
+
+- **`.srptech`** — a preset of *integrations*: shadows, the main view with post-processing, volumetric clouds and fog, auto exposure, bloom, SSR, SSAO, the transparent buffer. Each integration builds its passes from the graphics settings and skips itself when its effect is off. `Engine/Render/Render.srptech` is the default for game and editor cameras.
+- **`.srtech`** — a fixed list of passes and framebuffers. `Resources/Engine/Render` has such files for debugging and special cases, for example `CascadedMapToScreen.srtech` shows the shadow cascades.
+
+To customize the pipeline for your game:
+
+1. Copy `Engine/Render/Render.srptech` into the project, for example to `MyGame/Render/Game.srptech`.
+2. Click the copy in the Assets window. The **Asset inspector** shows its integrations and their fields: bloom threshold and scatter, SSR thickness and others, and the post-process material of the main view with vignette and chromatic aberration. Change them and press **Save**.
+3. Select the camera and pick the file in **Render Technique**.
+
+The order of integrations matters: the transparent buffer integration must stay the last one, after the effects that insert their passes after the scene.
+
+## Render targets
+
+**Editor → Render → Render Target** creates an object with the **RenderTarget** component. It renders into an off-screen framebuffer that a material can sample like a texture.
+
+| Field | Meaning |
+|---|---|
+| **Name** | Name of the target. It must be unique. |
+| **Mode** | **CameraIntegration** adds a framebuffer with its own **Passes** to the technique of **Camera**. **CameraShare** exposes an existing framebuffer of the camera, named in **Frame Buffer Name**. |
+| **Camera** | The camera whose technique the target uses. |
+| **Dynamic Resolution**, **Resolution**, **Resolution Scale** | Size of the framebuffer: fixed or following the camera, times the scale. |
+| **Sample Count**, **Layers**, **Clear Depth** | MSAA samples, color layers with their formats and clear colors, depth clear value. |
+
+A material reads the target through the texture path `RenderTarget/<Name>/<layer>`, for example `RenderTarget/Mirror/0` for the first color layer, or `RenderTarget/<Name>/Depth` for depth.
+
+## In this section
+
+<CardGrid>
+	<LinkCard title="Materials" href="../materials/" description="Material assets, shaders, parameters and textures." />
+	<LinkCard title="Lighting and shadows" href="../lighting/" description="Directional, point and spot lights, cascaded and local shadows." />
+	<LinkCard title="Sky and atmosphere" href="../sky-and-atmosphere/" description="Procedural sky, volumetric clouds and fog, celestial bodies." />
+	<LinkCard title="Post-processing and graphics settings" href="../post-processing/" description="SSAO, SSR, bloom, exposure, anti-aliasing and the Settings window." />
+	<LinkCard title="Particles" href="../particles/" description="The ParticleSystem component, modules and presets." />
+</CardGrid>
