@@ -74,6 +74,20 @@ jobs:
     uses: ./.github/workflows/EmscriptenCI.yml
     secrets: inherit
 
+  # Linux tests export the API reference; the documentation of this branch is rebuilt with it.
+  UpdateDocs:
+    name: Update Docs.
+    needs: [TestsLinuxJob]
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'dev' || startsWith(github.ref_name, 'release/')) && needs.TestsLinuxJob.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Run Deploy Docs
+        run: gh workflow run Docs.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   PostBuild:
     name: PostBuild.
     needs: [TestsWindowsJob, TestsLinuxJob, BuildAndroidJob, BuildFlatpakJob, BuildEmscriptenJob]

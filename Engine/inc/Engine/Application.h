@@ -29,6 +29,8 @@ namespace SR_CORE_NS {
         bool Execute();
         bool MainLoop();
         void Close();
+        /// Глобальные системы, которые не освобождает общее уничтожение синглтонов: настройки держат свои ресурсы
+        static void DestroyGlobalSingletons();
 
         void Reload();
 

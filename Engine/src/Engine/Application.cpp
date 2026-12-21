@@ -481,6 +481,14 @@ namespace SR_CORE_NS {
 
         m_engine.AutoFree();
 
+        DestroyGlobalSingletons();
+
+        SR_UTILS_NS::Debug::Instance().System("Application::Close() : all systems were successfully closed!");
+    }
+
+    void Application::DestroyGlobalSingletons() {
+        SR_TRACY_ZONE;
+
         SR_UTILS_NS::TagManager::DestroySettings();
         SR_UTILS_NS::LayerManager::DestroySingleton();
         SR_UTILS_NS::LocalizationManager::DestroySingleton();
@@ -490,8 +498,6 @@ namespace SR_CORE_NS {
         SR_GRAPH_NS::Memory::CameraManager::DestroySingleton();
         SR_UTILS_NS::TaskManager::DestroySingleton();
         SR_GRAPH_NS::MeshManager::DestroySingleton();
-
-        SR_UTILS_NS::Debug::Instance().System("Application::Close() : all systems were successfully closed!");
     }
 
     void Application::Reload() {

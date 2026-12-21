@@ -10,6 +10,7 @@
 #include <Scripting/AngelScript/AngelScriptBehaviourInstance.h>
 #include <Scripting/AngelScript/AngelScriptObjectGraph.h>
 #include <Scripting/AngelScript/AngelScriptCoroutine.h>
+#include <Scripting/AngelScript/AngelScriptPredefined.h>
 
 #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
 	#include <Scripting/AngelScript/AngelScriptDebugger.h>
@@ -89,12 +90,7 @@ namespace SR_SCRIPTING_NS {
             return false;
         }
 
-        m_pEngine->SetMessageCallback(asFUNCTION(AngelScriptSourceHelpers::Message), nullptr, asCALL_CDECL);
-        m_pEngine->SetEngineProperty(asEP_PROPERTY_ACCESSOR_MODE, 2);
-        m_pEngine->SetEngineProperty(asEP_ALLOW_UNSAFE_REFERENCES, true);
-        m_pEngine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false);
-        // Implicit copy constructors replace preallocated nested objects; use default construction and assignment for native value templates.
-        m_pEngine->SetEngineProperty(asEP_ALWAYS_IMPL_DEFAULT_COPY_CONSTRUCT, 2);
+        AngelScriptSourceHelpers::ConfigureEngine(m_pEngine);
     #if defined(SR_ENGINE_ANGELSCRIPT_DEBUGGER)
         if (m_pDebugger->IsListening()) {
             m_pEngine->SetContextCallbacks(AngelScriptDebugger::RequestContext, AngelScriptDebugger::ReturnContext, m_pDebugger);
@@ -125,162 +121,7 @@ namespace SR_SCRIPTING_NS {
     void AngelScriptRuntime::GeneratePredefined(const SR_UTILS_NS::String& behaviourDeclaration) const {
         SR_TRACY_ZONE;
 
-        SR_UTILS_NS::String api;
-        SR_UTILS_NS::Vector<asITypeInfo*> objectTypes;
-        SR_UTILS_NS::SortedVector<int32_t> exportedTypes;
-        SR_UTILS_NS::String tmpBuffer;
-        tmpBuffer.reserve(128);
-        api.reserve(512_KiB);
-        api += "// Generated from the registered AngelScript API. Do not edit.\n\n";
-
-        auto openNamespace = [&api](const char* pNamespace) {
-            if (pNamespace && *pNamespace) {
-                api += "namespace ";
-                api += pNamespace;
-                api += " {\n";
-            }
-        };
-        auto closeNamespace = [&api](const char* pNamespace) {
-            if (pNamespace && *pNamespace) {
-                api += "}\n";
-            }
-            api += "\n";
-        };
-
-        for (uint32_t i = 0; i < m_pEngine->GetEnumCount(); ++i) {
-            auto&& pType = m_pEngine->GetEnumByIndex(i);
-            openNamespace(pType->GetNamespace());
-            api += "enum ";
-            api += pType->GetName();
-            if (pType->GetUnderlyingTypeId() != asTYPEID_INT32) {
-                api += " : ";
-                api += m_pEngine->GetTypeDeclaration(pType->GetUnderlyingTypeId());
-            }
-            api += " {\n";
-            for (uint32_t j = 0; j < pType->GetEnumValueCount(); ++j) {
-                asINT64 value = 0;
-                const auto name = pType->GetEnumValueByIndex(j, &value);
-                SR_UTILS_NS::FormatTo(api, "    {} = {},\n", name, value);
-            }
-            api += "}\n";
-            closeNamespace(pType->GetNamespace());
-        }
-
-        objectTypes.reserve(m_pEngine->GetObjectTypeCount() + m_pBindings->GetTypes().size());
-        exportedTypes.reserve(objectTypes.capacity());
-
-        for (uint32_t i = 0; i < m_pEngine->GetObjectTypeCount(); ++i) {
-            auto&& pType = m_pEngine->GetObjectTypeByIndex(i);
-            objectTypes.emplace_back(pType);
-            exportedTypes.insert(pType->GetTypeId());
-        }
-        for (auto&& pBindingType : m_pBindings->GetTypes()) {
-            auto&& pType = m_pEngine->GetTypeInfoById(pBindingType->scriptTypeId);
-            if (pType && pBindingType->pTypeInfo->kind != SR_UTILS_NS::Reflection::TypeKind::Enum && exportedTypes.insert(pType->GetTypeId())) {
-                objectTypes.emplace_back(pType);
-            }
-        }
-
-        for (auto&& pType : objectTypes) {
-            openNamespace(pType->GetNamespace());
-            api += "class ";
-            api += m_pEngine->GetTypeDeclaration(pType->GetTypeId(), false);
-            bool hasBase = false;
-            if (auto&& pBase = pType->GetBaseType()) {
-                api += " : ";
-                api += m_pEngine->GetTypeDeclaration(pBase->GetTypeId(), true);
-                hasBase = true;
-            }
-            for (uint32_t j = 0; j < pType->GetInterfaceCount(); ++j) {
-                api += hasBase ? ", " : " : ";
-                api += m_pEngine->GetTypeDeclaration(pType->GetInterface(j)->GetTypeId(), true);
-                hasBase = true;
-            }
-            api += " {\n";
-            for (uint32_t j = 0; j < pType->GetFactoryCount(); ++j) {
-                tmpBuffer = pType->GetFactoryByIndex(j)->GetDeclaration(false, true, true);
-                const auto params = tmpBuffer.find('(');
-                if (params != SR_UTILS_NS::String::npos) {
-                    api += "    ";
-                    api += pType->GetName();
-                    api += tmpBuffer.ToStringView().substr(params);
-                    api += ";\n";
-                }
-            }
-            for (uint32_t j = 0; j < pType->GetBehaviourCount(); ++j) {
-                asEBehaviours behaviour;
-                auto&& pFunction = pType->GetBehaviourByIndex(j, &behaviour);
-                if (behaviour == asBEHAVE_CONSTRUCT || behaviour == asBEHAVE_DESTRUCT) {
-                    api += "    ";
-                    api += pFunction->GetDeclaration(false, true, true);
-                    api += ";\n";
-                }
-            }
-            for (uint32_t j = 0; j < pType->GetMethodCount(); ++j) {
-                auto&& pMethod = pType->GetMethodByIndex(j);
-                api += "    ";
-                api += pMethod->GetDeclaration(false, true, true);
-                api += pMethod->IsProperty() ? " property;\n" : ";\n";
-            }
-            for (uint32_t j = 0; j < pType->GetPropertyCount(); ++j) {
-                api += "    ";
-                api += pType->GetPropertyDeclaration(j, true);
-                api += ";\n";
-            }
-            for (uint32_t j = 0; j < pType->GetChildFuncdefCount(); ++j) {
-                api += "    funcdef ";
-                api += pType->GetChildFuncdef(j)->GetFuncdefSignature()->GetDeclaration(false, true, true);
-                api += ";\n";
-            }
-            api += "}\n";
-            closeNamespace(pType->GetNamespace());
-        }
-
-        for (uint32_t i = 0; i < m_pEngine->GetTypedefCount(); ++i) {
-            auto&& pType = m_pEngine->GetTypedefByIndex(i);
-            openNamespace(pType->GetNamespace());
-            api += "typedef ";
-            api += m_pEngine->GetTypeDeclaration(pType->GetUnderlyingTypeId(), true);
-            api += " ";
-            api += pType->GetName();
-            api += ";\n";
-            closeNamespace(pType->GetNamespace());
-        }
-        for (uint32_t i = 0; i < m_pEngine->GetFuncdefCount(); ++i) {
-            auto&& pType = m_pEngine->GetFuncdefByIndex(i);
-            if (pType->GetParentType()) {
-                continue;
-            }
-            openNamespace(pType->GetNamespace());
-            api += "funcdef ";
-            api += pType->GetFuncdefSignature()->GetDeclaration(false, true, true);
-            api += ";\n";
-            closeNamespace(pType->GetNamespace());
-        }
-        for (uint32_t i = 0; i < m_pEngine->GetGlobalFunctionCount(); ++i) {
-            auto&& pFunction = m_pEngine->GetGlobalFunctionByIndex(i);
-            openNamespace(pFunction->GetNamespace());
-            api += pFunction->GetDeclaration(false, false, true);
-            api += ";\n";
-            closeNamespace(pFunction->GetNamespace());
-        }
-        for (uint32_t i = 0; i < m_pEngine->GetGlobalPropertyCount(); ++i) {
-            const char* pName = nullptr;
-            const char* pNamespace = nullptr;
-            int32_t typeId = 0;
-            bool isConst = false;
-            m_pEngine->GetGlobalPropertyByIndex(i, &pName, &pNamespace, &typeId, &isConst);
-            openNamespace(pNamespace);
-            if (isConst) {
-                api += "const ";
-            }
-            api += m_pEngine->GetTypeDeclaration(typeId, true);
-            api += " ";
-            api += pName;
-            api += ";\n";
-            closeNamespace(pNamespace);
-        }
-        api += behaviourDeclaration;
+        const auto api = AngelScriptPredefined::Build(m_pEngine, *m_pBindings, behaviourDeclaration);
 
         const auto path = CoreResLoader::GetResPath().Concat("as.predefined");
         if (!SR_UTILS_NS::VFS::Instance().IsWritable(path.GetFolder().ToStringView())) {
@@ -501,29 +342,7 @@ namespace SR_SCRIPTING_NS {
         };
         builder.SetIncludeCallback(AngelScriptSourceHelpers::Include, nullptr);
 
-        SR_UTILS_NS::String base = "class ScriptBehaviour : IBehaviour {\n";
-
-        struct SceneField {
-            const char* pType = nullptr;
-            const char* pField = nullptr;
-        };
-
-        static const SceneField sceneFields[] = {
-            { "SceneObject", "sceneObject" },
-            { "GameObject", "gameObject" },
-            { "Transform", "transform" },
-        };
-
-        for (auto&& sceneField : sceneFields) {
-            if (auto&& pMeta = SR_UTILS_NS::Factory::Instance().GetType(sceneField.pType)) {
-                base += SR_UTILS_NS::String(pMeta->GetFactoryName());
-                base += "@ ";
-                base += sceneField.pField;
-                base += ";\n";
-            }
-        }
-
-        base += "}\n";
+        const SR_UTILS_NS::String base = AngelScriptPredefined::BuildBehaviourDeclaration();
 
         if (m_initializing) {
             GeneratePredefined(base);

@@ -4,6 +4,7 @@
 
 #include <Engine/EntryPoint.h>
 #include <Engine/LauncherEntryPoint.h>
+#include <Engine/Export/ReferenceExporter.h>
 #include <Utils/Platform/StdioTCPBridge.h>
 #include <Utils/Platform/Platform.h>
 
@@ -86,6 +87,12 @@ int SREngineEntryPoint(int argc, char** argv) {
     }
 
     SR_UTILS_NS::CLIManager::Instance().Init(argc, argv);
+
+    if (auto&& referencePath = SR_UTILS_NS::CLIManager::Instance().GetOptionValue(SR_UTILS_NS::CLIOptions::ExportReference)) {
+        const bool exported = SR_CORE_NS::ReferenceExporter::Export(SR_UTILS_NS::Path(referencePath.value()));
+        ShutdownApplication();
+        return exported ? 0 : 1;
+    }
 
     if (SR_UTILS_NS::CLIManager::Instance().IsFlagPresent(SR_UTILS_NS::CLIFlags::UnitTests)) {
         auto&& result = SR_UTILS_NS::TestManager::Instance().RunAll();

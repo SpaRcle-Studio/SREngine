@@ -30,6 +30,16 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void ConfigureEngine(asIScriptEngine* pEngine) {
+            pEngine->SetMessageCallback(asFUNCTION(Message), nullptr, asCALL_CDECL);
+            pEngine->SetEngineProperty(asEP_PROPERTY_ACCESSOR_MODE, 2);
+            pEngine->SetEngineProperty(asEP_ALLOW_UNSAFE_REFERENCES, true);
+            pEngine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false);
+            /// Неявные конструкторы копирования заменяют заранее созданные вложенные объекты: нативные шаблоны-значения
+            /// создаются конструктором по умолчанию и присваиванием
+            pEngine->SetEngineProperty(asEP_ALWAYS_IMPL_DEFAULT_COPY_CONSTRUCT, 2);
+        }
+
         int32_t AddSource(CScriptBuilder* pBuilder, const SR_UTILS_NS::Path& path) {
             SR_TRACY_ZONE;
             auto file = SR_UTILS_NS::VFS::Instance().OpenFile(path, SR_UTILS_NS::FileMode::Read);

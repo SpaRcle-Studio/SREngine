@@ -66,6 +66,24 @@ jobs:
             fi
           done
 
+      # The documentation build turns it into the API reference pages (Documentation/scripts/generate-reference.mjs).
+      - name: Export API reference
+        shell: bash
+        timeout-minutes: 5
+        working-directory: "${{ runner.temp }}/monolithic-release"
+        run: |
+          set -euo pipefail
+          mapfile -t binaries < <(find . -maxdepth 1 -type f -name 'SREngine_*-packed')
+          "${binaries[0]}" --export-reference "${{ runner.temp }}/reference/reference.json"
+          test -s "${{ runner.temp }}/reference/reference.json"
+
+      - name: Upload API reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: "SpaRcle Engine Reference"
+          path: ${{ runner.temp }}/reference/reference.json
+          if-no-files-found: error
+
       - name: Record Release Monolithic output files
         if: ${{ always() }}
         shell: bash

@@ -1,10 +1,23 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import fs from 'node:fs';
 
 // Each version is built separately from its branch and deployed to its own folder: /latest/, /1.0/ and so on.
 const version = process.env.DOCS_VERSION;
 const branch = process.env.DOCS_BRANCH ?? 'dev';
 const base = version ? `/${version}` : '';
+
+// The pages exist only when the build had the engine export, see scripts/generate-reference.mjs.
+const hasReference = fs.existsSync(new URL('./src/content/docs/reference/api/enums.md', import.meta.url));
+const referenceItems = hasReference
+	? [
+			{ slug: 'reference/api' },
+			{ slug: 'reference/api/enums' },
+			{ label: 'Components', translations: { ru: 'Компоненты' }, collapsed: true, items: [{ autogenerate: { directory: 'reference/api/components' } }] },
+			{ label: 'Classes', translations: { ru: 'Классы' }, collapsed: true, items: [{ autogenerate: { directory: 'reference/api/classes' } }] },
+			{ label: 'Scripting', translations: { ru: 'Скрипты' }, collapsed: true, items: [{ autogenerate: { directory: 'reference/api/scripting' } }] },
+		]
+	: [{ slug: 'reference/api' }];
 
 export default defineConfig({
 	site: 'https://docs.sparcles.dev',
@@ -92,6 +105,12 @@ export default defineConfig({
 					label: 'Reference',
 					translations: { ru: 'Справочник' },
 					items: [{ slug: 'reference/srsl' }],
+				},
+				{
+					label: 'API reference',
+					translations: { ru: 'Справочник API' },
+					collapsed: true,
+					items: referenceItems,
 				},
 				{
 					label: 'Project',
