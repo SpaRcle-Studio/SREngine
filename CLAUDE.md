@@ -94,6 +94,7 @@
 - игровые проекты (`.srproject`, граница движок/игра, сеть) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md), скрипты AngelScript — [.claude/docs/Scripting.md](.claude/docs/Scripting.md);
 - ручное написание сцен, префабов, UI и материалов (формат sra, ID, `TransformRect`, кнопки и события) — [.claude/docs/Scenes.md](.claude/docs/Scenes.md);
 - локализация: каталоги языков, формат сообщений, разметка текста — [.claude/docs/Localization.md](.claude/docs/Localization.md);
-- управление движком извне (Automation: сервер команд, клиент Python, MCP, тесты сценариев — `/scenario`) — [.claude/docs/Automation.md](.claude/docs/Automation.md).
+- управление движком извне (Automation: сервер команд, клиент Python, MCP, тесты сценариев — `/scenario`) — [.claude/docs/Automation.md](.claude/docs/Automation.md);
+- главное окно: рамка, развёрнутое и полноэкранное состояние, полноэкранная эвристика Windows, режим вывода swapchain — [.claude/docs/Window.md](.claude/docs/Window.md).
 
 Заметки пишутся по тем же правилам, что комментарии. Пункт описывает текущее поведение: факт, ограничение и что сломается при нарушении, в терминах системы, в 1–3 предложениях. Не писать историю правок и отладки («раньше», «так X проваливался»), замеры конкретного захвата, рассуждения о выборе реализации. Примеры — файлы `Resources/Engine`, не игровых проектов (исключение — список проектов-образцов в `GameProjects.md`). Новая тема, которой нет в существующих файлах, — отдельный файл и строка в этом списке.
