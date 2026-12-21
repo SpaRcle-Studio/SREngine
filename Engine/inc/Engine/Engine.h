@@ -140,6 +140,7 @@ namespace SR_CORE_NS {
         /// @method
         bool SaveGraphicsSettings() const;
         void ApplyPendingGraphicsSettings();
+        SR_NODISCARD bool HasPendingGraphicsSettings() const { return m_pendingGraphicsSettings.has_value(); }
 
         /// Команды запуска для игры - аргументы командной строки "+команда параметры" (CLIManager::GetLaunchCommands)
         /// @method @evaluate

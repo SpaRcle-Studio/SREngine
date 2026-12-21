@@ -22,6 +22,7 @@ namespace SR_CORE_NS::AutomationCommands {
         RegisterInput(automation);
         RegisterAudio(automation);
         RegisterEditor(automation);
+        RegisterRender(automation);
     }
 
     void RegisterCore(Automation& automation) {

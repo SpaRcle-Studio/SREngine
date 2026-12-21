@@ -55,7 +55,8 @@ in seconds, and a call can be cancelled with `rpc.cancel {id}`. Requests on one 
 without waiting for responses. A client that does not read responses for 1 s, or that has accumulated more than 64 MB of them, is disconnected.
 
 A connection is responsible for what it changed: when it closes, the engine releases the keys it held with `down`.
-The pause, the speed (`time.speed`), and the game time scale (`time.timescale`) are shared: the value that was in effect before the first
+The pause, the speed (`time.speed`), the game time scale (`time.timescale`), the graphics settings (`render.settings.set`),
+and the shader macros (`render.macro`) are shared: the value that was in effect before the first
 change through Automation is restored when the last connection that changed them closes. A pause
 set not through Automation (with the editor button) is not lifted.
 
@@ -106,6 +107,8 @@ The full list with parameters is returned by `rpc.describe`.
 | `audio.sources {minAudible}` | What is playing now: file, object with an `AudioSource`, state, volume `gain` and the same volume with distance taken into account `audible`, time, and duration. `outputGain` is the volume at which the sound goes to the device: 0 without focus and with `--mute` |
 | `audio.mute {muted}` | Turn this process's audio output off or back on |
 | `editor.state`, `editor.play {gameMode}`, `editor.stop`, `editor.open {path, save}` | The editor's Play mode and opening a scene |
+| `render.settings`, `render.settings.set {value, timeout}` | Graphics settings as in the settings window: `value` holds the fields to change (`{"motionVectors": true}`). They are not saved to the user file; the reply comes once they are applied, wait for the shader rebuild with `wait.idle` |
+| `render.macros`, `render.macro {name, enabled}` | Shader macros, including the debug views of the editor's Options menu (`SR_DEBUG_MOTION_VECTORS`, `SR_DEFINE_WIREFRAME`); a change reloads the shaders |
 
 In `--headless` mode there is no rendering, and `capture.screenshot` returns an error.
 

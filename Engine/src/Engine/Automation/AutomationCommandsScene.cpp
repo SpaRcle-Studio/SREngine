@@ -298,7 +298,7 @@ namespace SR_CORE_NS::AutomationCommands {
         return true;
     }
 
-    static void SetValueJson(SR_UTILS_NS::JsonValue& target, const SR_UTILS_NS::Reflection::Value& value) {
+    void SetValueJson(SR_UTILS_NS::JsonValue& target, const SR_UTILS_NS::Reflection::Value& value) {
         SR_UTILS_NS::JsonValue raw;
         if (ValueToRaw(value, raw)) {
             target.Set("value", ToPlain(raw.View(), value.IsValid() ? &value.GetTypeInfo() : nullptr));
@@ -306,8 +306,7 @@ namespace SR_CORE_NS::AutomationCommands {
         }
     }
 
-    /// plain (простой вид) или raw (формат сериализации) записывается в value; пустая строка - успех
-    static SR_UTILS_NS::String ApplyJson(const SR_UTILS_NS::JsonValueView& plain, const SR_UTILS_NS::JsonValueView& raw, SR_UTILS_NS::Reflection::Value& value) {
+    SR_UTILS_NS::String ApplyJson(const SR_UTILS_NS::JsonValueView& plain, const SR_UTILS_NS::JsonValueView& raw, SR_UTILS_NS::Reflection::Value& value) {
         if (raw.IsValid()) {
             return RawToValue(raw, value) ? SR_UTILS_NS::String() : "raw value does not match type {}"_format(GetTypeName(&value.GetTypeInfo()));
         }

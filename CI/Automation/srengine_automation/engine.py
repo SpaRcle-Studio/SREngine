@@ -298,6 +298,21 @@ class Engine:
     def Mute(self, muted=True):
         self.Call("audio.mute", {"muted": muted})
 
+    def GraphicsSettings(self):
+        """ActiveGraphicsSettings as plain JSON (fields as in the settings window)"""
+        return self.Call("render.settings")["value"]
+
+    def SetGraphicsSettings(self, **values):
+        """Changes only the given fields, e.g. SetGraphicsSettings(motionVectors=True); not saved, reverted on disconnect"""
+        return self.Call("render.settings.set", {"value": values})["value"]
+
+    def ShaderMacros(self):
+        return {macro["name"]: macro["value"] for macro in self.Call("render.macros")["macros"]}
+
+    def SetShaderMacro(self, name, enabled=True):
+        """Debug views of the editor Options menu (SR_DEBUG_MOTION_VECTORS...); shaders reload, reverted on disconnect"""
+        self.Call("render.macro", {"name": name, "enabled": enabled})
+
     def EditorState(self):
         return self.Call("editor.state")
 

@@ -8,9 +8,12 @@
 #include <Engine/Automation/AutomationCall.h>
 #include <Engine/Automation/AutomationServer.h>
 
+#include <Graphics/Settings/ActiveGraphicsSettings.h>
+
 #include <Utils/Common/Singleton.h>
 #include <Utils/Debug.h>
 #include <Utils/Input/KeyCodes.h>
+#include <Utils/Types/Pair.h>
 
 namespace SR_CORE_NS {
     enum class AutomationLogLevel : uint8_t {
@@ -34,6 +37,8 @@ namespace SR_CORE_NS {
         bool hasPaused = false;
         bool hasChangedSpeed = false;
         bool hasChangedTimeScale = false;
+        bool hasChangedGraphicsSettings = false;
+        bool hasChangedShaderMacros = false;
     };
 
     /// Сервер слушает только 127.0.0.1. Клиенты, вызовы и события - только в потоке движка (AutomationState);
@@ -76,6 +81,9 @@ namespace SR_CORE_NS {
         void Resume(Engine& engine);
         void ChangeSpeed(uint64_t client, Engine& engine, float_t speed);
         void ChangeTimeScale(uint64_t client, float_t timeScale);
+        /// Настройки графики и макросы шейдеров RenderContext возвращаются так же; в файл пользователя не пишутся
+        void ChangeGraphicsSettings(uint64_t client, Engine& engine, const SR_GRAPH_NS::ActiveGraphicsSettings& settings);
+        void ChangeShaderMacro(uint64_t client, Engine& engine, SR_UTILS_NS::StringAtom macro, bool isEnabled);
 
         /// Только в потоке движка
         SR_NODISCARD const SR_UTILS_NS::Vector<AutomationLogLine>& GetLogHistory() const { return m_logHistory; }
@@ -154,6 +162,9 @@ namespace SR_CORE_NS {
         float_t m_savedSpeed = 1.f;
         bool m_hasSavedTimeScale = false;
         float_t m_savedTimeScale = 1.f;
+        SR_UTILS_NS::Optional<SR_GRAPH_NS::ActiveGraphicsSettings> m_savedGraphicsSettings;
+        /// Макрос и был ли он определён до первого изменения
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_UTILS_NS::StringAtom, bool>> m_savedShaderMacros;
         uint64_t m_frame = 0;
         SR_UTILS_NS::String m_token;
         SR_UTILS_NS::Path m_discoveryFile;

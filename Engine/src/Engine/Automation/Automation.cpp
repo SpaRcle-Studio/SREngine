@@ -6,6 +6,8 @@
 #include <Engine/Automation/AutomationCommands.h>
 #include <Engine/Engine.h>
 
+#include <Graphics/Render/RenderContext.h>
+
 #include <Utils/Common/CLIManager.h>
 #include <Utils/Input/InputSystem.h>
 #include <Utils/Platform/Platform.h>
@@ -276,6 +278,8 @@ namespace SR_CORE_NS {
         bool isPausedByOthers = false;
         bool isSpeedChangedByOthers = false;
         bool isTimeScaleChangedByOthers = false;
+        bool isGraphicsSettingsChangedByOthers = false;
+        bool isShaderMacrosChangedByOthers = false;
         for (auto&& other : m_clients) {
             if (other.id == client.id) {
                 continue;
@@ -283,6 +287,8 @@ namespace SR_CORE_NS {
             isPausedByOthers |= other.hasPaused;
             isSpeedChangedByOthers |= other.hasChangedSpeed;
             isTimeScaleChangedByOthers |= other.hasChangedTimeScale;
+            isGraphicsSettingsChangedByOthers |= other.hasChangedGraphicsSettings;
+            isShaderMacrosChangedByOthers |= other.hasChangedShaderMacros;
         }
 
         bool isReverted = !client.heldKeys.empty();
@@ -306,8 +312,25 @@ namespace SR_CORE_NS {
             isReverted = true;
         }
 
+        if (client.hasChangedGraphicsSettings && !isGraphicsSettingsChangedByOthers && m_savedGraphicsSettings.has_value()) {
+            engine.SetGraphicsSettings(m_savedGraphicsSettings.value());
+            m_savedGraphicsSettings.reset();
+            isReverted = true;
+        }
+
+        if (client.hasChangedShaderMacros && !isShaderMacrosChangedByOthers && !m_savedShaderMacros.empty()) {
+            if (auto&& pRenderContext = engine.GetRenderContext()) {
+                for (auto&& [macro, isDefined] : m_savedShaderMacros) {
+                    pRenderContext->SwitchMacro(macro, isDefined);
+                }
+                pRenderContext->ReloadShaders();
+            }
+            m_savedShaderMacros.clear();
+            isReverted = true;
+        }
+
         if (isReverted) {
-            SR_LOG("Automation::RevertClient() : client {} disconnected, its keys and the pause and time changes no other client holds are reverted", client.id);
+            SR_LOG("Automation::RevertClient() : client {} disconnected, its keys and the pause, time, graphics settings and shader macro changes no other client holds are reverted", client.id);
         }
     }
 
@@ -357,6 +380,39 @@ namespace SR_CORE_NS {
         }
 
         clock.SetTimeScale(timeScale);
+    }
+
+    void Automation::ChangeGraphicsSettings(uint64_t client, Engine& engine, const SR_GRAPH_NS::ActiveGraphicsSettings& settings) {
+        if (!m_savedGraphicsSettings.has_value()) {
+            m_savedGraphicsSettings = engine.GetGraphicsSettings();
+        }
+
+        if (auto&& pClient = FindClient(client)) {
+            pClient->hasChangedGraphicsSettings = true;
+        }
+
+        engine.SetGraphicsSettings(settings);
+    }
+
+    void Automation::ChangeShaderMacro(uint64_t client, Engine& engine, SR_UTILS_NS::StringAtom macro, bool isEnabled) {
+        auto&& pRenderContext = engine.GetRenderContext();
+        if (!pRenderContext) {
+            return;
+        }
+
+        auto&& pSaved = m_savedShaderMacros.find_if([macro](auto&& saved) { return saved.first == macro; });
+        if (pSaved == m_savedShaderMacros.end()) {
+            m_savedShaderMacros.emplace_back(macro, pRenderContext->IsMacroDefined(macro));
+        }
+
+        if (auto&& pClient = FindClient(client)) {
+            pClient->hasChangedShaderMacros = true;
+        }
+
+        if (pRenderContext->IsMacroDefined(macro) != isEnabled) {
+            pRenderContext->SwitchMacro(macro, isEnabled);
+            pRenderContext->ReloadShaders();
+        }
     }
 
     void Automation::ProcessPending(Engine& engine) {

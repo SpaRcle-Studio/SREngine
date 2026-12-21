@@ -67,7 +67,8 @@ TOOLS = [
                        "method.list/invoke (target: id as a string or path, component: type/Transform/script class), "
                        "time.step {steps}, rpc.cancel, "
                        "input.key/mouse/drag/scroll/text/release (virtual, no focus needed), audio.sources/mute, "
-                       "editor.state/play/stop/open.",
+                       "editor.state/play/stop/open, render.settings/settings.set {value: {field: x}}, "
+                       "render.macros/macro {name, enabled} (debug views like SR_DEBUG_MOTION_VECTORS; reverted on disconnect).",
         "inputSchema": Schema({"name": NAME, "method": {"type": "string"}, "params": {"type": "object"}}, ["method"]),
     },
     {
