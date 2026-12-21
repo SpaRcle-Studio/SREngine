@@ -7,6 +7,7 @@ jobs:
   build:
     name: Build (${{ matrix.arch }})
     runs-on: windows-latest
+    timeout-minutes: 120
     strategy:
       matrix:
         arch: [arm64-v8a, x86_64]
@@ -25,7 +26,9 @@ jobs:
           cache: "gradle"
 
       - name: Updating submodules.
-        run: git submodule --quiet update --init --recursive --depth 1 --jobs 4
+        timeout-minutes: 20
+        shell: bash
+        run: bash CI/retry.sh git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule --quiet update --init --recursive --depth 1 --jobs 4
 
       - name: Setup 7-Zip
         uses: milliewalky/setup-7-zip@v2

@@ -16,6 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout your repository using git
         uses: actions/checkout@v4
@@ -26,18 +27,17 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt update.
-          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
-          sudo apt update
+          bash CI/apt.sh setup
+          bash CI/apt.sh update
           pip install mkdocs mkdocs-material mkdocs-minify-plugin mkdoxy pymdown-extensions mike
           pip install "mkdocs-material[imaging]"
           pip install "mkdocs-material[recommended]"
-          sudo apt-get install doxygen
+          bash CI/apt.sh install doxygen
 
       - name: Clone the submodules
         run: |
-          git submodule update --init --recursive --depth 1 --jobs 4
-          git fetch -v --depth=1
+          bash CI/retry.sh git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule update --init --recursive --depth 1 --jobs 4
+          bash CI/retry.sh git fetch -v --depth=1
           git checkout gh-pages 
           git pull -r --autostash 
           git checkout dev

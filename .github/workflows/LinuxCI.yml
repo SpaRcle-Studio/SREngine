@@ -7,6 +7,7 @@ jobs:
   Build:
     name: "Build (${{ matrix.buildType }} | ${{ matrix.compiler }} | ${{ matrix.unity == 'ON' && 'Unity' || 'NoUnity' }})"
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
 
     strategy:
       fail-fast: false
@@ -33,22 +34,7 @@ jobs:
           fetch-depth: 1
 
       - name: Configure APT mirrors and network retries
-        run: |
-          # Use independent DNS domains before the default Ubuntu mirrors.
-          # Without priorities apt picks mirrors in random order; the separator must be a tab.
-          printf '%s\tpriority:%s\n' \
-            https://mirrors.edge.kernel.org/ubuntu/ 1 \
-            https://archive.ubuntu.com/ubuntu/ 2 \
-            https://security.ubuntu.com/ubuntu/ 3 \
-            | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
-          sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null <<'EOF'
-          Acquire::Retries "3";
-          Acquire::http::Timeout "30";
-          Acquire::https::Timeout "30";
-          APT::Update::Error-Mode "any";
-          EOF
-          # Preinstalled Microsoft repositories sporadically return 403, which fails the whole apt-get update.
-          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+        run: bash CI/apt.sh setup
 
       - name: Installing dependencies.
         timeout-minutes: 30
@@ -58,19 +44,19 @@ jobs:
           # wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc
           # sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
 
-          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
+          bash CI/apt.sh update
 
-          bash CI/retry.sh sudo apt-get install -y software-properties-common
+          bash CI/apt.sh install software-properties-common
           sudo add-apt-repository -y --no-update universe
 
-          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
+          bash CI/apt.sh update
           
           echo "===== APT SOURCES ====="
           grep -rE '^(deb|URIs:)' /etc/apt/ || true
           echo "======================="
 
           echo "Installing build-essential..."
-          bash CI/retry.sh sudo apt-get install -y build-essential
+          bash CI/apt.sh install build-essential
 
           # Разделяем строку на отдельные пакеты по пробелам
           IFS=' ' read -r -a DEP_ARRAY <<< "$DEPENDENCIES"
@@ -83,12 +69,12 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::🚀 Installing all packages at once"
-          if ! bash CI/retry.sh sudo apt-get install -y "${DEP_ARRAY[@]}"; then
+          if ! bash CI/apt.sh install "${DEP_ARRAY[@]}"; then
               echo "::endgroup::"
               echo "::group::❗ Fallback: Installing individually"
               for DEP in "${DEP_ARRAY[@]}"; do
                   echo "[TRY] Installing $DEP..."
-                  if ! bash CI/retry.sh sudo apt-get install -y "$DEP"; then
+                  if ! bash CI/apt.sh install "$DEP"; then
                       echo "[FAIL] Package $DEP failed to install!"
                       echo "::endgroup::"
                       exit 1
@@ -110,12 +96,7 @@ jobs:
       - name: Install LLVM, libc++ and gcc-13.
         timeout-minutes: 30
         run: |
-          bash CI/retry.sh sudo timeout -k 10 180 apt-get update
-          bash CI/retry.sh sudo apt-get install -y wget gnupg lsb-release
-          bash CI/retry.sh wget --timeout=30 --tries=1 -O llvm.sh https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          bash CI/retry.sh sudo ./llvm.sh 17 all
-          bash CI/retry.sh sudo apt-get install -y libc++-17-dev libc++abi-17-dev
+          bash CI/apt.sh install clang-17 libc++-17-dev libc++abi-17-dev
 
         # sudo apt install -y libc++-17-dev libc++abi-17-dev gcc-13 g++-13
         # sudo update-alternatives --install /usr/bin/clang   clang   /usr/bin/clang-17   100

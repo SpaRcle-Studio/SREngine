@@ -7,6 +7,7 @@ jobs:
   Preparing:
     name: Build.
     runs-on: windows-latest
+    timeout-minutes: 120
     strategy:
       matrix:
         buildType: [Debug, Release]
@@ -27,7 +28,9 @@ jobs:
           arch: x64
 
       - name: Updating submodules.
-        run: git submodule --quiet update --init --recursive --depth 1 --jobs 4
+        timeout-minutes: 20
+        shell: bash
+        run: bash CI/retry.sh git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule --quiet update --init --recursive --depth 1 --jobs 4
 
       # Release downloads from GitHub sporadically return a truncated archive, so retry until it unpacks.
       - name: Installing Ninja.

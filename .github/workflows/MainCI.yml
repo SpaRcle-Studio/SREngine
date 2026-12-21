@@ -223,6 +223,8 @@ jobs:
             Commit: ${{ github.event.head_commit.message }}
           files: release/*
           overwrite: true
+          prerelease: true
+          make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -231,7 +233,7 @@ jobs:
     if: >-
       ${{
         startsWith(github.ref_name, 'release/') &&
-        github.event_name == 'push' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
         needs.TestsWindowsJob.result == 'success' &&
         needs.TestsLinuxJob.result == 'success' &&
         needs.BuildAndroidJob.result == 'success' &&
@@ -343,29 +345,36 @@ jobs:
           cp "$ANDROID_X64" "release/SREngine_v${VERSION}_android.x86_64.apk"
           cp "$EMSCRIPTEN_ZIP" "release/SREngine_v${VERSION}_emscripten.zip"
 
-      - name: Update release tag
+      - name: Publish stable release
         shell: bash
         run: |
           set -euo pipefail
 
+          # A run of an older commit can finish after a newer one and must not overwrite its assets.
+          BRANCH_HEAD=$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)
+          if [ "$BRANCH_HEAD" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_REF_NAME moved to $BRANCH_HEAD; the run of that commit publishes the release."
+            exit 0
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git tag -f "$RELEASE_TAG" "${{ github.sha }}"
+          git tag -f "$RELEASE_TAG" "$GITHUB_SHA"
           git push origin "refs/tags/$RELEASE_TAG" --force
 
-      - name: Create or update stable release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: "SpaRcle Engine v${{ env.VERSION }}"
-          target_commitish: ${{ github.sha }}
-          body: |
-            SpaRcle Engine v${{ env.VERSION }}
-            Commit: ${{ github.sha }}
-          files: release/*
-          overwrite: true
-          prerelease: false
-          make_latest: true
+          # The list includes drafts, which the releases/tags endpoint does not return.
+          RELEASE_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -n 1)
+
+          if [ -n "$RELEASE_ID" ]; then
+            echo "Release $RELEASE_TAG exists (id $RELEASE_ID); replacing assets only."
+            bash CI/retry.sh gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            echo "Creating release $RELEASE_TAG."
+            gh release create "$RELEASE_TAG" release/* \
+              --title "SpaRcle Engine v$VERSION" \
+              --notes "$(printf 'SpaRcle Engine v%s\nCommit: %s' "$VERSION" "$GITHUB_SHA")" \
+              --verify-tag \
+              --latest
+          fi
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
