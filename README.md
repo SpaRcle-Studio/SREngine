@@ -19,10 +19,24 @@ It aims to establish a strong base for game creation and is currently in the ear
 
 ## Screenshots
 
-<img width="1920" alt="screenshot" src="https://github.com/SpaRcle-Studio/Screenshots/blob/master/Site/1.jpg">
-<img width="1920" alt="screenshot" src="https://github.com/SpaRcle-Studio/Screenshots/blob/master/Site/2.jpg">
-<img width="1920" alt="screenshot" src="https://github.com/SpaRcle-Studio/Screenshots/blob/master/Site/3.jpg">
-<img width="1920" alt="screenshot" src="https://github.com/SpaRcle-Studio/Screenshots/blob/master/Site/4.jpg">
+<img width="100%" alt="Procedural terrain with grass, forests and lakes" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/12.jpg">
+
+<table>
+  <tr>
+    <td width="50%"><img width="100%" alt="Night lighting, particles and water" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/8.jpg"></td>
+    <td width="50%"><img width="100%" alt="Spherical world with atmosphere and volumetric clouds" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/7.jpg"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img width="100%" alt="Procedural sky and auto exposure" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/10.jpg"></td>
+    <td width="50%"><img width="100%" alt="Local lights with shadows" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/9.jpg"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img width="100%" alt="Character with hair physics in the editor" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/13.jpg"></td>
+    <td width="50%"><img width="100%" alt="Particle system in the editor" src="https://raw.githubusercontent.com/SpaRcle-Studio/Screenshots/master/Site/11.jpg"></td>
+  </tr>
+</table>
+
+<p align="center"><a href="https://github.com/SpaRcle-Studio/Screenshots/tree/master/Site">More screenshots</a></p>
 
 ## Supported compilers
 - [x] MSVC (stable)
