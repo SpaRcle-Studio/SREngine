@@ -233,6 +233,8 @@ namespace SR_PHYSICS_NS {
             return false;
         }
 
+        m_contactCallback->DispatchTriggerStay();
+
         m_isEmptySceneSimulated = isEmpty;
 
         return true;
@@ -349,7 +351,11 @@ namespace SR_PHYSICS_NS {
     void PhysXPhysicsWorld::Flush() {
         SR_TRACY_ZONE;
 
-        m_scene->flushSimulation();
+        /// Без отправки отчётов PhysX выбросил бы потерю пересечений удалённых форм, и пары триггеров остались бы с освобождёнными формами
+        m_contactCallback->SetFlushing(true);
+        m_scene->flushSimulation(true);
+        m_contactCallback->SetFlushing(false);
+
         PhysicsWorld::Flush();
     }
 

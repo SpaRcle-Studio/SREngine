@@ -89,6 +89,21 @@ namespace SR_PTYPES_NS {
                     m_shapes[0] = pPhysics->createShape(physx::PxConvexMeshGeometry(convexMesh), *pMaterial, true);
                     break;
                 }
+                case ShapeType::Cylinder3D: {
+                    physx::PxConvexMesh* pCylinderMesh = CreateCylinderMesh();
+                    if (!pCylinderMesh) {
+                        SR_ERROR("PhysXCollisionShape::UpdateShape() : failed to create cylinder mesh!");
+                        if (isDefaultMaterial) {
+                            pMaterial->release();
+                        }
+                        return false;
+                    }
+
+                    m_shapes.resize(1);
+                    m_shapes[0] = pPhysics->createShape(physx::PxConvexMeshGeometry(pCylinderMesh), *pMaterial, true);
+                    pCylinderMesh->release();
+                    break;
+                }
                 case ShapeType::Boxes3D: {
                     auto&& boxes = GetShape()->GetBoxes();
                     m_shapes.resize(boxes.size());
@@ -214,6 +229,19 @@ namespace SR_PTYPES_NS {
             case ShapeType::Sphere3D:
                 m_shapes[0]->setGeometry(physx::PxSphereGeometry(GetShape()->GetRadius() * scale.Max()));
                 break;
+            case ShapeType::Cylinder3D: {
+                physx::PxConvexMeshGeometry geometry;
+                if (!m_shapes[0]->getConvexMeshGeometry(geometry)) {
+                    break;
+                }
+                const float_t radius = GetShape()->GetRadius();
+                geometry.scale = physx::PxMeshScale(physx::PxVec3(radius * scale.x, GetShape()->GetHeight() * scale.y, radius * scale.z));
+                /// setGeometry снимает ссылку со старого меша раньше, чем берёт новый: без своей ссылки тот же меш освободился бы
+                geometry.convexMesh->acquireReference();
+                m_shapes[0]->setGeometry(geometry);
+                geometry.convexMesh->release();
+                break;
+            }
             case ShapeType::Convex3D: /// кейс не нужен, геометрия обновляется при создании меша в UpdateShape()
             default:
                 break;
@@ -270,6 +298,46 @@ namespace SR_PTYPES_NS {
         cooking->release();
 
         return convexMesh;
+    }
+
+    physx::PxConvexMesh* PhysXCollisionShape::CreateCylinderMesh() {
+        SR_TRACY_ZONE;
+
+        constexpr uint32_t segmentCount = 32;
+
+        std::array<physx::PxVec3, segmentCount * 2> points;
+        for (uint32_t i = 0; i < segmentCount; ++i) {
+            const float_t angle = 2.f * physx::PxPi * static_cast<float_t>(i) / static_cast<float_t>(segmentCount);
+            const float_t x = physx::PxCos(angle);
+            const float_t z = physx::PxSin(angle);
+            points[i * 2] = physx::PxVec3(x, -1.f, z);
+            points[i * 2 + 1] = physx::PxVec3(x, 1.f, z);
+        }
+
+        auto&& pPhysics = GetShape()->GetRigidbody()->GetLibrary<PhysXLibraryImpl>()->GetPxPhysics();
+
+        physx::PxCooking* pCooking = PxCreateCooking(0, pPhysics->getFoundation(), physx::PxCookingParams(pPhysics->getTolerancesScale()));
+        if (!pCooking) {
+            SR_ERROR("PhysXCollisionShape::CreateCylinderMesh() : failed to create cooking!");
+            return nullptr;
+        }
+
+        physx::PxConvexMeshDesc convexDesc;
+        convexDesc.points.count = static_cast<physx::PxU32>(points.size());
+        convexDesc.points.stride = sizeof(physx::PxVec3);
+        convexDesc.points.data = points.data();
+        convexDesc.flags = physx::PxConvexFlag::eCOMPUTE_CONVEX;
+
+        physx::PxConvexMesh* pConvexMesh = nullptr;
+        physx::PxDefaultMemoryOutputStream buffer;
+        if (pCooking->cookConvexMesh(convexDesc, buffer)) {
+            physx::PxDefaultMemoryInputData input(buffer.getData(), buffer.getSize());
+            pConvexMesh = pPhysics->createConvexMesh(input);
+        }
+
+        pCooking->release();
+
+        return pConvexMesh;
     }
 
     SR_NODISCARD physx::PxTriangleMesh* PhysXCollisionShape::CreateTriangleMesh(

@@ -66,21 +66,24 @@ A kinematic body therefore gets `OnCollisionEnter` when it moves into a wall, bu
 
 A body with **Is Trigger** does not collide: other bodies and characters pass through it, and the overlap is reported. Make trigger bodies kinematic or static, otherwise a trigger falls through the floor under gravity.
 
-The two sides of an overlap get different callbacks:
+Both sides of an overlap get the same callbacks: the object with the trigger body and the object that entered it, a body or a **CharacterController**.
 
-| Object | Gets |
+| Callback | When |
 |---|---|
-| The object that entered: a body or a **CharacterController** | `OnTriggerEnter`, `OnTriggerExit` |
-| The object with the trigger body | `OnCollisionEnter`, `OnCollisionExit` |
+| `OnTriggerEnter` | The overlap started. |
+| `OnTriggerStay` | Every physics step while the overlap lasts, starting with the step after `OnTriggerEnter`. |
+| `OnTriggerExit` | The overlap ended. |
 
-`OnTriggerStay` is not called: remember the overlap between `Enter` and `Exit` yourself.
+A trigger does not get `OnCollisionEnter` or other collision callbacks.
+
+If one of the two bodies is destroyed or disabled during the overlap, neither side gets `OnTriggerExit`, and `OnTriggerStay` stops.
 
 A pickup: its object has a **Rigidbody3D** with **Is Trigger** and **Is Kinematic**, a **CollisionShape** and this script. It reacts to any body or character that enters:
 
 ```angelscript title="Pickup.as"
 class Pickup : ScriptBehaviour
 {
-    void OnCollisionEnter()
+    void OnTriggerEnter()
     {
         Debug::Instance().Log("Pickup : collected");
         gameObject.SetEnabled(false);

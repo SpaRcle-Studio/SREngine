@@ -66,21 +66,24 @@ class Crate : ScriptBehaviour
 
 Тело с **Is Trigger** не сталкивается: другие тела и персонажи проходят сквозь него, а о пересечении сообщается. Делайте триггеры кинематическими или статическими, иначе под действием гравитации триггер провалится сквозь пол.
 
-Две стороны пересечения получают разные колбэки:
+Обе стороны пересечения получают одни и те же колбэки: объект с телом-триггером и вошедший в него объект — тело или **CharacterController**.
 
-| Объект | Получает |
+| Колбэк | Когда |
 |---|---|
-| Вошедший объект: тело или **CharacterController** | `OnTriggerEnter`, `OnTriggerExit` |
-| Объект с телом-триггером | `OnCollisionEnter`, `OnCollisionExit` |
+| `OnTriggerEnter` | Пересечение началось. |
+| `OnTriggerStay` | Каждый шаг физики, пока пересечение длится, начиная со шага после `OnTriggerEnter`. |
+| `OnTriggerExit` | Пересечение закончилось. |
 
-`OnTriggerStay` не вызывается: запоминайте пересечение между `Enter` и `Exit` сами.
+Триггер не получает `OnCollisionEnter` и других колбэков столкновений.
+
+Если одно из двух тел уничтожили или выключили во время пересечения, `OnTriggerExit` не получает ни одна сторона, а `OnTriggerStay` прекращается.
 
 Подбираемый предмет: на его объекте **Rigidbody3D** с **Is Trigger** и **Is Kinematic**, **CollisionShape** и этот скрипт. Он срабатывает на любое тело или персонажа, которые в него вошли:
 
 ```angelscript title="Pickup.as"
 class Pickup : ScriptBehaviour
 {
-    void OnCollisionEnter()
+    void OnTriggerEnter()
     {
         Debug::Instance().Log("Pickup : collected");
         gameObject.SetEnabled(false);

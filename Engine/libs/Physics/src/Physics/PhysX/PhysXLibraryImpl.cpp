@@ -99,6 +99,7 @@ namespace SR_PHYSICS_NS {
             case ShapeType::Plane3D:
             case ShapeType::Box3D:
             case ShapeType::Capsule3D:
+            case ShapeType::Cylinder3D:
             case ShapeType::Sphere3D:
             case ShapeType::Convex3D:
             case ShapeType::Boxes3D:

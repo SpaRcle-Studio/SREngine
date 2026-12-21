@@ -42,10 +42,6 @@ The primitives from **Editor → Instantiate** already have physics:
 
 All of them fall when the scene plays. Turn on **Is Static** for floors and walls, or **Is Kinematic** for objects that a script moves.
 
-:::caution[Cylinder has no collision]
-PhysX has no cylinder shape: a **Cylinder3D** shape is not created and the body does not collide. Change **Type** to **Convex3D** and set **Mesh Path** to `Engine/Models/cylinder.obj`, or use **Capsule3D**.
-:::
-
 The ground plane of a new scene (**File → New Scene**) is a static body with a **Plane3D** shape, so dynamic objects land on it.
 
 ## Physics runs only in play mode
