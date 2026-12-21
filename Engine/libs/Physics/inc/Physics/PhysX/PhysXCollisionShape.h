@@ -22,6 +22,7 @@ namespace SR_PTYPES_NS {
         SR_NODISCARD physx::PxMaterial* GetMaterial() const;
 
         SR_NODISCARD physx::PxConvexMesh* CreateConvexMesh(SR_HTYPES_NS::RawMesh* pRawMesh);
+        SR_NODISCARD physx::PxConvexMesh* CreateCylinderMesh();
         SR_NODISCARD physx::PxTriangleMesh* CreateTriangleMesh(SR_HTYPES_NS::RawMesh* pRawMesh);
 
         SR_NODISCARD physx::PxTriangleMesh* CreateTriangleMesh(

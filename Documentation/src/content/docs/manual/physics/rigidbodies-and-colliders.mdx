@@ -135,12 +135,12 @@ class Launcher : ScriptBehaviour
 | **Material** | Physics material, a `.sras` asset. Empty means the default material. |
 | **Center** | Offset of the shape from its object, in the object's local axes. |
 | **Size** | Half-extents of a box. Shown for **Box3D**, **Convex3D** and **TriangleMesh3D**. |
-| **Radius** | Radius of a sphere or capsule. |
-| **Height** | Half the length of the straight part of a capsule. |
+| **Radius** | Radius of a sphere, capsule or cylinder. |
+| **Height** | Half the length of the straight part of a capsule, half the height of a cylinder. |
 | **Plane** | Half-sizes of a plane along X and Z. |
 | **Mesh Path**, **Mesh Id** | Model file and the index of the mesh in it, for **Convex3D** and **TriangleMesh3D**. |
 
-Changing **Type** resets the sizes to 1. With the sizes at 1, the shapes match the engine primitive models `Engine/Models/cube.obj`, `sphere.obj`, `capsule.obj` and `plane.obj`.
+Changing **Type** resets the sizes to 1. With the sizes at 1, the shapes match the engine primitive models `Engine/Models/cube.obj`, `sphere.obj`, `capsule.obj`, `cylinder.obj` and `plane.obj`.
 
 ### Shape types
 
@@ -149,16 +149,17 @@ Changing **Type** resets the sizes to 1. With the sizes at 1, the shapes match t
 | **Box3D** | Box. |
 | **Sphere3D** | Sphere. |
 | **Capsule3D** | Capsule along the Y axis of the object. |
+| **Cylinder3D** | Cylinder along the Y axis of the object. Simulated as a convex hull with 32 sides, works on dynamic bodies. |
 | **Plane3D** | Flat rectangle of the given size, simulated as a very thin box. Not infinite. |
 | **Convex3D** | Convex hull of a mesh. Fast, works on dynamic bodies. Without a mesh it becomes a box of **Size**. |
 | **TriangleMesh3D** | The exact triangles of a mesh. Only for static and kinematic bodies: PhysX does not simulate dynamic triangle meshes. |
 | **Boxes3D** | A set of boxes, filled from code with `SetBoxes`. |
 
-**Cylinder3D**, **Cone3D** and the 2D types are in the list, but PhysX does not support them: such a shape is not created.
+**Cone3D** and the 2D types are in the list, but PhysX does not support them: such a shape is not created.
 
 ### Scale
 
-The scale of the object multiplies primitive shapes: a box by its scale on each axis, a sphere by the largest axis, a capsule radius by the largest of X and Z and its height by Y.
+The scale of the object multiplies primitive shapes: a box by its scale on each axis, a sphere by the largest axis, a capsule radius by the largest of X and Z and its height by Y. A cylinder is scaled on each axis, like its model: different X and Z make it elliptical.
 
 **Convex3D** and **TriangleMesh3D** ignore both the scale of the object and **Size**: the mesh is used at the size it has in the file. Scale such models in the model file, or use primitive shapes.
 
