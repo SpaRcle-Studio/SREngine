@@ -1,0 +1,747 @@
+<!DOCTYPE html><html lang="ru" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>SRSL — SpaRcle Shader Language | SpaRcle Engine</title><link rel="canonical" href="https://docs.sparcles.dev/latest/ru/reference/srsl/"/><link rel="alternate" hreflang="en" href="https://docs.sparcles.dev/latest/reference/srsl/"/><link rel="alternate" hreflang="ru" href="https://docs.sparcles.dev/latest/ru/reference/srsl/"/><link rel="alternate" hreflang="x-default" href="https://docs.sparcles.dev/latest/reference/srsl/"/><link rel="sitemap" href="/latest/sitemap-index.xml"/><link rel="shortcut icon" href="/latest/favicon.ico" type="image/x-icon"/><meta name="generator" content="Astro v7.5.2"/><meta name="generator" content="Starlight v0.43.3"/><meta property="og:title" content="SRSL — SpaRcle Shader Language"/><meta property="og:type" content="article"/><meta property="og:url" content="https://docs.sparcles.dev/latest/ru/reference/srsl/"/><meta property="og:locale" content="ru"/><meta property="og:description" content="Собственный шейдерный язык SREngine: стадии, настройки пайплайна, свойства материала и компиляция в GLSL и WGSL."/><meta property="og:site_name" content="SpaRcle Engine"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Собственный шейдерный язык SREngine: стадии, настройки пайплайна, свойства материала и компиляция в GLSL и WGSL."/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/latest/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/latest/_astro/common.j9FTiltd.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/latest/_astro/page.DAczVPFL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Перейти к содержимому</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/latest/ru/" class="site-title sl-flex" data-astro-cid-6rvad3va><img alt src="/latest/_astro/logo.Bsf9qH8O.png" width="400" height="400" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>SpaRcle Engine</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Поиск&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Поиск" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Поиск</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Поиск" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Отменить</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/latest/_astro/Search.astro_astro_type_script_index_0_lang.CI3XpD70.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/SpaRcle-Studio/SREngine" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://discord.gg/NHuhNwFtYQ" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>Discord</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.78 13.78 0 0 0-.64 1.28 18.27 18.27 0 0 0-5.5 0 12.64 12.64 0 0 0-.64-1.28h-.05A19.74 19.74 0 0 0 3.64 4.4 20.26 20.26 0 0 0 .11 18.09l.02.02a19.9 19.9 0 0 0 6.04 3.03l.04-.02a14.24 14.24 0 0 0 1.23-2.03.08.08 0 0 0-.05-.07 13.1 13.1 0 0 1-1.9-.92.08.08 0 0 1 .02-.1 10.2 10.2 0 0 0 .41-.31h.04a14.2 14.2 0 0 0 12.1 0l.04.01a9.63 9.63 0 0 0 .4.32.08.08 0 0 1-.03.1 12.29 12.29 0 0 1-1.9.91.08.08 0 0 0-.02.1 15.97 15.97 0 0 0 1.27 2.01h.04a19.84 19.84 0 0 0 6.03-3.05v-.03a20.12 20.12 0 0 0-3.57-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.22 0 2.18 1.1 2.16 2.42 0 1.34-.94 2.42-2.16 2.42Z"/></svg></a><a href="https://www.youtube.com/@sparcle-studio" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>YouTube</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M23.5 6.2A3 3 0 0 0 21.4 4c-1.9-.5-9.4-.5-9.4-.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.3C0 8 0 12 0 12s0 4 .5 5.8A3 3 0 0 0 2.6 20c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2c.5-2 .5-5.9.5-5.9s0-4-.5-5.8zm-14 9.4V8.4l6.3 3.6-6.3 3.6z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выберите тему</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Тёмная</option><option value="light" data-astro-cid-2z5xp7gb>Светлая</option><option value="auto" selected data-astro-cid-2z5xp7gb>Авто</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><srengine-version-select data-base="/latest/" data-version="latest"><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выбрать версию</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m21.32 9.55-1.89-.63.89-1.78A1 1 0 0 0 20.13 6L18 3.87a1 1 0 0 0-1.15-.19l-1.78.89-.63-1.89A1 1 0 0 0 13.5 2h-3a1 1 0 0 0-.95.68l-.63 1.89-1.78-.89A1 1 0 0 0 6 3.87L3.87 6a1 1 0 0 0-.19 1.15l.89 1.78-1.89.63a1 1 0 0 0-.68.94v3a1 1 0 0 0 .68.95l1.89.63-.89 1.78A1 1 0 0 0 3.87 18L6 20.13a1 1 0 0 0 1.15.19l1.78-.89.63 1.89a1 1 0 0 0 .95.68h3a1 1 0 0 0 .95-.68l.63-1.89 1.78.89a1 1 0 0 0 1.13-.19L20.13 18a1 1 0 0 0 .19-1.15l-.89-1.78 1.89-.63a1 1 0 0 0 .68-.94v-3a1 1 0 0 0-.68-.95ZM20 12.78l-1.2.4A2 2 0 0 0 17.64 16l.57 1.14-1.1 1.1-1.11-.6a2 2 0 0 0-2.79 1.16l-.4 1.2h-1.59l-.4-1.2A2 2 0 0 0 8 17.64l-1.14.57-1.1-1.1.6-1.11a2 2 0 0 0-1.16-2.82l-1.2-.4v-1.56l1.2-.4A2 2 0 0 0 6.36 8l-.57-1.11 1.1-1.1L8 6.36a2 2 0 0 0 2.82-1.16l.4-1.2h1.56l.4 1.2A2 2 0 0 0 16 6.36l1.14-.57 1.1 1.1-.6 1.11a2 2 0 0 0 1.16 2.79l1.2.4v1.59ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value selected data-astro-cid-2z5xp7gb>latest (1.1-dev)</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></srengine-version-select><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`),t=this.dataset.base??`/`,n=this.dataset.version;e&&n&&(e.addEventListener(`change`,()=>{e.value&&(window.location.pathname=e.value)}),fetch(`/versions.json`).then(e=>e.ok?e.json():[]).then(r=>{if(!Array.isArray(r)||r.length===0)return;let i=window.location.pathname.startsWith(t)?window.location.pathname.slice(t.length):``;e.replaceChildren(...r.map(e=>{let t=document.createElement(`option`);return t.value=`/${e.version}/${i}`,t.textContent=e.title,t.selected=e.version===n,t}))}).catch(()=>{}))}};customElements.define(`srengine-version-select`,e);</script><starlight-lang-select><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выберите язык</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path fill-rule="evenodd" d="M8.516 3a.94.94 0 0 0-.941.94v1.15H2.94a.94.94 0 1 0 0 1.882h7.362a7.422 7.422 0 0 1-1.787 3.958 7.42 7.42 0 0 1-1.422-2.425.94.94 0 1 0-1.774.627 9.303 9.303 0 0 0 1.785 3.043 7.422 7.422 0 0 1-4.164 1.278.94.94 0 1 0 0 1.881 9.303 9.303 0 0 0 5.575-1.855 9.303 9.303 0 0 0 4.11 1.74l-.763 1.525a.968.968 0 0 0-.016.034l-1.385 2.77a.94.94 0 1 0 1.683.841l1.133-2.267h5.806l1.134 2.267a.94.94 0 0 0 1.683-.841l-1.385-2.769a.95.95 0 0 0-.018-.036l-3.476-6.951a.94.94 0 0 0-1.682 0l-1.82 3.639a7.423 7.423 0 0 1-3.593-1.256 9.303 9.303 0 0 0 2.27-5.203h1.894a.94.94 0 0 0 0-1.881H9.456V3.94A.94.94 0 0 0 8.516 3Zm6.426 11.794a1.068 1.068 0 0 1-.02.039l-.703 1.407h3.924l-1.962-3.924-1.24 2.478Z" clip-rule="evenodd"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="/latest/reference/srsl/" data-astro-cid-2z5xp7gb>English</option><option value="/latest/ru/reference/srsl/" selected data-astro-cid-2z5xp7gb>Русский</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-lang-select><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Основное" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Меню</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0homrxa" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Начало работы</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/latest/ru/getting-started/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Установка</span></a></li><li data-astro-cid-rmhv4bp6><a href="/latest/ru/getting-started/building-windows/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Сборка на Windows</span></a></li><li data-astro-cid-rmhv4bp6><a href="/latest/ru/getting-started/building-linux/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Сборка на Linux</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Руководства</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/latest/ru/guides/automation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Automation — управление движком извне</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Справочник</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/latest/ru/reference/srsl/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SRSL — SpaRcle Shader Language</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Проект</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/latest/ru/roadmap/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Дорожная карта SpaRcle Engine</span></a></li><li data-astro-cid-rmhv4bp6><a href="/latest/ru/community/contributing/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Участие в разработке</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/SpaRcle-Studio/SREngine" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://discord.gg/NHuhNwFtYQ" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>Discord</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.78 13.78 0 0 0-.64 1.28 18.27 18.27 0 0 0-5.5 0 12.64 12.64 0 0 0-.64-1.28h-.05A19.74 19.74 0 0 0 3.64 4.4 20.26 20.26 0 0 0 .11 18.09l.02.02a19.9 19.9 0 0 0 6.04 3.03l.04-.02a14.24 14.24 0 0 0 1.23-2.03.08.08 0 0 0-.05-.07 13.1 13.1 0 0 1-1.9-.92.08.08 0 0 1 .02-.1 10.2 10.2 0 0 0 .41-.31h.04a14.2 14.2 0 0 0 12.1 0l.04.01a9.63 9.63 0 0 0 .4.32.08.08 0 0 1-.03.1 12.29 12.29 0 0 1-1.9.91.08.08 0 0 0-.02.1 15.97 15.97 0 0 0 1.27 2.01h.04a19.84 19.84 0 0 0 6.03-3.05v-.03a20.12 20.12 0 0 0-3.57-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.22 0 2.18 1.1 2.16 2.42 0 1.34-.94 2.42-2.16 2.42Z"/></svg></a><a href="https://www.youtube.com/@sparcle-studio" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>YouTube</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M23.5 6.2A3 3 0 0 0 21.4 4c-1.9-.5-9.4-.5-9.4-.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.3C0 8 0 12 0 12s0 4 .5 5.8A3 3 0 0 0 2.6 20c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2c.5-2 .5-5.9.5-5.9s0-4-.5-5.8zm-14 9.4V8.4l6.3 3.6-6.3 3.6z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выберите тему</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Тёмная</option><option value="light" data-astro-cid-2z5xp7gb>Светлая</option><option value="auto" selected data-astro-cid-2z5xp7gb>Авто</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><srengine-version-select data-base="/latest/" data-version="latest"><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выбрать версию</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m21.32 9.55-1.89-.63.89-1.78A1 1 0 0 0 20.13 6L18 3.87a1 1 0 0 0-1.15-.19l-1.78.89-.63-1.89A1 1 0 0 0 13.5 2h-3a1 1 0 0 0-.95.68l-.63 1.89-1.78-.89A1 1 0 0 0 6 3.87L3.87 6a1 1 0 0 0-.19 1.15l.89 1.78-1.89.63a1 1 0 0 0-.68.94v3a1 1 0 0 0 .68.95l1.89.63-.89 1.78A1 1 0 0 0 3.87 18L6 20.13a1 1 0 0 0 1.15.19l1.78-.89.63 1.89a1 1 0 0 0 .95.68h3a1 1 0 0 0 .95-.68l.63-1.89 1.78.89a1 1 0 0 0 1.13-.19L20.13 18a1 1 0 0 0 .19-1.15l-.89-1.78 1.89-.63a1 1 0 0 0 .68-.94v-3a1 1 0 0 0-.68-.95ZM20 12.78l-1.2.4A2 2 0 0 0 17.64 16l.57 1.14-1.1 1.1-1.11-.6a2 2 0 0 0-2.79 1.16l-.4 1.2h-1.59l-.4-1.2A2 2 0 0 0 8 17.64l-1.14.57-1.1-1.1.6-1.11a2 2 0 0 0-1.16-2.82l-1.2-.4v-1.56l1.2-.4A2 2 0 0 0 6.36 8l-.57-1.11 1.1-1.1L8 6.36a2 2 0 0 0 2.82-1.16l.4-1.2h1.56l.4 1.2A2 2 0 0 0 16 6.36l1.14-.57 1.1 1.1-.6 1.11a2 2 0 0 0 1.16 2.79l1.2.4v1.59ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value selected data-astro-cid-2z5xp7gb>latest (1.1-dev)</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></srengine-version-select><starlight-lang-select><label style="--sl-select-width: 7em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Выберите язык</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path fill-rule="evenodd" d="M8.516 3a.94.94 0 0 0-.941.94v1.15H2.94a.94.94 0 1 0 0 1.882h7.362a7.422 7.422 0 0 1-1.787 3.958 7.42 7.42 0 0 1-1.422-2.425.94.94 0 1 0-1.774.627 9.303 9.303 0 0 0 1.785 3.043 7.422 7.422 0 0 1-4.164 1.278.94.94 0 1 0 0 1.881 9.303 9.303 0 0 0 5.575-1.855 9.303 9.303 0 0 0 4.11 1.74l-.763 1.525a.968.968 0 0 0-.016.034l-1.385 2.77a.94.94 0 1 0 1.683.841l1.133-2.267h5.806l1.134 2.267a.94.94 0 0 0 1.683-.841l-1.385-2.769a.95.95 0 0 0-.018-.036l-3.476-6.951a.94.94 0 0 0-1.682 0l-1.82 3.639a7.423 7.423 0 0 1-3.593-1.256 9.303 9.303 0 0 0 2.27-5.203h1.894a.94.94 0 0 0 0-1.881H9.456V3.94A.94.94 0 0 0 8.516 3Zm6.426 11.794a1.068 1.068 0 0 1-.02.039l-.703 1.407h3.924l-1.962-3.924-1.24 2.478Z" clip-rule="evenodd"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="/latest/reference/srsl/" data-astro-cid-2z5xp7gb>English</option><option value="/latest/ru/reference/srsl/" selected data-astro-cid-2z5xp7gb>Русский</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-lang-select></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>На этой странице<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Обзор</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#где-что-лежит" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Где что лежит</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#конвейер-компиляции" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Конвейер компиляции</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#структура-файла" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Структура файла</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#точки-входа" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Точки входа</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#настройки-пайплайна" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Настройки пайплайна</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#типы" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Типы</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#декораторы" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Декораторы</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#переменные-верхнего-уровня" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Переменные верхнего уровня</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#функции" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Функции</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#значения-по-умолчанию" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Значения по умолчанию</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#встроенные-переменные" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Встроенные переменные</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#uniform-блок-shared-данные-кадра" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Uniform-блок SHARED (данные кадра)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#uniform-блок-block-данные-объекта" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Uniform-блок BLOCK (данные объекта)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#push-константы" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Push-константы</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#сэмплеры" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Сэмплеры</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#вершинные-атрибуты-вход-vertex-по-умолчанию-доступны-и-во-fragment" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Вершинные атрибуты (вход vertex, по умолчанию доступны и во fragment)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#специальные-переменные-стадий" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Специальные переменные стадий</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#хуки-специальных-проходов" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Хуки специальных проходов</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#препроцессор" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Препроцессор</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#макросы-которые-выставляет-движок" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Макросы, которые выставляет движок</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#связь-с-материалами" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Связь с материалами</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#примеры" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Примеры</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#стандартный-меш-с-переопределяемыми-функциями" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Стандартный меш с переопределяемыми функциями</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#полноэкранный-пост-эффект" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Полноэкранный пост-эффект</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#compute-с-ssbo-и-shared-памятью" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Compute с SSBO и shared-памятью</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#ssbo-со-структурами-и-инстансингом" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>SSBO со структурами и инстансингом</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#тесты" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Тесты</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#подводные-камни" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Подводные камни</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/latest/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">На этой странице</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Обзор</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#где-что-лежит" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Где что лежит</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#конвейер-компиляции" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Конвейер компиляции</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#структура-файла" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Структура файла</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#точки-входа" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Точки входа</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#настройки-пайплайна" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Настройки пайплайна</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#типы" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Типы</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#декораторы" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Декораторы</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#переменные-верхнего-уровня" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Переменные верхнего уровня</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#функции" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Функции</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#значения-по-умолчанию" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Значения по умолчанию</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#встроенные-переменные" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Встроенные переменные</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#uniform-блок-shared-данные-кадра" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Uniform-блок SHARED (данные кадра)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#uniform-блок-block-данные-объекта" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Uniform-блок BLOCK (данные объекта)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#push-константы" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Push-константы</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#сэмплеры" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Сэмплеры</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#вершинные-атрибуты-вход-vertex-по-умолчанию-доступны-и-во-fragment" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Вершинные атрибуты (вход vertex, по умолчанию доступны и во fragment)</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#специальные-переменные-стадий" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Специальные переменные стадий</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#хуки-специальных-проходов" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Хуки специальных проходов</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#препроцессор" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Препроцессор</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#макросы-которые-выставляет-движок" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Макросы, которые выставляет движок</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#связь-с-материалами" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Связь с материалами</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#примеры" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Примеры</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#стандартный-меш-с-переопределяемыми-функциями" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Стандартный меш с переопределяемыми функциями</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#полноэкранный-пост-эффект" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Полноэкранный пост-эффект</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#compute-с-ssbo-и-shared-памятью" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Compute с SSBO и shared-памятью</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#ssbo-со-структурами-и-инстансингом" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>SSBO со структурами и инстансингом</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#тесты" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Тесты</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#подводные-камни" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Подводные камни</span></a></li></ul></nav></starlight-toc><script type="module" src="/latest/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="ru" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>SRSL — SpaRcle Shader Language</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>SRSL — собственный шейдерный язык SREngine. Синтаксис основан на GLSL (типы, встроенные функции, операторы те же),
+но один <code dir="auto">.srsl</code> файл описывает <strong>сразу все стадии</strong> шейдера, настройки пайплайна и свойства материала.
+Движок транслирует SRSL в GLSL (Vulkan) и WGSL (WebGPU).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="где-что-лежит">Где что лежит</h2><a class="sl-anchor-link" href="#где-что-лежит"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Где что лежит»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Что</th>
+<th>Путь</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Шейдеры движка</td>
+<td><code dir="auto">Resources/Engine/Shaders/</code></td>
+</tr>
+<tr>
+<td>Общие include-файлы</td>
+<td><code dir="auto">Resources/Engine/Shaders/Common/</code></td>
+</tr>
+<tr>
+<td>Шейдеры редактора</td>
+<td><code dir="auto">Resources/Editor/Shaders/</code></td>
+</tr>
+<tr>
+<td>Реализация компилятора</td>
+<td><code dir="auto">Engine/libs/Graphics/src/Graphics/SRSL/</code>, <code dir="auto">Engine/libs/Graphics/inc/Graphics/SRSL/</code></td>
+</tr>
+<tr>
+<td>Точка входа компиляции</td>
+<td><code dir="auto">SRSLShader::Load()</code> — <a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/Shader.cpp">Shader.cpp</a></td>
+</tr>
+<tr>
+<td>Встроенные переменные (uniform’ы, сэмплеры, push-константы, выходы)</td>
+<td><a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/ShaderVariables.cpp">ShaderVariables.cpp</a></td>
+</tr>
+<tr>
+<td>Enum’ы <code dir="auto">ShaderType</code></td>
+<td><a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Loaders/ShaderProperties.h">ShaderProperties.h</a></td>
+</tr>
+<tr>
+<td>Enum’ы пайплайна, имена макросов движка</td>
+<td><a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Pipeline/ShaderUtils.h">ShaderUtils.h</a></td>
+</tr>
+<tr>
+<td>Имена вершинных атрибутов</td>
+<td><code dir="auto">VertexAttributeToName()</code> — <a href="https://github.com/SpaRcle-Studio/SRCommon/blob/dev/src/Utils/Common/Vertices.cpp">Vertices.cpp</a></td>
+</tr>
+<tr>
+<td>Генераторы кода</td>
+<td><a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/GLSLCodeGenerator.cpp">GLSLCodeGenerator.cpp</a>, <a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/WGSLCodeGenerator.cpp">WGSLCodeGenerator.cpp</a></td>
+</tr>
+<tr>
+<td>Сгенерированный код (кэш)</td>
+<td><code dir="auto">&lt;Cache&gt;/Shaders/&lt;путь шейдера&gt;/&lt;хэш макросов&gt;/shader.{vert,frag,comp}</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="конвейер-компиляции">Конвейер компиляции</h2><a class="sl-anchor-link" href="#конвейер-компиляции"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Конвейер компиляции»</span></a></div>
+<div class="expressive-code"><link rel="stylesheet" href="/latest/_astro/ec.w36nc.css"><script type="module" src="/latest/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">.srsl → Lexer → PreProcessor (#include, #define, #if...) → LexicalAnalyzer (AST)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">→ RefAnalyzer (что реально используется) → SRSLShader::Prepare()</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">(настройки, uniform-блоки, сэмплеры, биндинги, стадии)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">→ GLSLCodeGenerator / WGSLCodeGenerator → кэш на диске</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code=".srsl → Lexer → PreProcessor (#include, #define, #if...) → LexicalAnalyzer (AST)      → RefAnalyzer (что реально используется) → SRSLShader::Prepare()        (настройки, uniform-блоки, сэмплеры, биндинги, стадии)      → GLSLCodeGenerator / WGSLCodeGenerator → кэш на диске"><div></div></button></div></figure></div>
+<p>Важные следствия:</p>
+<ul>
+<li><strong>Неиспользуемое вырезается.</strong> <code dir="auto">RefAnalyzer</code> строит граф использования от точек входа. Uniform’ы, сэмплеры,
+SSBO и <code dir="auto">[[shared]]</code> переменные, недостижимые из <code dir="auto">vertex()/fragment()/compute()</code>, не попадают ни в блоки,
+ни в биндинги, ни в свойства материала. Поэтому в шейдерах встречаются строки вида
+<code dir="auto">float unused_var = SUN_INTENSITY;</code> — это принудительное «использование».</li>
+<li><strong>Шейдер компилируется отдельно для каждого набора макросов</strong> (<code dir="auto">ShaderParams</code>). Один <code dir="auto">.srsl</code> даёт много вариантов
+(со скелетом/без, проход теней, color-pass и т.д.).</li>
+<li>Биндинги назначаются автоматически: сначала uniform-блоки, затем SSBO-блоки, затем сэмплеры. Внутри группы порядок
+задаётся хешем имени (<code dir="auto">Map</code> по <code dir="auto">StringAtom</code>), а не алфавитом и не порядком объявления. Вручную биндинги не указываются.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="структура-файла">Структура файла</h2><a class="sl-anchor-link" href="#структура-файла"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Структура файла»</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 1. Настройки пайплайна (глобальные "объявления" вида &lt;Ключ&gt; &lt;Значение&gt;;)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">ShaderType Spatial;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">PolygonMode Fill;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">CullMode Back;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthCompare LessOrEqual;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">PrimitiveTopology TriangleList;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">BlendEnabled </span><span style="--0:#82AAFF;--1:#3B61B0">false</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthWrite </span><span style="--0:#82AAFF;--1:#3B61B0">true</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthTest </span><span style="--0:#82AAFF;--1:#3B61B0">true</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 2. Ресурсы: uniform'ы, сэмплеры, SSBO, константы, структуры</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">vec4</span><span style="--0:#D6DEEB;--1:#403F53"> color </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">vec4</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#D6DEEB;--1:#403F53">);</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">sampler2D</span><span style="--0:#D6DEEB;--1:#403F53"> diffuse;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 3. Переменные, передаваемые между стадиями</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[shared]] </span><span style="--0:#C792EA;--1:#8844AE">vec2</span><span style="--0:#D6DEEB;--1:#403F53"> uv;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 4. Обычные функции (как в GLSL)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">luminance</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(vec3 </span><span style="--0:#D7DBE0">c</span><span style="--0:#D6DEEB">) { </span></span><span style="--0:#C792EA;--1:#8844AE">return</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">dot(c, vec3(</span><span style="--0:#F78C6C;--1:#AA0982">0.2126</span><span style="--0:#82AAFF;--1:#3B61B0">, </span><span style="--0:#F78C6C;--1:#AA0982">0.7152</span><span style="--0:#82AAFF;--1:#3B61B0">, </span><span style="--0:#F78C6C;--1:#AA0982">0.0722</span><span style="--0:#82AAFF;--1:#3B61B0">))</span><span style="--0:#D6DEEB;--1:#403F53">; }</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 5. Точки входа</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vertex</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">uv </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> UV;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">OUT_POSITION </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> PROJECTION_MATRIX </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> VIEW_MATRIX </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> MODEL_MATRIX </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vec4(VERTEX, </span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#82AAFF;--1:#3B61B0">)</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">fragment</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">COLOR </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">texture(diffuse, uv)</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> color;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="// 1. Настройки пайплайна (глобальные &quot;объявления&quot; вида <Ключ> <Значение>;)ShaderType Spatial;PolygonMode Fill;CullMode Back;DepthCompare LessOrEqual;PrimitiveTopology TriangleList;BlendEnabled false;DepthWrite true;DepthTest true;// 2. Ресурсы: uniform&#x27;ы, сэмплеры, SSBO, константы, структуры[[uniform], [public]] vec4 color = vec4(1.0);[[uniform], [public]] sampler2D diffuse;// 3. Переменные, передаваемые между стадиями[[shared]] vec2 uv;// 4. Обычные функции (как в GLSL)float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }// 5. Точки входаvoid vertex() {    uv = UV;    OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * MODEL_MATRIX * vec4(VERTEX, 1.0);}void fragment() {    COLOR = texture(diffuse, uv) * color;}"><div></div></button></div></figure></div>
+<p>Порядок объявлений на верхнем уровне не важен: точки входа, функции и ресурсы могут стоять в любом месте файла.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="точки-входа">Точки входа</h3><a class="sl-anchor-link" href="#точки-входа"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Точки входа»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Функция</th>
+<th>Стадия</th>
+<th>Расширение в кэше</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">void vertex()</code></td>
+<td>Vertex</td>
+<td><code dir="auto">.vert</code></td>
+</tr>
+<tr>
+<td><code dir="auto">void fragment()</code></td>
+<td>Fragment</td>
+<td><code dir="auto">.frag</code></td>
+</tr>
+<tr>
+<td><code dir="auto">[[THREADS(x, y, z)]] void compute()</code></td>
+<td>Compute</td>
+<td><code dir="auto">.comp</code></td>
+</tr>
+</tbody>
+</table>
+<p>Стадия существует, только если объявлена соответствующая функция. <code dir="auto">compute()</code> <strong>обязан</strong> иметь декоратор
+<code dir="auto">[[THREADS(x, y, z)]]</code> с тремя ненулевыми аргументами — это <code dir="auto">local_size</code> рабочей группы.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="настройки-пайплайна">Настройки пайплайна</h2><a class="sl-anchor-link" href="#настройки-пайплайна"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Настройки пайплайна»</span></a></div>
+<p>Записываются на верхнем уровне как <code dir="auto">Ключ Значение;</code>. Парсятся в <code dir="auto">SRSLShader::PrepareSettings()</code>.
+Их можно оборачивать в <code dir="auto">#ifdef</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Ключ</th>
+<th>Значения</th>
+<th>Обязателен</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ShaderType</code></td>
+<td><code dir="auto">Spatial</code>, <code dir="auto">SpatialCustom</code>, <code dir="auto">Skinned</code>, <code dir="auto">PostProcessing</code>, <code dir="auto">Skybox</code>, <code dir="auto">Simple</code>, <code dir="auto">Canvas</code>, <code dir="auto">Particles</code>, <code dir="auto">Compute</code>, <code dir="auto">Line</code>, <code dir="auto">Custom</code>, <code dir="auto">RayTrace</code></td>
+<td><strong>да</strong> (иначе ошибка)</td>
+</tr>
+<tr>
+<td><code dir="auto">PolygonMode</code></td>
+<td><code dir="auto">Fill</code>, <code dir="auto">Line</code>, <code dir="auto">Point</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">CullMode</code></td>
+<td><code dir="auto">None</code>, <code dir="auto">Front</code>, <code dir="auto">Back</code>, <code dir="auto">FrontAndBack</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">DepthCompare</code></td>
+<td><code dir="auto">Never</code>, <code dir="auto">Less</code>, <code dir="auto">Equal</code>, <code dir="auto">LessOrEqual</code>, <code dir="auto">Greater</code>, <code dir="auto">NotEqual</code>, <code dir="auto">GreaterOrEqual</code>, <code dir="auto">Always</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">PrimitiveTopology</code></td>
+<td><code dir="auto">PointList</code>, <code dir="auto">LineList</code>, <code dir="auto">LineStrip</code>, <code dir="auto">TriangleList</code>, <code dir="auto">TriangleStrip</code>, <code dir="auto">TriangleFan</code>, <code dir="auto">...WithAdjacency</code>, <code dir="auto">PathList</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">BlendEnabled</code></td>
+<td><code dir="auto">true</code> / <code dir="auto">false</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">AlphaCoverage</code></td>
+<td><code dir="auto">true</code> / <code dir="auto">false</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">DepthWrite</code></td>
+<td><code dir="auto">true</code> / <code dir="auto">false</code></td>
+<td>нет</td>
+</tr>
+<tr>
+<td><code dir="auto">DepthTest</code></td>
+<td><code dir="auto">true</code> / <code dir="auto">false</code></td>
+<td>нет</td>
+</tr>
+</tbody>
+</table>
+<p>Назначение основных <code dir="auto">ShaderType</code>:</p>
+<ul>
+<li><code dir="auto">Spatial</code> — статические меши; <code dir="auto">Skinned</code> — меши со скелетом; <code dir="auto">SpatialCustom</code> — пространственный, только вершины.</li>
+<li><code dir="auto">PostProcessing</code> — полноэкранный проход (геометрии нет, вершины генерируются из <code dir="auto">VERTEX_INDEX</code>).</li>
+<li><code dir="auto">Skybox</code>, <code dir="auto">Canvas</code> (2D UI), <code dir="auto">Particles</code>, <code dir="auto">Line</code> (линия с началом и концом), <code dir="auto">Compute</code>.</li>
+<li><code dir="auto">Custom</code> — всё настраивается вручную.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="типы">Типы</h2><a class="sl-anchor-link" href="#типы"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Типы»</span></a></div>
+<ul>
+<li>Скаляры: <code dir="auto">bool</code>, <code dir="auto">int</code>, <code dir="auto">uint</code>, <code dir="auto">float</code></li>
+<li>Векторы: <code dir="auto">vec2..4</code>, <code dir="auto">ivec2..4</code>, <code dir="auto">uvec2..4</code>, <code dir="auto">bvec2..4</code></li>
+<li>Матрицы: <code dir="auto">mat2</code>, <code dir="auto">mat3</code>, <code dir="auto">mat4</code></li>
+<li>Сэмплеры: <code dir="auto">sampler1D</code>, <code dir="auto">sampler2D</code>, <code dir="auto">sampler2DArray</code>, <code dir="auto">sampler2DMS</code>, <code dir="auto">sampler3D</code>, <code dir="auto">samplerCube</code>,
+<code dir="auto">sampler1DShadow</code>, <code dir="auto">sampler2DShadow</code></li>
+<li>Массивы: тип с размером записывается <strong>у типа</strong>: <code dir="auto">mat4[4] m;</code>, <code dir="auto">float[256] buf;</code>.
+Размер — число или <code dir="auto">[[const]]</code>-константа: <code dir="auto">vec4[COUNT] values;</code>.
+Массив без размера <code dir="auto">T[]</code> — только для SSBO и для локальной переменной с инициализатором (<code dir="auto">int[] e = table[i];</code>).
+Внутри функций допустим и GLSL-стиль: <code dir="auto">float a[4] = { ... };</code></li>
+<li>Структуры: <code dir="auto">struct Name { vec3 a; float b; };</code> — можно использовать в SSBO и в коде, но не в uniform-блоке.</li>
+</ul>
+<p>Поля uniform-блоков и push-констант: скаляры, векторы, <code dir="auto">mat4</code> и массивы <code dir="auto">vec3</code>/<code dir="auto">vec4</code>/<code dir="auto">ivec3</code>/<code dir="auto">ivec4</code>/<code dir="auto">mat4</code>.
+<code dir="auto">float[N]</code>, <code dir="auto">vec2[N]</code>, <code dir="auto">mat2</code>, <code dir="auto">mat3</code> и структуры в uniform-блоке — ошибка загрузки: раскладка на CPU
+(<code dir="auto">Memory::ShaderUBOBlock</code>) для них не совпадает с std140. <code dir="auto">bool</code> занимает 4 байта, но в WGSL в uniform-блоке недопустим —
+для WebGPU используйте <code dir="auto">int</code>.</p>
+<p>Переменная верхнего уровня без декораторов (<code dir="auto">float g = TIME * 2.0;</code>) — изменяемая глобальная переменная:
+своя копия на каждый вызов шейдера, инициализатор выполняется в начале каждой точки входа, которая её использует.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="декораторы">Декораторы</h2><a class="sl-anchor-link" href="#декораторы"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Декораторы»</span></a></div>
+<p>Синтаксис: <code dir="auto">[[dec1], [dec2(arg)]]</code> перед объявлением. Одиночный: <code dir="auto">[[dec]]</code>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="переменные-верхнего-уровня">Переменные верхнего уровня</h3><a class="sl-anchor-link" href="#переменные-верхнего-уровня"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Переменные верхнего уровня»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Декоратор</th>
+<th>Смысл</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">[[uniform]]</code></td>
+<td>Поле uniform-блока <code dir="auto">BLOCK</code> (per-object данные). Для сэмплера — текстура.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[uniform(NAME)]]</code></td>
+<td>Поле uniform-блока с именем <code dir="auto">NAME</code>: только <code dir="auto">BLOCK</code> или <code dir="auto">SHARED</code> (общий для всех объектов блок данных кадра/камеры). Другие имена — ошибка: буфер на CPU для них не создаётся.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[public]]</code></td>
+<td>Свойство видно в материале (редактор, <code dir="auto">.mat</code>-файлы). Без него переменная задаётся только из кода движка.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[const], [uniform]]</code></td>
+<td>Push-константа (быстрые per-draw данные, общий лимит размера ~128 байт).</td>
+</tr>
+<tr>
+<td><code dir="auto">[[const]]</code></td>
+<td>Константа времени компиляции (<code dir="auto">const</code> в GLSL). Значение обязательно.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[shared]]</code></td>
+<td>Переменная, передаваемая vertex → fragment (varying). Пишется в <code dir="auto">vertex()</code>, читается в <code dir="auto">fragment()</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[shared(workgroup)]]</code></td>
+<td>Разделяемая память рабочей группы в compute (<code dir="auto">shared</code> в GLSL). Инициализатор не допускается.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[ssbo(NAME)]]</code></td>
+<td>Поле storage-буфера <code dir="auto">NAME</code>. Несколько переменных с одним <code dir="auto">NAME</code> образуют один буфер; массив без размера генератор ставит последним. Буфер, в который шейдер нигде не пишет, объявляется только для чтения.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[readonly]]</code>, <code dir="auto">[[writeonly]]</code>, <code dir="auto">[[coherent]]</code>, <code dir="auto">[[volatile]]</code>, <code dir="auto">[[restrict]]</code></td>
+<td>Модификаторы SSBO-блока. <code dir="auto">coherent</code>/<code dir="auto">volatile</code>/<code dir="auto">restrict</code> с любого поля действуют на весь блок; поля с разным доступом делают блок read/write.</td>
+</tr>
+<tr>
+<td><code dir="auto">[[attachment(N)]]</code></td>
+<td>Сэмплер — аттачмент кадрового буфера (выставляется проходами рендера).</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="функции">Функции</h3><a class="sl-anchor-link" href="#функции"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Функции»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Декоратор</th>
+<th>Смысл</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">[[THREADS(x, y, z)]]</code></td>
+<td>Размер рабочей группы для <code dir="auto">compute()</code>. Обязателен.</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="значения-по-умолчанию">Значения по умолчанию</h3><a class="sl-anchor-link" href="#значения-по-умолчанию"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Значения по умолчанию»</span></a></div>
+<p>Uniform’ы с инициализатором получают значение по умолчанию для материала:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#D6DEEB;--1:#403F53"> intensity </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">vec3</span><span style="--0:#D6DEEB;--1:#403F53"> tint </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">vec3</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#F78C6C;--1:#AA0982">0.5</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#F78C6C;--1:#AA0982">0.2</span><span style="--0:#D6DEEB;--1:#403F53">);</span><span style="--0:#919F9F;--1:#5D6376">   // vec2/vec3/ivec3/vec4 или скаляр</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">vec4</span><span style="--0:#D6DEEB;--1:#403F53"> c </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">vec4</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#D6DEEB;--1:#403F53">);</span><span style="--0:#919F9F;--1:#5D6376">                  // один аргумент — заполняет все компоненты</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">sampler2D</span><span style="--0:#D6DEEB;--1:#403F53"> tex </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Engine/Textures/white.png</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">;</span><span style="--0:#919F9F;--1:#5D6376"> // путь к текстуре по умолчанию</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="[[uniform], [public]] float intensity = 1.0;[[uniform], [public]] vec3 tint = vec3(1.0, 0.5, 0.2);   // vec2/vec3/ivec3/vec4 или скаляр[[uniform], [public]] vec4 c = vec4(1.0);                  // один аргумент — заполняет все компоненты[[uniform], [public]] sampler2D tex = &quot;Engine/Textures/white.png&quot;; // путь к текстуре по умолчанию"><div></div></button></div></figure></div>
+<p>Поддерживаются только литералы, в том числе отрицательные (<code dir="auto">float</code>, <code dir="auto">int</code>, <code dir="auto">vec2</code>, <code dir="auto">vec3</code>, <code dir="auto">ivec3</code>, <code dir="auto">vec4</code>, строка для сэмплера) — выражения не вычисляются.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="встроенные-переменные">Встроенные переменные</h2><a class="sl-anchor-link" href="#встроенные-переменные"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Встроенные переменные»</span></a></div>
+<p>Их не нужно объявлять — достаточно использовать. Движок сам добавит их в нужный блок и будет заполнять.
+Актуальный список — <a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/ShaderVariables.cpp">ShaderVariables.cpp</a>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="uniform-блок-shared-данные-кадра">Uniform-блок <code dir="auto">SHARED</code> (данные кадра)</h3><a class="sl-anchor-link" href="#uniform-блок-shared-данные-кадра"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Uniform-блок SHARED (данные кадра)»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Тип</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">VIEW_MATRIX</code>, <code dir="auto">INVERSE_VIEW_MATRIX</code>, <code dir="auto">VIEW_NO_TRANSLATE_MATRIX</code></td>
+<td><code dir="auto">mat4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">PROJECTION_MATRIX</code>, <code dir="auto">INVERSE_PROJECTION_MATRIX</code>, <code dir="auto">PROJECTION_NO_FOV_MATRIX</code></td>
+<td><code dir="auto">mat4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ORTHOGONAL_MATRIX</code>, <code dir="auto">PIXEL_ORTHOGONAL_MATRIX</code>, <code dir="auto">LIGHT_SPACE_MATRIX</code></td>
+<td><code dir="auto">mat4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TIME</code>, <code dir="auto">CAMERA_NEAR</code>, <code dir="auto">CAMERA_FAR</code></td>
+<td><code dir="auto">float</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SUN_INTENSITY</code>, <code dir="auto">SHADOW_STRENGTH</code>, <code dir="auto">AMBIENT_INTENSITY</code></td>
+<td><code dir="auto">float</code></td>
+</tr>
+<tr>
+<td><code dir="auto">RENDER_PASS_TYPE</code></td>
+<td><code dir="auto">int</code></td>
+</tr>
+<tr>
+<td><code dir="auto">RESOLUTION</code>, <code dir="auto">ASPECT</code></td>
+<td><code dir="auto">vec2</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CASCADE_LIGHT_SPACE_MATRICES</code></td>
+<td><code dir="auto">mat4[4]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CASCADE_RADII</code>, <code dir="auto">CASCADE_SPLITS</code></td>
+<td><code dir="auto">vec4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CASCADE_CENTERS</code></td>
+<td><code dir="auto">vec3[4]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">DIRECTIONAL_LIGHT_DIRECTION</code>, <code dir="auto">VIEW_POSITION</code>, <code dir="auto">VIEW_DIRECTION</code></td>
+<td><code dir="auto">vec3</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SUN_COLOR</code>, <code dir="auto">SKY_COLOR</code>, <code dir="auto">GROUND_COLOR</code></td>
+<td><code dir="auto">vec3</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="uniform-блок-block-данные-объекта">Uniform-блок <code dir="auto">BLOCK</code> (данные объекта)</h3><a class="sl-anchor-link" href="#uniform-блок-block-данные-объекта"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Uniform-блок BLOCK (данные объекта)»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Тип</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">MODEL_MATRIX</code>, <code dir="auto">MODEL_NO_SCALE_MATRIX</code></td>
+<td><code dir="auto">mat4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SKELETON_MATRICES_{128,256,384}</code>, <code dir="auto">SKELETON_MATRIX_OFFSETS_{128,256,384}</code></td>
+<td><code dir="auto">mat4[N]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">HALF_SIZE_NEAR_PLANE</code>, <code dir="auto">TEXT_ATLAS_SIZE</code>, <code dir="auto">UI_SCALE</code>, <code dir="auto">UI_PIVOT</code></td>
+<td><code dir="auto">vec2</code></td>
+</tr>
+<tr>
+<td><code dir="auto">LINE_START_POINT</code>, <code dir="auto">LINE_END_POINT</code></td>
+<td><code dir="auto">vec3</code></td>
+</tr>
+<tr>
+<td><code dir="auto">LINE_COLOR</code>, <code dir="auto">RGBA_VALUE</code>, <code dir="auto">SLICED_TEXTURE_BORDER</code>, <code dir="auto">SLICED_WINDOW_BORDER</code>, <code dir="auto">NDC_RECT</code></td>
+<td><code dir="auto">vec4</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SSAO_SAMPLES</code></td>
+<td><code dir="auto">vec4[64]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TEXT_RECT_X</code>, <code dir="auto">TEXT_RECT_Y</code>, <code dir="auto">TEXT_RECT_WIDTH</code>, <code dir="auto">TEXT_RECT_HEIGHT</code>, <code dir="auto">SPRITE_FILL_AMOUNT</code></td>
+<td><code dir="auto">float</code></td>
+</tr>
+<tr>
+<td><code dir="auto">FILL_CENTER</code>, <code dir="auto">SPRITE_MODE</code>, <code dir="auto">SPRITE_FILL_ORIGIN</code>, <code dir="auto">SPRITE_FILL_METHOD</code>, <code dir="auto">SPRITE_FILL_CLOCKWISE</code></td>
+<td><code dir="auto">int</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="push-константы">Push-константы</h3><a class="sl-anchor-link" href="#push-константы"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Push-константы»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Тип</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">PC_SHADOW_CASCADE_INDEX</code>, <code dir="auto">PC_COLOR_BUFFER_MODE</code>, <code dir="auto">COMPUTE_STAGE</code></td>
+<td><code dir="auto">int</code></td>
+</tr>
+<tr>
+<td><code dir="auto">PC_COLOR_BUFFER_VALUE</code></td>
+<td><code dir="auto">vec3</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="сэмплеры">Сэмплеры</h3><a class="sl-anchor-link" href="#сэмплеры"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Сэмплеры»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Тип</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">SKYBOX_DIFFUSE</code></td>
+<td><code dir="auto">samplerCube</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TEXT_ATLAS_TEXTURE</code>, <code dir="auto">SSAO_NOISE</code></td>
+<td><code dir="auto">sampler2D</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="вершинные-атрибуты-вход-vertex-по-умолчанию-доступны-и-во-fragment">Вершинные атрибуты (вход vertex, по умолчанию доступны и во fragment)</h3><a class="sl-anchor-link" href="#вершинные-атрибуты-вход-vertex-по-умолчанию-доступны-и-во-fragment"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Вершинные атрибуты (вход vertex, по умолчанию доступны и во fragment)»</span></a></div>
+<p>Набор атрибутов задаёт <strong>не шейдер, а меш</strong> (<code dir="auto">ShaderParams::VertexLayoutDescriptions</code>). Имена:</p>
+<p><code dir="auto">VERTEX</code> (позиция), <code dir="auto">NORMAL</code>, <code dir="auto">TANGENT</code> (<code dir="auto">vec4</code>, <code dir="auto">w</code> — знак битангенса), <code dir="auto">UV</code>, <code dir="auto">UV1..UV7</code>, <code dir="auto">COLOR0..COLOR7</code>,
+<code dir="auto">BLEND_INDICES</code>, <code dir="auto">BLEND_WEIGHTS</code>, <code dir="auto">BLEND_INDICES2</code>, <code dir="auto">BLEND_WEIGHTS2</code>, <code dir="auto">MATERIAL_INDICES</code>, <code dir="auto">MATERIAL_WEIGHTS</code>,
+<code dir="auto">MATERIAL_ID0..7</code>, <code dir="auto">BLEND_FACTOR</code>, <code dir="auto">POSITION0</code>, <code dir="auto">POSITION1</code>, <code dir="auto">CUSTOM0..CUSTOM7</code>.</p>
+<p>Атрибуты автоматически передаются из vertex во fragment. Если во <code dir="auto">vertex()</code> присвоить им новое значение
+(например, <code dir="auto">VERTEX = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;</code>), во <code dir="auto">fragment()</code> придёт уже изменённое значение —
+так <code dir="auto">VERTEX</code> во фрагментном шейдере становится мировой позицией.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="специальные-переменные-стадий">Специальные переменные стадий</h3><a class="sl-anchor-link" href="#специальные-переменные-стадий"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Специальные переменные стадий»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Стадия</th>
+<th>Имя</th>
+<th>Тип</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>vertex</td>
+<td><code dir="auto">OUT_POSITION</code></td>
+<td><code dir="auto">vec4</code></td>
+<td>Выходная позиция в clip-space (<code dir="auto">gl_Position</code>). Если не задана, используется <code dir="auto">vec4(VERTEX, 1.0)</code>.</td>
+</tr>
+<tr>
+<td>vertex</td>
+<td><code dir="auto">VERTEX_INDEX</code></td>
+<td><code dir="auto">int</code></td>
+<td>Индекс вершины (<code dir="auto">gl_VertexIndex</code>).</td>
+</tr>
+<tr>
+<td>fragment</td>
+<td><code dir="auto">COLOR</code></td>
+<td><code dir="auto">vec4</code></td>
+<td>Алиас основного выхода <code dir="auto">COLOR_INDEX_0</code>.</td>
+</tr>
+<tr>
+<td>fragment</td>
+<td><code dir="auto">COLOR_INDEX_0..8</code></td>
+<td><code dir="auto">vec4</code></td>
+<td>Выходы в аттачменты (MRT).</td>
+</tr>
+<tr>
+<td>fragment</td>
+<td><code dir="auto">FRAG_COORD</code></td>
+<td><code dir="auto">vec4</code></td>
+<td><code dir="auto">gl_FragCoord</code>.</td>
+</tr>
+<tr>
+<td>compute</td>
+<td><code dir="auto">GLOBAL_INVOCATION_ID</code>, <code dir="auto">WORK_GROUP_ID</code>, <code dir="auto">NUM_WORK_GROUPS</code>, <code dir="auto">LOCAL_INVOCATION_ID</code></td>
+<td><code dir="auto">uvec3</code></td>
+<td></td>
+</tr>
+<tr>
+<td>compute</td>
+<td><code dir="auto">LOCAL_INVOCATION_INDEX</code></td>
+<td><code dir="auto">uint</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>GLSL-встроенные (<code dir="auto">gl_FragCoord</code>, <code dir="auto">gl_InstanceIndex</code>, <code dir="auto">gl_GlobalInvocationID</code>, <code dir="auto">gl_Layer</code>, <code dir="auto">barrier()</code> …)
+тоже работают, но для переносимости на WebGPU предпочтительнее SRSL-имена.</p>
+<p>Выход <code dir="auto">COLOR_INDEX_N</code> становится настоящим <code dir="auto">layout(location = N) out</code>, только если определён макрос
+<code dir="auto">USE_COLOR_INDEX_N</code> (его выставляет проход рендера по числу аттачментов фреймбуфера). Иначе запись в него
+эмулируется локальной переменной и просто отбрасывается — поэтому шейдер может писать в <code dir="auto">COLOR_INDEX_1..3</code>
+безопасно для любого фреймбуфера.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="хуки-специальных-проходов">Хуки специальных проходов</h3><a class="sl-anchor-link" href="#хуки-специальных-проходов"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Хуки специальных проходов»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Функция</th>
+<th>Когда вызывается</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">void fragment_color_buffer_discard()</code></td>
+<td>В конце <code dir="auto">fragment()</code> в color-buffer проходе (<code dir="auto">SR_DEFINE_COLOR_PASS</code>, выбор объектов мышью). Обычно содержит <code dir="auto">discard;</code>, чтобы объект не выбирался.</td>
+</tr>
+<tr>
+<td><code dir="auto">void fragment_depth_buffer_discard()</code></td>
+<td>В конце <code dir="auto">fragment()</code> в проходе каскадных теней (<code dir="auto">SR_DEFINE_CASCADED_SHADOW_MAP_PASS</code>). Например, для alpha-test теней.</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="препроцессор">Препроцессор</h2><a class="sl-anchor-link" href="#препроцессор"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Препроцессор»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Директива</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">#include &lt;Path/To/file.srsl&gt;</code></td>
+<td>Путь <strong>только в угловых скобках</strong> и относительно <code dir="auto">Resources/</code>: <code dir="auto">#include &lt;Engine/Shaders/Common/utils.srsl&gt;</code>. Текст вставляется на место директивы, поэтому include можно делать и внутри функции (см. <code dir="auto">*.inl.srsl</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">#define NAME</code></td>
+<td>Определить макрос. Значение у <code dir="auto">#define</code> задать нельзя — только «определён / не определён». Действует только в активной ветке <code dir="auto">#if</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">#undef NAME</code></td>
+<td>Удалить макрос. Действует только в активной ветке <code dir="auto">#if</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">#ifdef NAME</code> / <code dir="auto">#ifndef NAME</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code dir="auto">#if &lt;выражение&gt;</code> / <code dir="auto">#elif &lt;выражение&gt;</code></td>
+<td>Целочисленное выражение: <code dir="auto">defined(NAME)</code>, имена макросов (неопределённый — <code dir="auto">0</code>, без значения — <code dir="auto">1</code>, со значением от движка — число), числа (в том числе hex), <code dir="auto">true</code>/<code dir="auto">false</code>, <code dir="auto">!</code>, <code dir="auto">-</code>, <code dir="auto">~</code>, <code dir="auto">+ - * / %</code>, <code dir="auto">&lt;&lt; &gt;&gt;</code>, <code dir="auto">&amp; | ^</code>, сравнения, <code dir="auto">&amp;&amp;</code>, <code dir="auto">||</code>, скобки. Выражение, которое нельзя вычислить, — ошибка.</td>
+</tr>
+<tr>
+<td><code dir="auto">#else</code>, <code dir="auto">#endif</code></td>
+<td>Незакрытый <code dir="auto">#if</code> в конце файла — ошибка.</td>
+</tr>
+</tbody>
+</table>
+<p>Других директив нет (нет <code dir="auto">#pragma</code>, <code dir="auto">#version</code>, макросов с подстановкой значений) — неизвестная директива
+в активной ветке является ошибкой.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="макросы-которые-выставляет-движок">Макросы, которые выставляет движок</h3><a class="sl-anchor-link" href="#макросы-которые-выставляет-движок"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Макросы, которые выставляет движок»</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Макрос</th>
+<th>Источник / смысл</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">HAS_SKELETON</code></td>
+<td>Меш со скелетом</td>
+</tr>
+<tr>
+<td><code dir="auto">HAS_NORMAL</code>, <code dir="auto">HAS_ROUGHNESS</code>, <code dir="auto">HAS_ORM</code>, <code dir="auto">HAS_SSS</code>, <code dir="auto">HAS_EMISSION</code>, <code dir="auto">HAS_DETAIL_WEIGHT</code>, <code dir="auto">HAS_ALPHA_MASK</code></td>
+<td>Материал: задана соответствующая текстура</td>
+</tr>
+<tr>
+<td><code dir="auto">HAS_ALPHA</code></td>
+<td>Материал прозрачный / с альфа-тестом</td>
+</tr>
+<tr>
+<td><code dir="auto">DISABLE_BLENDING</code></td>
+<td>Материал</td>
+</tr>
+<tr>
+<td><code dir="auto">SR_DEFINE_COLOR_PASS</code></td>
+<td>Проход color-buffer (picking)</td>
+</tr>
+<tr>
+<td><code dir="auto">SR_DEFINE_CASCADED_SHADOW_MAP_PASS</code></td>
+<td>Проход рендера каскадных теней</td>
+</tr>
+<tr>
+<td><code dir="auto">SR_DEFINE_USE_CASCADED_SHADOW_MAP</code></td>
+<td>Основной проход с тенями</td>
+</tr>
+<tr>
+<td><code dir="auto">SR_DEFINE_DEBUG_CASCADED_SHADOW_MAP_PASS</code>, <code dir="auto">SR_DEFINE_DEBUG_NORMALS</code>, <code dir="auto">SR_DEFINE_WIREFRAME</code></td>
+<td>Отладка</td>
+</tr>
+<tr>
+<td><code dir="auto">CASCADES_INSTANCING</code>, <code dir="auto">CASCADES_FRUSTUM_CULLING</code></td>
+<td>Варианты прохода теней</td>
+</tr>
+<tr>
+<td><code dir="auto">USE_COLOR_INDEX_0..8</code></td>
+<td>Реальное количество выходов фреймбуфера</td>
+</tr>
+</tbody>
+</table>
+<p>Имена макросов движка — константы <code dir="auto">SHADER_MACRO_*</code> в <a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Pipeline/ShaderUtils.h">ShaderUtils.h</a>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="связь-с-материалами">Связь с материалами</h2><a class="sl-anchor-link" href="#связь-с-материалами"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Связь с материалами»</span></a></div>
+<p><code dir="auto">[[uniform], [public]]</code> переменные и сэмплеры становятся свойствами материала (<code dir="auto">MaterialData</code>,
+<a href="https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Material/MaterialData.h">MaterialData.h</a>). Материалы (<code dir="auto">.mat</code>) хранятся
+в формате SRA (<code dir="auto">SRASerializer</code>, <a href="https://github.com/SpaRcle-Studio/SRCommon/blob/dev/inc/Utils/Serialization/SRASerialization.h">SRASerialization.h</a>)
+и сериализуются через рефлексию, вручную их обычно не пишут — материал создаётся и редактируется в редакторе.</p>
+<p>Что важно знать со стороны шейдера:</p>
+<ul>
+<li><code dir="auto">defaultShader.shaderPath</code> — путь к <code dir="auto">.srsl</code> (от <code dir="auto">Resources/</code>).</li>
+<li><code dir="auto">defaultShader.uniforms</code> / <code dir="auto">defaultShader.samplers</code> — значения свойств: <code dir="auto">id</code> (= имя переменной в шейдере),
+<code dir="auto">type</code> (<code dir="auto">ShaderVarType</code>: <code dir="auto">Float</code>, <code dir="auto">Int</code>, <code dir="auto">Vec2</code>, <code dir="auto">Vec3</code>, <code dir="auto">Vec4</code>, <code dir="auto">Sampler2D</code>, …) и <code dir="auto">value</code>
+(для сэмплера — путь к текстуре).</li>
+<li>Значение, совпадающее со значением по умолчанию из шейдера, не сохраняется.</li>
+<li><code dir="auto">shaderDefines</code> — макросы, которые материал передаёт в шейдер (<code dir="auto">HAS_NORMAL</code>, <code dir="auto">HAS_ORM</code>, <code dir="auto">HAS_ALPHA</code>, …).
+В редакторе они выставляются флагами группы <code dir="auto">Params</code> (<code dir="auto">hasNormals</code>, <code dir="auto">hasORM</code>, <code dir="auto">hasAlpha</code>, …).
+Изменение макросов пересобирает вариант шейдера.</li>
+</ul>
+<p>Фрагмент <code dir="auto">.mat</code> (сокращён):</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">sra format</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">0-r:Root</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">1-o:asset</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">    </span></span><span style="--0:#d6deeb;--1:#403f53">2-v:type</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">3-s:FileMaterialResource</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">    </span></span><span style="--0:#d6deeb;--1:#403f53">2-o:ptr</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">3-o:data</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">4-v:type</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">          </span></span><span style="--0:#d6deeb;--1:#403f53">5-s:MaterialData</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">4-o:ptr</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">          </span></span><span style="--0:#d6deeb;--1:#403f53">5-a:shaderDefines</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">            </span></span><span style="--0:#d6deeb;--1:#403f53">6-k:item</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">              </span></span><span style="--0:#d6deeb;--1:#403f53">7-v:first</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                </span></span><span style="--0:#d6deeb;--1:#403f53">8-s:HAS_NORMAL</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">              </span></span><span style="--0:#d6deeb;--1:#403f53">7-v:second</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                </span></span><span style="--0:#d6deeb;--1:#403f53">8-s:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">          </span></span><span style="--0:#d6deeb;--1:#403f53">5-o:defaultShader</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">            </span></span><span style="--0:#d6deeb;--1:#403f53">6-v:shaderPath</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">              </span></span><span style="--0:#d6deeb;--1:#403f53">7-s:Engine/Shaders/standard.srsl</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">            </span></span><span style="--0:#d6deeb;--1:#403f53">6-a:uniforms</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">              </span></span><span style="--0:#d6deeb;--1:#403f53">7-k:i</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                </span></span><span style="--0:#d6deeb;--1:#403f53">8-o:d</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-v:id</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-s:color</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-v:type</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-s:Vec4</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-o:value</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-v:x</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                      </span></span><span style="--0:#d6deeb;--1:#403f53">11-f:1</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">...</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">            </span></span><span style="--0:#d6deeb;--1:#403f53">6-a:samplers</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">              </span></span><span style="--0:#d6deeb;--1:#403f53">7-k:i</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                </span></span><span style="--0:#d6deeb;--1:#403f53">8-o:d</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-v:id</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-s:diffuse</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-v:type</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-s:Sampler2D</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                  </span></span><span style="--0:#d6deeb;--1:#403f53">9-v:value</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                    </span></span><span style="--0:#d6deeb;--1:#403f53">10-s:Engine/Textures/default_improved.png</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="sra format0-r:Root  1-o:asset    2-v:type      3-s:FileMaterialResource    2-o:ptr      3-o:data        4-v:type          5-s:MaterialData        4-o:ptr          5-a:shaderDefines            6-k:item              7-v:first                8-s:HAS_NORMAL              7-v:second                8-s:          5-o:defaultShader            6-v:shaderPath              7-s:Engine/Shaders/standard.srsl            6-a:uniforms              7-k:i                8-o:d                  9-v:id                    10-s:color                  9-v:type                    10-s:Vec4                  9-o:value                    10-v:x                      11-f:1                    ...            6-a:samplers              7-k:i                8-o:d                  9-v:id                    10-s:diffuse                  9-v:type                    10-s:Sampler2D                  9-v:value                    10-s:Engine/Textures/default_improved.png"><div></div></button></div></figure></div>
+<p>Свойство, не используемое ни одной точкой входа в данном варианте шейдера, в материале не появится.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="примеры">Примеры</h2><a class="sl-anchor-link" href="#примеры"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Примеры»</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="стандартный-меш-с-переопределяемыми-функциями">Стандартный меш с переопределяемыми функциями</h3><a class="sl-anchor-link" href="#стандартный-меш-с-переопределяемыми-функциями"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Стандартный меш с переопределяемыми функциями»</span></a></div>
+<p><code dir="auto">standard.srsl</code> подключает <code dir="auto">Common/standard-header.srsl</code> (настройки пайплайна, SSBO костей) и
+<code dir="auto">Common/standard-vertex.srsl</code> (<code dir="auto">vertex()</code> + <code dir="auto">[[shared]] mat3 TBN</code>). Расширение через макросы-хуки:</p>
+<ul>
+<li><code dir="auto">SR_STANDARD_VERTEX_POSITION_FUNC</code> — <code dir="auto">vertex()</code> вызовет вашу <code dir="auto">vec3 CalculateVertexPosition()</code> вместо <code dir="auto">VERTEX</code>;</li>
+<li><code dir="auto">STANDARD_SHADER_CUSTOM_FRAGMENT</code> — нужно самому определить <code dir="auto">fragment_uv()</code>, <code dir="auto">fragment_diffuse(vec2)</code>, <code dir="auto">fragment_normal(vec2)</code>.</li>
+</ul>
+<p>Пример (сокращённый <code dir="auto">grass.srsl</code>):</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform], [public]] </span><span style="--0:#C792EA;--1:#8844AE">sampler2D</span><span style="--0:#D6DEEB;--1:#403F53"> windMask;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">fragment_depth_buffer_discard</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#C792EA;--1:#8844AE">if</span><span style="--0:#D6DEEB;--1:#403F53"> ((</span><span style="--0:#82AAFF;--1:#3B61B0">texture(diffuse, UV)</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> color).</span><span style="--0:#C5E478;--1:#3B61B0">a</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">&lt;=</span><span style="--0:#D6DEEB;--1:#403F53"> alphaThreshold) {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">discard;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">#define</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">SR_STANDARD_VERTEX_POSITION_FUNC</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">vec3</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">CalculateVertexPosition</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#C792EA;--1:#8844AE">return</span><span style="--0:#D6DEEB;--1:#403F53"> VERTEX </span><span style="--0:#7FDBCA;--1:#096E72">+</span><span style="--0:#D6DEEB;--1:#403F53"> NORMAL </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">sin(TIME </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">0.0005</span><span style="--0:#82AAFF;--1:#3B61B0">)</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">0.1</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">#include</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#D9F5DD;--1:#111111">&lt;</span><span style="--0:#ECC48D;--1:#984E4D">Engine/Shaders/standard.srsl</span><span style="--0:#D9F5DD;--1:#111111">&gt;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">CullMode None;</span><span style="--0:#919F9F;--1:#5D6376">   // настройка после include переопределяет значение из standard-header</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="[[uniform], [public]] sampler2D windMask;void fragment_depth_buffer_discard() {    if ((texture(diffuse, UV) * color).a <= alphaThreshold) {        discard;    }}#define SR_STANDARD_VERTEX_POSITION_FUNCvec3 CalculateVertexPosition() {    return VERTEX + NORMAL * sin(TIME * 0.0005) * 0.1;}#include <Engine/Shaders/standard.srsl>CullMode None;   // настройка после include переопределяет значение из standard-header"><div></div></button></div></figure></div>
+<p>Функции и переменные можно использовать до их объявления в файле (<code dir="auto">diffuse</code>, <code dir="auto">color</code> объявлены в <code dir="auto">standard.srsl</code>
+ниже по тексту). Если настройка пайплайна встречается несколько раз, побеждает последняя.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="полноэкранный-пост-эффект">Полноэкранный пост-эффект</h3><a class="sl-anchor-link" href="#полноэкранный-пост-эффект"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Полноэкранный пост-эффект»</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">ShaderType PostProcessing;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">PolygonMode Fill;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">CullMode Back;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthCompare LessOrEqual;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">PrimitiveTopology TriangleList;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">BlendEnabled </span><span style="--0:#82AAFF;--1:#3B61B0">false</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthWrite </span><span style="--0:#82AAFF;--1:#3B61B0">false</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">DepthTest </span><span style="--0:#82AAFF;--1:#3B61B0">false</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform]] </span><span style="--0:#C792EA;--1:#8844AE">sampler2D</span><span style="--0:#D6DEEB;--1:#403F53"> colorMap;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[public], [</span><span style="--0:#82AAFF;--1:#3B61B0">uniform</span><span style="--0:#D6DEEB;--1:#403F53">(SHARED)]] </span><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#D6DEEB;--1:#403F53"> vignetteIntensity </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">0.5</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[shared]] </span><span style="--0:#C792EA;--1:#8844AE">vec2</span><span style="--0:#D6DEEB;--1:#403F53"> uv;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vertex</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">uv </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vec2(</span><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#82AAFF;--1:#3B61B0">((VERTEX_INDEX </span><span style="--0:#C792EA;--1:#8844AE">&lt;&lt;</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">1</span><span style="--0:#82AAFF;--1:#3B61B0">) </span><span style="--0:#7FDBCA;--1:#096E72">&amp;</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">2</span><span style="--0:#82AAFF;--1:#3B61B0">), </span><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#82AAFF;--1:#3B61B0">(VERTEX_INDEX </span><span style="--0:#7FDBCA;--1:#096E72">&amp;</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">2</span><span style="--0:#82AAFF;--1:#3B61B0">))</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">OUT_POSITION </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vec4(uv </span><span style="--0:#7FDBCA;--1:#096E72">*</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">2.0</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#7FDBCA;--1:#096E72">-</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#82AAFF;--1:#3B61B0">, </span><span style="--0:#F78C6C;--1:#AA0982">0.0</span><span style="--0:#82AAFF;--1:#3B61B0">, </span><span style="--0:#F78C6C;--1:#AA0982">1.0</span><span style="--0:#82AAFF;--1:#3B61B0">)</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">fragment</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">COLOR </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">texture(colorMap, uv)</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="ShaderType PostProcessing;PolygonMode Fill;CullMode Back;DepthCompare LessOrEqual;PrimitiveTopology TriangleList;BlendEnabled false;DepthWrite false;DepthTest false;[[uniform]] sampler2D colorMap;[[public], [uniform(SHARED)]] float vignetteIntensity = 0.5;[[shared]] vec2 uv;void vertex() {    uv = vec2(float((VERTEX_INDEX << 1) &amp; 2), float(VERTEX_INDEX &amp; 2));    OUT_POSITION = vec4(uv * 2.0 - 1.0, 0.0, 1.0);}void fragment() {    COLOR = texture(colorMap, uv);}"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="compute-с-ssbo-и-shared-памятью">Compute с SSBO и shared-памятью</h3><a class="sl-anchor-link" href="#compute-с-ssbo-и-shared-памятью"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Compute с SSBO и shared-памятью»</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">ShaderType Compute;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform]] </span><span style="--0:#C792EA;--1:#8844AE">sampler2D</span><span style="--0:#D6DEEB;--1:#403F53"> hdrTexture;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[uniform]] </span><span style="--0:#C792EA;--1:#8844AE">vec2</span><span style="--0:#D6DEEB;--1:#403F53"> resolution;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[</span><span style="--0:#82AAFF;--1:#3B61B0">ssbo</span><span style="--0:#D6DEEB;--1:#403F53">(reductionOut)]] </span><span style="--0:#C792EA;--1:#8844AE">float[]</span><span style="--0:#D6DEEB;--1:#403F53"> reductionOut;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[</span><span style="--0:#82AAFF;--1:#3B61B0">shared</span><span style="--0:#D6DEEB;--1:#403F53">(workgroup)]] </span><span style="--0:#C792EA;--1:#8844AE">float</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#F78C6C;--1:#AA0982">256</span><span style="--0:#D6DEEB;--1:#403F53">] shSum;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[</span><span style="--0:#82AAFF;--1:#3B61B0">THREADS</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#F78C6C;--1:#AA0982">16</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#F78C6C;--1:#AA0982">16</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#F78C6C;--1:#AA0982">1</span><span style="--0:#D6DEEB;--1:#403F53">)]]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">compute</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#C792EA;--1:#8844AE">uint</span><span style="--0:#D6DEEB;--1:#403F53"> tid </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> gl_LocalInvocationIndex;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">...</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#82AAFF;--1:#3B61B0">barrier()</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">...</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="ShaderType Compute;[[uniform]] sampler2D hdrTexture;[[uniform]] vec2 resolution;[[ssbo(reductionOut)]] float[] reductionOut;[[shared(workgroup)]] float[256] shSum;[[THREADS(16, 16, 1)]]void compute() {    uint tid = gl_LocalInvocationIndex;    ...    barrier();    ...}"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="ssbo-со-структурами-и-инстансингом">SSBO со структурами и инстансингом</h3><a class="sl-anchor-link" href="#ssbo-со-структурами-и-инстансингом"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «SSBO со структурами и инстансингом»</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="glsl"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">struct</span><span style="--0:#D6DEEB;--1:#403F53"> SynapseRenderData {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">vec3 from;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">vec3 to;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">vec4 startColor;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">vec4 endColor;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">};</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[</span><span style="--0:#82AAFF;--1:#3B61B0">ssbo</span><span style="--0:#D6DEEB;--1:#403F53">(synapses)]] </span><span style="--0:#C792EA;--1:#8844AE">uint</span><span style="--0:#D6DEEB;--1:#403F53"> synapsesCount;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[</span><span style="--0:#82AAFF;--1:#3B61B0">ssbo</span><span style="--0:#D6DEEB;--1:#403F53">(synapses)]] SynapseRenderData</span><span style="--0:#C792EA;--1:#8844AE">[]</span><span style="--0:#D6DEEB;--1:#403F53"> synapses;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">[[shared]] </span><span style="--0:#C792EA;--1:#8844AE">vec4</span><span style="--0:#D6DEEB;--1:#403F53"> startColor;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">void</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">vertex</span><span style="--0:#D6DEEB;--1:#403F53">() {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">startColor </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C5E478;--1:#3B61B0">synapses</span><span style="--0:#D6DEEB;--1:#403F53">[gl_InstanceIndex].</span><span style="--0:#C5E478;--1:#3B61B0">startColor</span><span style="--0:#D6DEEB;--1:#403F53">;</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">...</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Копировать" data-copied="Скопировано!" data-code="struct SynapseRenderData {    vec3 from;    vec3 to;    vec4 startColor;    vec4 endColor;};[[ssbo(synapses)]] uint synapsesCount;[[ssbo(synapses)]] SynapseRenderData[] synapses;[[shared]] vec4 startColor;void vertex() {    startColor = synapses[gl_InstanceIndex].startColor;    ...}"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="тесты">Тесты</h2><a class="sl-anchor-link" href="#тесты"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Тесты»</span></a></div>
+<p>Генераторы сохраняют внешний вход <code dir="auto">GenerateStages()</code>, а состояние одного вызова находится в
+<code dir="auto">CodeGen/GLSLGenerator.h</code> и <code dir="auto">CodeGen/WGSLGenerator.h</code>. Реализация разделена на стадии,
+ресурсы и печать AST; для WGSL отдельно выделены выражения, вывод типов и библиотека helper-функций.
+<code dir="auto">CodeGen/Common.h</code> содержит диспетчер узлов AST, запись общих выражений и кэш описаний типов.
+Порядок locations, bindings и объявлений определяется backend-реализацией.</p>
+<p>Временный кэш типов и записи восстановления локальных типов используют monotonic-арену одного вызова.
+Строки результата владеют собственной памятью и остаются действительными после следующей генерации.
+При добавлении новых преобразований выражений следует дописывать код в существующий буфер.</p>
+<p>Функции генераторов, включая рекурсивную печать AST, вывод типов, кэш и восстановление областей видимости,
+покрыты <code dir="auto">SR_TRACY_ZONE</code>. Зоны активны при включённом <code dir="auto">SR_TRACY_ENABLE</code>.
+Форматирование выполняется через <code dir="auto">FormatTo</code> в выходной буфер; повторно используемые фрагменты
+можно копировать по смещениям через <code dir="auto">CodeGenDetail::AppendRange</code>, который учитывает перевыделение буфера.</p>
+<p>Регрессионные примеры в <code dir="auto">Resources/Engine/ModuleTests/SRSL/Regression/</code> проверяют вложенные циклы,
+единственное объявление общей функции стадий, области видимости типов, packed vertex-формат
+и ранний возврат из entry point, а также helper-функции матриц, обращения к полям структур
+и передачу sampler-параметров во вспомогательные функции.
+Контроллер проверяет диагностику и повторяемость генерации,
+а результаты этих примеров сохраняет в <code dir="auto">&lt;Cache&gt;/Tests/SRSL/Regression/</code>.</p>
+<p>Модульные тесты транслятора — <code dir="auto">Resources/Engine/ModuleTests/SRSL/*.srsl</code>. Тест <code dir="auto">SRSLTest</code>
+(<a href="https://github.com/SpaRcle-Studio/SREngine/blob/dev/Engine/inc/Engine/Tests/SRSLTest.h">SRSLTest.h</a>) генерирует для каждого файла GLSL и WGSL, пишет результат в
+<code dir="auto">&lt;Cache&gt;/Tests/SRSL/Result/</code> и сравнивает с <code dir="auto">Engine/ModuleTests/SRSL/Expected/</code>. Эти файлы — хорошие минимальные примеры
+отдельных возможностей языка (массивы, SSBO, циклы, workgroup-память и т.д.). Кроме того тест:</p>
+<ul>
+<li>проверяет, что шейдеры из <code dir="auto">ModuleTests/SRSL/Invalid/</code> (рекурсия, <code dir="auto">if</code> без скобок, неподдерживаемые типы uniform и т.п.)
+не загружаются;</li>
+<li>проверяет, что входы фрагментного шейдера совпадают с выходами вершинного по location и типу;</li>
+<li>выгружает GLSL и WGSL всех шейдеров <code dir="auto">Engine/Shaders</code> и <code dir="auto">Editor/Shaders</code> (варианты Default, Lit, ShadowPass, ColorPass)
+в <code dir="auto">&lt;Cache&gt;/Tests/SRSL/Shaders/</code>. Шейдеры, которым нужен хук от включающего файла, проверяются через обёртки
+из <code dir="auto">ModuleTests/SRSL/Hooks/</code>.</li>
+</ul>
+<p>Сгенерированный код проверяет <code dir="auto">python .claude/scripts/validate_shaders.py</code>: GLSL — <code dir="auto">glslangValidator</code> из Vulkan SDK,
+WGSL — Tint (npm-пакет <code dir="auto">webgpu</code>, ставится в <code dir="auto">.venv/wgsl-validator</code> при первом запуске).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="подводные-камни">Подводные камни</h2><a class="sl-anchor-link" href="#подводные-камни"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Заголовок раздела «Подводные камни»</span></a></div>
+<ul>
+<li><code dir="auto">ShaderType</code> обязателен — без него шейдер не загрузится.</li>
+<li>Переменная объявлена, но не используется из точки входа → её нет в сгенерированном коде и в материале.
+Если свойство «пропало» из материала — проверьте, достижимо ли оно из <code dir="auto">vertex()/fragment()</code> при текущих макросах.</li>
+<li>Размер массива пишется у типа (<code dir="auto">vec4[64] x</code>), а не у имени, для объявлений верхнего уровня.</li>
+<li>Только <code dir="auto">#include &lt;...&gt;</code>, кавычки <code dir="auto">"..."</code> не поддерживаются. Путь — от <code dir="auto">Resources/</code>.</li>
+<li><code dir="auto">#define</code> не задаёт значение макроса; значения бывают только у макросов, которые выставляет движок.</li>
+<li>Uniform-блоки выравниваются по 16 байт, поля внутри сортируются по размеру — не полагайтесь на порядок объявления.</li>
+<li><code dir="auto">[[readonly]]</code> и <code dir="auto">[[writeonly]]</code> одновременно на SSBO — предупреждение и игнорирование.</li>
+<li>Ошибкой загрузки отклоняются: рекурсия (её запрещают и GLSL, и WGSL), повторное определение функции с той же
+сигнатурой или <code dir="auto">[[const]]</code>-константы, <code dir="auto">if</code>/<code dir="auto">else</code> без фигурных скобок, <code dir="auto">compute()</code> без <code dir="auto">[[THREADS]]</code>.</li>
+<li>Шейдер должен компилироваться и в GLSL, и в WGSL. Неявные преобразования <code dir="auto">int</code>/<code dir="auto">uint</code>/<code dir="auto">float</code>, запись в часть
+вектора (<code dir="auto">v.xy = ...</code>), <code dir="auto">++</code> внутри выражения и перегрузки функций генератор WGSL разворачивает сам, но только
+там, где тип выражения удаётся вывести — явное <code dir="auto">float(x)</code> надёжнее.</li>
+<li>В WGSL <code dir="auto">texture()</code> в <code dir="auto">vertex()</code>/<code dir="auto">compute()</code> и в функциях, которые вызывает вершинная стадия, читает нулевой
+mip-уровень: производные для выбора mip есть только во фрагментной стадии.</li>
+<li>Не редактируйте файлы в кэше <code dir="auto">Shaders/</code> — они перегенерируются из <code dir="auto">.srsl</code>.</li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/SpaRcle-Studio/SREngine/edit/dev/Documentation/src/content/docs/ru/reference/srsl.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Редактировать страницу</a><p>Последнее обновление: <time datetime="2026-12-21T14:12:46.000Z">21 дек. 2026 г.</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/latest/ru/guides/automation/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Предыдущая<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Automation — управление движком извне</span></span></a><a href="/latest/ru/roadmap/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Следующая<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Дорожная карта SpaRcle Engine</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
