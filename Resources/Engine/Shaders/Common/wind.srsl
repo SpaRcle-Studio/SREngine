@@ -15,6 +15,13 @@
 /// x - сила порывов 0..1, y - часы колебаний (с, период 2 * pi * 1000), z - сила ветра: 1 при 5 м/с
 [[uniform(SHARED)]] vec4 windMotion;
 
+#ifdef SR_MOTION_VECTORS
+    /// Те же параметры на прошлом кадре RenderScene - для векторов движения
+    [[uniform(SHARED)]] vec4 previousWindVelocity;
+    [[uniform(SHARED)]] vec4 previousWindGusts;
+    [[uniform(SHARED)]] vec4 previousWindMotion;
+#endif
+
 vec4 windMod289(vec4 x) {
     return x - floor(x * (1.0 / 289.0)) * 289.0;
 }
@@ -52,20 +59,32 @@ float windWave(float phase) {
     return sin(phase - floor(phase / 6.2831853) * 6.2831853);
 }
 
+float windGustOf(vec3 position, vec4 gusts) {
+    return smoothstep(0.25, 0.75, windNoise(position * gusts.w - gusts.xyz));
+}
+
+float windForceOf(float gust, vec4 motion) {
+    return motion.z * (1.0 + (gust - 0.5) * motion.x);
+}
+
+vec3 windAlongOf(vec3 up, vec4 velocity) {
+    vec3 tangent = velocity.xyz - up * dot(velocity.xyz, up);
+    return tangent / max(length(tangent), 0.0001);
+}
+
 /// 0 - затишье, 1 - порыв
 float windGust(vec3 position) {
-    return smoothstep(0.25, 0.75, windNoise(position * windGusts.w - windGusts.xyz));
+    return windGustOf(position, windGusts);
 }
 
 /// Сила ветра в точке с порывом gust: в среднем 1 при 5 м/с
 float windForce(float gust) {
-    return windMotion.z * (1.0 + (gust - 0.5) * windMotion.x);
+    return windForceOf(gust, windMotion);
 }
 
 /// Направление ветра вдоль поверхности с верхом up
 vec3 windAlong(vec3 up) {
-    vec3 tangent = windVelocity.xyz - up * dot(windVelocity.xyz, up);
-    return tangent / max(length(tangent), 0.0001);
+    return windAlongOf(up, windVelocity);
 }
 
 #ifdef HAS_WIND
@@ -81,10 +100,10 @@ vec3 windAlong(vec3 up) {
 /// Дальше этого расстояния объект неподвижен: качания уже не видно, а вершин много
 [[uniform], [public]] float windDistance = 150.0;
 
-/// Вершина worldPosition объекта с основанием origin и осью axis, согнутая ветром. Основание остаётся на месте
-vec3 windBend(vec3 worldPosition, vec3 origin, vec3 axis) {
+/// windBend с заданными параметрами ветра (uniform'ы windVelocity, windGusts, windMotion или их прошлый кадр)
+vec3 windBendOf(vec3 worldPosition, vec3 origin, vec3 axis, vec4 velocity, vec4 gusts, vec4 motion) {
     float fade = 1.0 - smoothstep(windDistance * 0.7, windDistance, length(origin - VIEW_POSITION));
-    if (fade <= 0.0 || windMotion.z <= 0.0) {
+    if (fade <= 0.0 || motion.z <= 0.0) {
         return worldPosition;
     }
 
@@ -93,11 +112,11 @@ vec3 windBend(vec3 worldPosition, vec3 origin, vec3 axis) {
     float height = max(dot(local, up), 0.0);
 
     vec3 position = worldProceduralPosition(origin);
-    float force = windForce(windGust(position)) * fade;
+    float force = windForceOf(windGustOf(position, gusts), motion) * fade;
     float random = windRandom(position) * 6.2831853;
-    float clock = windMotion.y;
+    float clock = motion.y;
 
-    vec3 along = windAlong(worldUp(origin - VIEW_POSITION));
+    vec3 along = windAlongOf(worldUp(origin - VIEW_POSITION), velocity);
     float sway = windWave(clock * windSwayRate + random) * 0.7 + windWave(clock * windSwayRate * 2.3 + random * 3.0) * 0.3;
 
     /// дальше своей высоты объект не ложится
@@ -111,6 +130,11 @@ vec3 windBend(vec3 worldPosition, vec3 origin, vec3 axis) {
     }
 
     return bent;
+}
+
+/// Вершина worldPosition объекта с основанием origin и осью axis, согнутая ветром. Основание остаётся на месте
+vec3 windBend(vec3 worldPosition, vec3 origin, vec3 axis) {
+    return windBendOf(worldPosition, origin, axis, windVelocity, windGusts, windMotion);
 }
 
 #endif

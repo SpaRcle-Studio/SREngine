@@ -62,6 +62,15 @@ DepthTest true;
     #endif
 #endif
 
+// Векторы движения непрозрачного меша: CUSTOM2 - прошлые центр и поворот вокруг Y, CUSTOM3 - прошлые повороты вокруг X и Z,
+// w = 1 - прошлое состояние задано (ParticleSystem с раскладкой меша и векторами движения, иначе атрибутов нет и они нулевые)
+#if defined(SR_MOTION_VECTORS) && defined(PARTICLE_OPAQUE) && !defined(SR_DEFINE_CASCADED_SHADOW_MAP_PASS) && !defined(SR_DEFINE_COLOR_PASS)
+    #define SR_PARTICLE_MOTION_VECTORS
+    #include <Engine/Shaders/Common/motion-vectors.srsl>
+    [[shared]] vec4 particleCurrentClip;
+    [[shared]] vec4 particlePreviousClip;
+#endif
+
 [[shared]] vec3 particleLight;
 // rgb - рассеянный туманом свет, a - пропускание между камерой и частицей
 [[shared]] vec4 particleFog;
@@ -127,6 +136,11 @@ void vertex() {
     // Для освещения частица - шар: нормаль от центра к краю отклоняется от направления на камеру
     vec3 normal = toCamera;
 
+#ifdef SR_PARTICLE_MOTION_VECTORS
+    vec3 previousVertex = vec3(0.0);
+    bool hasPreviousVertex = false;
+#endif
+
     if (PARTICLE_RENDER_MODE == 5) {
         // Вершина ленты, без инстансов: CUSTOM0 - ширина, сторона (-0.5 или 0.5), U вдоль ленты, кадр; CUSTOM1.xyz - касательная.
         // У вершин стыка одна касательная, поэтому соседние сегменты сходятся без щелей и перекрытий
@@ -155,6 +169,16 @@ void vertex() {
         vec3 meshScale = vec3(sizeX, sizeY, CUSTOM1.z);
         vec3 meshAngles = vec3(CUSTOM1.x * 0.0174532925, angle, CUSTOM1.y * 0.0174532925);
         vec3 rotated = particleRotateMesh(VERTEX * meshScale, meshAngles);
+
+#ifdef SR_PARTICLE_MOTION_VECTORS
+        if (CUSTOM3.w > 0.5) {
+            vec3 previousAngles = vec3(CUSTOM3.x * 0.0174532925, CUSTOM2.w * 0.0174532925, CUSTOM3.y * 0.0174532925);
+            vec3 previousCenter = (MODEL_MATRIX * vec4(CUSTOM2.xyz, 1.0)).xyz;
+            previousVertex = previousCenter + (MODEL_MATRIX * vec4(particleRotateMesh(VERTEX * meshScale, previousAngles), 0.0)).xyz;
+            hasPreviousVertex = true;
+        }
+#endif
+
         vec3 worldOffset = (MODEL_MATRIX * vec4(rotated, 0.0)).xyz;
         VERTEX = center + worldOffset;
         uv = UV;
@@ -290,6 +314,14 @@ void vertex() {
 #else
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
 #endif
+
+#ifdef SR_PARTICLE_MOTION_VECTORS
+    if (!hasPreviousVertex) {
+        previousVertex = VERTEX;
+    }
+    particleCurrentClip = OUT_POSITION;
+    particlePreviousClip = motionPreviousClipFromCurrent(previousVertex);
+#endif
 }
 
 // Цвет частицы с формой (мягкий круг, шум) в альфе, без освещения и тумана
@@ -366,6 +398,9 @@ void fragment() {
     COLOR_INDEX_1 = vec4(1.0, 0.0, 0.8, 1.0);
     COLOR_INDEX_2 = vec4(particleWorldPosition - VIEW_POSITION, 1.0);
     COLOR_INDEX_3 = vec4(normalize(NORMAL) * 0.5 + 0.5, 1.0);
+    #ifdef SR_PARTICLE_MOTION_VECTORS
+        COLOR_INDEX_4 = motionVectorsLayer(particleCurrentClip, particlePreviousClip, 1.0);
+    #endif
 #else
     if (result.a < 0.002) {
         discard;

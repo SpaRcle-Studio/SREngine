@@ -100,6 +100,11 @@ use tabs: true
 				4-k:i
 					5-o:d
 						6-v:type
+							7-s:RenderTechniquePresetIntegrationMotionVectors
+						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
 							7-s:RenderTechniquePresetIntegrationTransparent
 						6-o:ptr
 			3-a:customLayers

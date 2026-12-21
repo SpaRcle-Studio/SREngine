@@ -1,0 +1,24 @@
+// Векторы движения шейдеров G-buffer: слой 4 (Common/gbuffer.srsl), только при SR_MOTION_VECTORS.
+
+#ifndef SR_MOTION_VECTORS_SRSL
+#define SR_MOTION_VECTORS_SRSL
+
+// previousPosition - мировая позиция в координатах прошлого кадра (через PREVIOUS_MODEL_MATRIX)
+vec4 motionPreviousClip(vec3 previousPosition) {
+    return PREVIOUS_PROJECTION_MATRIX * PREVIOUS_VIEW_MATRIX * vec4(previousPosition, 1.0);
+}
+
+// previousPosition - позиция прошлого кадра в текущих координатах сцены: сдвиг FloatingOrigin переводит её в прошлые
+vec4 motionPreviousClipFromCurrent(vec3 previousPosition) {
+    return motionPreviousClip(previousPosition + WORLD_ORIGIN - PREVIOUS_WORLD_ORIGIN);
+}
+
+// Точка за камерой в прошлом кадре: вес 0, остаётся вектор камеры
+vec4 motionVectorsLayer(vec4 currentClip, vec4 previousClip, float alpha) {
+    if (previousClip.w <= 1e-6) {
+        return vec4(0.0, 0.0, 0.0, alpha);
+    }
+    return vec4((previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * 0.5, 1.0, alpha);
+}
+
+#endif

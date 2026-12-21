@@ -1,5 +1,17 @@
 [[shared]] mat3 TBN;
 
+// векторы движения: позиция в clip space текущего и прошлого кадра (слой 4 G-buffer, Common/gbuffer.srsl)
+#if defined(SR_MOTION_VECTORS) && !defined(SR_DEFINE_CASCADED_SHADOW_MAP_PASS) && !defined(SR_DEFINE_COLOR_PASS)
+    #define SR_STANDARD_MOTION_VECTORS
+    #include <Engine/Shaders/Common/motion-vectors.srsl>
+    [[shared]] vec4 standardCurrentClip;
+    [[shared]] vec4 standardPreviousClip;
+    #ifdef HAS_SKELETON
+        // кости прошлого кадра (Skeleton::GetPreviousBonesSSBO)
+        [[ssbo(previousBones)]] mat4[] previousBones;
+    #endif
+#endif
+
 #ifdef HAS_WIND
     #include <Engine/Shaders/Common/world-shape.srsl>
     #include <Engine/Shaders/Common/wind.srsl>
@@ -25,10 +37,11 @@ void vertex() {
 #endif
 
 #ifdef SR_STANDARD_VERTEX_POSITION_FUNC
-    VERTEX = (modelMatrix * vec4(CalculateVertexPosition(), 1.0)).xyz;
+    vec3 localVertex = CalculateVertexPosition();
 #else
-    VERTEX = (modelMatrix * vec4(VERTEX, 1.0)).xyz;
+    vec3 localVertex = VERTEX;
 #endif
+    VERTEX = (modelMatrix * vec4(localVertex, 1.0)).xyz;
 
 #ifdef HAS_WIND
     VERTEX = windBend(VERTEX, (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
@@ -42,6 +55,26 @@ void vertex() {
     #endif
 
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
+
+    #ifdef SR_STANDARD_MOTION_VECTORS
+        #ifdef SR_STANDARD_VERTEX_INSTANCED
+            mat4 previousModelMatrix = PREVIOUS_MODEL_MATRIX * instanceMatrix;
+        #else
+            #ifdef HAS_SKELETON
+                #include <Engine/Shaders/Common/bone-transform-previous.inl.srsl>
+                mat4 previousModelMatrix = previousBoneTransform;
+            #else
+                mat4 previousModelMatrix = PREVIOUS_MODEL_MATRIX;
+            #endif
+        #endif
+        vec3 previousVertex = (previousModelMatrix * vec4(localVertex, 1.0)).xyz;
+        #ifdef HAS_WIND
+            previousVertex = windBendOf(previousVertex, (previousModelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz,
+                mat3(previousModelMatrix) * vec3(0.0, 1.0, 0.0), previousWindVelocity, previousWindGusts, previousWindMotion);
+        #endif
+        standardCurrentClip = OUT_POSITION;
+        standardPreviousClip = motionPreviousClip(previousVertex);
+    #endif
 
     #ifndef SR_DEFINE_COLOR_PASS
         mat3 normalMatrix = transpose(inverse(mat3(modelMatrix)));

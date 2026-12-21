@@ -194,6 +194,10 @@ namespace SR_CORE_GUI_NS {
 
                     SR_IMMEDIATE_GUI_NS::Separator();
 
+                    optionFn("SR_DEBUG_MOTION_VECTORS", "Motion vectors");
+
+                    SR_IMMEDIATE_GUI_NS::Separator();
+
                     const SR_UTILS_NS::StringAtom gizmoId = "SCENE_GIZMO_ENABLED";
                     const bool isGizmoEnabled = SR_UTILS_NS::StoreUtils::Temp::GetBool(gizmoId, true);
                     if (isGizmoEnabled) {

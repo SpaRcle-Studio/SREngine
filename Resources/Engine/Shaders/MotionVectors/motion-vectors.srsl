@@ -1,0 +1,67 @@
+ShaderType PostProcessing;
+
+PolygonMode Fill;
+CullMode Back;
+DepthCompare LessOrEqual;
+PrimitiveTopology TriangleList;
+BlendEnabled false;
+DepthWrite false;
+DepthTest false;
+
+// Вектор движения пикселя в uv: положение в прошлом кадре минус положение в текущем (MotionVectorsPass).
+// Свой вектор объекта - слой 4 G-buffer (Common/gbuffer.srsl), остаток веса - вектор камеры по позиции G-buffer.
+// Текущее положение - проекция той же восстановленной точки, а не uv пикселя: иначе в вектор попадает ошибка
+// half-float позиции G-buffer.
+
+[[uniform]] sampler2D positionMap;
+[[uniform]] sampler2D coverageMap;
+
+#ifdef SR_MOTION_VECTORS
+    [[uniform]] sampler2D objectMotionMap;
+#endif
+
+// xyz - перенос камеры с прошлого кадра в абсолютных координатах, w = 1 - кадр без истории (Camera::IsMotionHistoryReset)
+[[uniform(SHARED)]] vec4 motionCameraOffset;
+
+[[shared]] vec2 uv;
+
+#define USE_COLOR_INDEX_0
+
+#include <Engine/Shaders/Common/gbuffer.srsl>
+#include <Engine/Shaders/Common/utils.srsl>
+
+// worldPoint.w = 0 - направление (точка на бесконечности), иначе позиция относительно камеры
+vec4 motionProject(mat4 projection, mat4 view, vec4 worldPoint) {
+    return projection * vec4((view * vec4(worldPoint.xyz, 0.0)).xyz, worldPoint.w);
+}
+
+void fragment() {
+    float coverage = textureLod(coverageMap, uv, 0.0).r;
+
+    vec4 worldPoint = vec4(getRayDir(uv), 0.0);
+    if (gbufferHasGeometry(coverage)) {
+        worldPoint = vec4(gbufferRelativePosition(textureLod(positionMap, uv, 0.0), coverage), 1.0);
+    }
+
+    vec4 currentClip = motionProject(PROJECTION_MATRIX, VIEW_MATRIX, worldPoint);
+    vec4 previousPoint = vec4(worldPoint.xyz + motionCameraOffset.xyz * worldPoint.w, worldPoint.w);
+    vec4 previousClip = motionProject(PREVIOUS_PROJECTION_MATRIX, PREVIOUS_VIEW_MATRIX, previousPoint);
+
+    // точка за камерой в одном из кадров - истории нет
+    vec2 motion = vec2(0.0);
+    if (currentClip.w > 1e-6 && previousClip.w > 1e-6) {
+        motion = (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * 0.5;
+    }
+
+#ifdef SR_MOTION_VECTORS
+    vec4 objectMotion = textureLod(objectMotionMap, uv, 0.0);
+    motion = objectMotion.rg + motion * (1.0 - clamp(objectMotion.b, 0.0, 1.0));
+#endif
+
+    COLOR_INDEX_0 = vec4(motion * (1.0 - motionCameraOffset.w), 0.0, 1.0);
+}
+
+void vertex() {
+    uv = vec2(float((VERTEX_INDEX << 1) & 2), float(VERTEX_INDEX & 2));
+    OUT_POSITION = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}

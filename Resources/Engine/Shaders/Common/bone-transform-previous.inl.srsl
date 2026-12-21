@@ -1,0 +1,9 @@
+mat4 previousBoneTransform = mat4(0);
+previousBoneTransform += (previousBones[BLEND_INDICES.x] * boneOffsets[BLEND_INDICES.x]) * BLEND_WEIGHTS.x;
+previousBoneTransform += (previousBones[BLEND_INDICES.y] * boneOffsets[BLEND_INDICES.y]) * BLEND_WEIGHTS.y;
+previousBoneTransform += (previousBones[BLEND_INDICES.z] * boneOffsets[BLEND_INDICES.z]) * BLEND_WEIGHTS.z;
+previousBoneTransform += (previousBones[BLEND_INDICES.w] * boneOffsets[BLEND_INDICES.w]) * BLEND_WEIGHTS.w;
+previousBoneTransform += (previousBones[BLEND_INDICES2.x] * boneOffsets[BLEND_INDICES2.x]) * BLEND_WEIGHTS2.x;
+previousBoneTransform += (previousBones[BLEND_INDICES2.y] * boneOffsets[BLEND_INDICES2.y]) * BLEND_WEIGHTS2.y;
+previousBoneTransform += (previousBones[BLEND_INDICES2.z] * boneOffsets[BLEND_INDICES2.z]) * BLEND_WEIGHTS2.z;
+previousBoneTransform += (previousBones[BLEND_INDICES2.w] * boneOffsets[BLEND_INDICES2.w]) * BLEND_WEIGHTS2.w;

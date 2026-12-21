@@ -337,14 +337,23 @@ namespace SR_CORE_NS::Tests {
 
         struct Variant {
             SR_UTILS_NS::StringView name;
-            SR_UTILS_NS::StringAtom define;
+            SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> defines;
+        };
+
+        /// Векторы движения - с выходами всех слоёв G-buffer, как в Offscreen: иначе слой 4 только эмулируется.
+        /// Ветер и скелет задаёт материал, без них их ветки прошлого кадра не проверяются
+        const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> motionVectorsDefines = {
+            SR_GRAPH_NS::SHADER_MACRO_SR_MOTION_VECTORS,
+            "USE_COLOR_INDEX_0", "USE_COLOR_INDEX_1", "USE_COLOR_INDEX_2", "USE_COLOR_INDEX_3", "USE_COLOR_INDEX_4",
+            "HAS_WIND", "HAS_SKELETON"
         };
 
         const Variant variants[] = {
-            { "Default", SR_UTILS_NS::StringAtom() },
-            { "Lit", SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_USE_CASCADED_SHADOW_MAP },
-            { "ShadowPass", SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS },
-            { "ColorPass", SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_COLOR_PASS },
+            { "Default", { } },
+            { "Lit", { SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_USE_CASCADED_SHADOW_MAP } },
+            { "ShadowPass", { SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS } },
+            { "ColorPass", { SR_GRAPH_NS::SHADER_MACRO_SR_DEFINE_COLOR_PASS } },
+            { "MotionVectors", motionVectorsDefines },
         };
 
         const SR_UTILS_NS::StringView shaderFolders[] = { "Engine/Shaders", "Editor/Shaders", "Engine/ModuleTests/SRSL/Hooks" };
@@ -401,8 +410,8 @@ namespace SR_CORE_NS::Tests {
             for (auto&& variant : variants) {
                 for (const bool isWGSL : languages) {
                     SR_SRSL_NS::ShaderParams params = SR_SRSL_NS::ShaderParams::GetDefault();
-                    if (!variant.define.empty()) {
-                        params.AddDefine(variant.define);
+                    for (auto&& define : variant.defines) {
+                        params.AddDefine(define);
                     }
                     if (isWGSL) {
                         params.AddDefine(SR_GRAPH_NS::SHADER_MACRO_SR_WEBGPU);
@@ -417,7 +426,7 @@ namespace SR_CORE_NS::Tests {
                     }
 
                     const bool isSpatial = pShader->GetType() == SR_SRSL_NS::ShaderType::Spatial || pShader->GetType() == SR_SRSL_NS::ShaderType::Skinned;
-                    if (!variant.define.empty() && !isSpatial) {
+                    if (!variant.defines.empty() && !isSpatial) {
                         continue;
                     }
 

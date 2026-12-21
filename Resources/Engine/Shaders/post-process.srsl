@@ -55,6 +55,11 @@ vec3 sampleSceneColor(vec2 coord) {
     [[uniform]] sampler2D transparentMap;
 #endif
 
+#if defined(SR_MOTION_VECTORS_BUFFER) && defined(SR_DEBUG_MOTION_VECTORS)
+    // rg - смещение к прошлому кадру в uv (MotionVectors/motion-vectors.srsl)
+    [[uniform]] sampler2D motionVectorsMap;
+#endif
+
 #ifdef SR_BLOOM
     [[public], [uniform(SHARED)]] float bloomIntensity = 0.6;
     [[uniform]] sampler2D bloomMap;
@@ -248,6 +253,13 @@ void fragment() {
         COLOR_INDEX_0 = vec4(vec3(depth), 1.0);
         return;
     }
+#endif
+
+#if defined(SR_MOTION_VECTORS_BUFFER) && defined(SR_DEBUG_MOTION_VECTORS)
+    // серый - нет движения, 16 пикселей смещения - полная яркость канала
+    vec2 motionPixels = textureLod(motionVectorsMap, uv, 0.0).rg * RESOLUTION;
+    COLOR_INDEX_0 = vec4(clamp(vec3(0.5 + motionPixels / 32.0, 0.5), 0.0, 1.0), 1.0);
+    return;
 #endif
 
     vec3 color;

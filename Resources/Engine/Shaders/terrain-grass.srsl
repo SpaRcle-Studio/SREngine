@@ -66,6 +66,14 @@ BlendEnabled false;
 [[shared]] float grassWind;
 [[shared]] float grassDry;
 
+/// Векторы движения: приминание и разворот к камере в прошлом кадре берутся текущими
+#if defined(SR_MOTION_VECTORS) && !defined(SR_DEFINE_CASCADED_SHADOW_MAP_PASS) && !defined(SR_DEFINE_COLOR_PASS)
+    #define SR_GRASS_MOTION_VECTORS
+    #include <Engine/Shaders/Common/motion-vectors.srsl>
+    [[shared]] vec4 grassCurrentClip;
+    [[shared]] vec4 grassPreviousClip;
+#endif
+
 /// ------------------------------------------ вершинный шейдер ------------------------------------------
 
 void vertex() {
@@ -90,6 +98,9 @@ void vertex() {
     grassWind = 0.0;
     grassAlbedo = vec3(0.0);
     grassDry = 0.0;
+#ifdef SR_GRASS_MOTION_VECTORS
+    vec3 previousVertex = root;
+#endif
 
     /// Травинку, погашенную по дистанции, дальше не считаем - вершинный шейдер для неё сводится к нескольким инструкциям
     if (fade > 0.0) {
@@ -290,6 +301,23 @@ void vertex() {
         grassT = t;
         grassWind = gust * (1.0 - pressed);
 
+#ifdef SR_GRASS_MOTION_VECTORS
+        vec3 previousWindDir = normalize(windAlongOf(up, previousWindVelocity) + vec3(0.00001));
+        vec3 previousWindSide = normalize(cross(up, previousWindDir));
+        float previousForce = windForceOf(windGustOf(rootPosition, previousWindGusts), previousWindMotion);
+        float previousSway = windWave(dot(rootPosition, previousWindDir) * windWaveFrequency - previousWindMotion.y * windSwaySpeed + rnd * 1.7)
+            * windSwayStrength * previousForce;
+        float previousFlutter = windWave(previousWindMotion.y * windFlutterSpeed + rnd * 6.2831853 + dot(rootPosition, vec3(1.7, 1.1, 1.3)))
+            * windFlutterStrength * previousForce;
+        vec3 previousWindOffset = (previousWindDir * (windStrength * previousForce + previousSway) + previousWindSide * previousFlutter)
+            * flex * (1.0 - pressed * 0.85);
+
+        vec3 previousTipOffset = forward * bendAmount + previousWindOffset + pushDir * (pressed * 1.3);
+        float previousTipOffsetLen = min(length(previousTipOffset), 1.4);
+        float previousShrink = (1.0 - 0.35 * previousTipOffsetLen * previousTipOffsetLen * t) * (1.0 - bendFlatten * pressed * t);
+        previousVertex = position + up * (height * t * (previousShrink - shrink)) + (previousTipOffset - tipOffset) * (t * t) * height;
+#endif
+
         /// ---- цвет
         float hue = clamp(r1 * 0.45 + clumpB * 0.35 + (CUSTOM2.w - 0.5) * 0.8 + 0.1, 0.0, 1.0) * hueVariation;
         vec3 fresh = mix(baseColor, baseColorWarm, hue);
@@ -323,6 +351,11 @@ void vertex() {
     #include <Engine/Shaders/Common/apply-cascades-transform.inl.srsl>
 #else
     OUT_POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(VERTEX, 1.0);
+#endif
+
+#ifdef SR_GRASS_MOTION_VECTORS
+    grassCurrentClip = OUT_POSITION;
+    grassPreviousClip = motionPreviousClipFromCurrent(previousVertex);
 #endif
 }
 
@@ -399,4 +432,7 @@ void fragment() {
     COLOR_INDEX_1 = vec4(1.0, 0.0, clamp(grassRoughness, 0.02, 1.0), 1.0);
     COLOR_INDEX_2 = vec4(grassWorldPos - VIEW_POSITION, 1.0);
     COLOR_INDEX_3 = vec4(grassNormal * 0.5 + 0.5, 1.0);
+#ifdef SR_GRASS_MOTION_VECTORS
+    COLOR_INDEX_4 = motionVectorsLayer(grassCurrentClip, grassPreviousClip, 1.0);
+#endif
 }
