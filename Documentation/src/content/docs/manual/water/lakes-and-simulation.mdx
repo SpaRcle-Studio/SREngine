@@ -1,0 +1,183 @@
+---
+title: Water bodies and simulation
+description: How a game defines seas and lakes with shaders, how dug terrain floods or simulates, how lakes run dry and how to save the water.
+sidebar:
+  order: 2
+---
+
+Water bodies are defined by two shader functions of your game: a compute shader that gives the depth of every terrain point under the water, and a function of the surface shader that gives the same level for drawing. The engine builds everything else from them: flooding, simulation, lowering of lakes.
+
+## The water level shader
+
+**Water Shader** is a compute shader that runs together with the density shader of the terrain, on the same grid. For every point it writes three `float` values into the storage buffer `values`:
+
+| Value | Meaning |
+|---|---|
+| `values[index * 3 + 0]` | Depth of the point under the water surface in meters: positive below the surface, negative above it. `-1e6` means that this point has no water level at all. |
+| `values[index * 3 + 1]` | 1 if the point is inside the water body on unedited terrain, 0 outside. Outside, water appears only by flooding or simulation. |
+| `values[index * 3 + 2]` | Number of the lake of finite volume, an integer. 0 is a water body of constant level, like a sea. |
+
+`index` is the index of the voxel in the density shader. With the constants of the engine density shader `Engine/Shaders/MarchingCubes/Density.srsl`:
+
+```glsl title="MyGame/Shaders/water-level.srsl"
+[[ssbo(values)]] float[] values;
+
+// ... the same constants as the density shader of your terrain ...
+
+[[THREADS(8, 8, 8)]]
+void compute() {
+    ivec3 voxelPos = ivec3(GLOBAL_INVOCATION_ID.xyz);
+    if (any(greaterThanEqual(voxelPos, ivec3(densityCountAxis)))) {
+        return;
+    }
+
+    int index = voxelPos.x
+             + voxelPos.y * densityCountAxis
+             + voxelPos.z * densityCountAxis * densityCountAxis;
+
+    // position of the point: computed exactly as in your density shader
+    // depth, inside and lake: from your water bodies
+
+    values[index * 3 + 0] = depth;
+    values[index * 3 + 1] = inside;
+    values[index * 3 + 2] = lake;
+}
+```
+
+Rules that break the water when ignored:
+
+- The shader receives the constants of the density shader of the terrain generator. Declare the same set of constants as your density shader, with the same names and types, and use each of them in the code. The compiler drops unused constants, and then the constants block no longer matches what the engine sends.
+- Compute the position of a point exactly as the density shader does, otherwise water stands at a place shifted from the terrain.
+- The `inside` flag is about the area, not the height. A low valley next to the sea stays dry if its points have `inside` = 0, even below sea level.
+
+The vec4 values of **Density Parameters** of the terrain generator reach both the density shader and the water level shader. Keep the sea level there, so that both shaders and the surface use one number.
+
+## The surface function
+
+The surface shader declares a function before including the engine shader:
+
+```glsl title="MyGame/Shaders/water-surface.srsl"
+[[uniform(SHARED)]] vec4 seaLevel;
+
+vec3 waterSurface(vec3 position) {
+    return vec3(seaLevel.x, 1.0, 0.0);
+}
+
+#include <Engine/Shaders/Water/water-surface.srsl>
+```
+
+| Component of the result | Meaning |
+|---|---|
+| `x` | Level of the water: the height Y in a flat world, the radius of the water sphere around the planet center on a spherical terrain. |
+| `y` | Greater than 0 where the water body exists. |
+| `z` | Number of the lake of finite volume, the same as in the water level shader. |
+
+`position` is in world space in a flat world and relative to the planet center on a spherical terrain. The function is called for every vertex and pixel of the surface: compute expensive things only inside water bodies. Return a level also where there is no water: the surface is not visible there, but stays smooth.
+
+**WaterSystem** passes the **Density Parameters** of the terrain generator to shaders as shared values. Declare one as `[[uniform(SHARED)]] vec4` with the name of the parameter, as `seaLevel` above.
+
+The water level shader and the surface function must describe the same water bodies: the first decides where water physically is, the second where the surface is drawn.
+
+## Flooding
+
+Without simulation, water follows simple rules:
+
+- On unedited terrain, water fills the empty points inside a water body below its level.
+- In blocks with terrain edits, water spreads from the water body through empty cells. A channel dug from the shore fills to the water level at any distance; a pit away from the water stays dry.
+- Water carries the level of the water it came from, not of the place where it is.
+- Flooding does not pour water out over unedited land. Where a dug channel opens onto lower natural ground, the water in the channel stands at the height of the lowest point on the way out. A pit behind a crest fills up to its edge, and the crest stays dry: no streams are modeled.
+- The source never loses water: flooding does not lower a water body.
+
+Flooding needs all edited blocks within **Flood Radius** and their neighbors to be loaded. Until then a newly loaded edited block shows no flooded water, and blocks that were flooded before keep their old result.
+
+## Simulation
+
+With **Simulate** on, an edit of the ground of a loaded water block switches the block to simulation with the water it already had:
+
+- water runs from the water body into the dug area, falls down ledges and spreads with inertia;
+- the water body works as a reservoir of constant level: it gives water to the simulation without running dry, except a lake of finite volume;
+- when nothing moves in a block for a while, the block falls asleep with its water. It wakes up when water flows into it or the terrain changes next to it;
+- a sleeping block that leaves the loaded area keeps its water in memory and gets it back when it is loaded again.
+
+Simulation follows the terrain observer: blocks around active simulation stay loaded until they fall asleep.
+
+Some properties of the simulation are visible in a game:
+
+- Water under pressure is slightly compressed. In a deep closed vessel the level ends a little lower than the poured volume suggests.
+- Two levels connected only through a fully flooded channel equalize slowly, over hundreds of ticks.
+- The simulation advances at most one tick per frame, so at a low frame rate water moves slower.
+
+Turning off **Simulate** or the component clears the stored water of the simulation: the water is computed again from the terrain and flooding.
+
+## Lakes of finite volume
+
+A water body with a number other than 0 in the third value of the water level shader is a lake of finite volume. Water that flows out of it into the simulation lowers its level:
+
+- The engine measures the bed of the lake by itself, starting from the place where water first leaves it. Until the measurement is finished, the lake level stays and the removed volume accumulates.
+- The new level is applied to the water at most four times per second and when it changes by at least 1 cm.
+- A lake never rises above its original level.
+- The surface shader lowers the drawn level of up to 16 lakes.
+
+A sea, number 0, never changes its level.
+
+## Saving the water
+
+Neither the terrain edits nor the water are saved with the scene. A game that saves its world stores both itself.
+
+| Method | Description |
+|---|---|
+| `String SaveState()` | The water of the simulation (loaded and unloaded blocks), the state of lakes of finite volume and flying drops, as a base64 string. |
+| `bool LoadState(const String&in)` | Replaces the water of the simulation, the lakes and the drops with a saved state. All water blocks are loaded again. Returns `false` and changes nothing if the data is corrupted. |
+
+Other water is not saved: it is computed again from the terrain and the water level shader.
+
+:::caution
+Load the water state on top of the same terrain edits it was saved with. Apply the saved terrain edits first, then call `LoadState`. Otherwise the saved water ends up inside the ground or hanging over pits that do not exist.
+:::
+
+```angelscript title="WaterSave.as"
+class WaterSave : ScriptBehaviour
+{
+    EntityRef<GameObject> terrain;
+
+    private WaterSystem@ m_water;
+    private Input@ m_input;
+    private String m_state;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+
+        GameObject@ terrainObject = terrain.get();
+        if (terrainObject !is null)
+            terrainObject.GetComponent(@m_water);
+    }
+
+    void Update(float dt)
+    {
+        if (m_water is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::F5))
+            m_state = m_water.SaveState();
+
+        if (m_input.GetKeyDown(KeyCode::F9) && !m_state.empty())
+            m_water.LoadState(m_state);
+    }
+}
+```
+
+Write the string into your own save file to keep it between sessions.
+
+## Debugging
+
+These methods return text for the log:
+
+| Method | Content |
+|---|---|
+| `GetLakesInfo()` | Every lake: original level, removed volume, lowering and the state of the measurement of its bed. |
+| `GetSimulationInfo()` | Active simulated blocks and the cell with the strongest flow in each. |
+| `GetBlockInfo(position)` | Flags of the water block at a world position and of its neighbors. |
+| `GetActiveBlocksCount()`, `GetStoredBlocksCount()`, `GetProjectilesCount()` | Simulated blocks that are awake, unloaded blocks with stored water, flying drops. |
+
+Next: [Rendering](../rendering/).

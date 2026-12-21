@@ -1,0 +1,135 @@
+---
+title: Replication
+description: What the engine sends for networked objects, who simulates physical bodies, zones of interest and replicated fields.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Replication keeps the copies of a networked object in step with its owner. The engine sends the state of the object by itself; the rest of the object's data goes through replicated fields.
+
+## The state of an object
+
+The owner sends, **Send Rate** times per second:
+
+- the global position and rotation of the object with the **NetworkObject**;
+- the linear and angular velocity of its **Rigidbody3D**, if the body is dynamic.
+
+The other participants show the object **Interpolation Delay** seconds in the past and interpolate between the two nearest received states. A larger delay hides lost and late states, a smaller one shows the object closer to its real position.
+
+States go over the unreliable channel: lost ones are skipped, and states that arrive out of order are dropped.
+
+Nothing else is sent automatically. Transforms of child objects, animation states, the health of a character and similar data need replicated fields or messages.
+
+Positions are sent in coordinates that do not depend on floating origin shifts of each process. In a scene with celestial bodies they are sent relative to the reference body, so participants on a rotating planet see the same place.
+
+## Physics
+
+Each physical body is simulated by one participant, the owner of its object.
+
+- On the other participants the **Rigidbody3D** of the object becomes kinematic and follows the received states. Characters still collide with it.
+- When the object becomes yours, the body gets back its own **Is Kinematic** setting and continues with the last received velocity.
+- Objects of players are simulated by their players.
+- Shared scene objects are simulated by the player who is near them, chosen by zones (below). At the start of the session they belong to the server until the zones assign them. When no player is near, nobody simulates the object and it stands still for everyone.
+
+Make the bodies of networked objects dynamic or kinematic as they would be in a single-player game: the engine switches them for the copies itself.
+
+### Pushing objects of other players
+
+A **CharacterController** cannot move a kinematic body, so a character that walks into a body of another owner does not push it directly. The push goes to the server instead:
+
+- if the object is a shared scene object, the server gives the zone cell with it to the pushing player, who then simulates these objects without waiting for the network;
+- otherwise the server forwards the push to the owner, who accelerates the body as a local character would.
+
+After the owner of an object changes, pushes of other players cannot take it away for one second, so two players pushing the same crate do not pass it back and forth.
+
+## Zones and interest
+
+The server splits the world into cubic cells and uses the player characters (objects with **Is Observer**) to decide two things:
+
+- **who simulates** the shared objects of a cell: a player whose character is within **Zone Radius** cells. The previous owner keeps the cell while they stay near; otherwise the nearest player gets it;
+- **who receives** the states of an object: players whose characters are within **Interest Radius** cells. An object with a prefab is created for a player when it enters this area and removed when it leaves it. A player stops receiving an object one cell later than they started, so an object on the border does not appear and disappear all the time.
+
+Players without any observer object receive all objects.
+
+These fields are on the **NetworkSession**; the values of the server are used.
+
+| Field | Meaning |
+|---|---|
+| **Zone Size** | Size of a zone cell, in meters. Objects of one cell are simulated by one player. 32 by default |
+| **Zone Radius** | A player gets zones within this many cells around their characters. 1 by default |
+| **Interest Radius** | A player receives states of objects within this many zone cells around their characters. Not less than **Zone Radius**. 4 by default |
+
+## Replicated fields
+
+A field of a script with the `[replicated]` tag is sent from the owner of the object to the others:
+
+```angelscript
+[replicated] int health = 100;
+```
+
+- The script must be in a **Behaviour** on the same object as the **NetworkObject**.
+- The owner checks the fields together with its state and sends only the ones that changed, over the reliable channel. A player who starts receiving the object gets all current values at once.
+- Tags work only on public fields of engine types: numbers, `bool`, `String`, vectors and the like, not your own script classes.
+- A change made by a participant who is not the owner is not sent anywhere, and the next change of the owner overwrites it.
+
+A field is identified by the class of its component, the position of the component among components of the same class on this object, and the name of the field. Every participant needs the same components in the same order on the object. A value that cannot be applied, for example because the component is missing, is skipped with the warning `replicated property ... is not applied` in the log.
+
+In C++ components and C++ scripts the same tag is written in the property comment: `/// @property @replicated`. After a received value is applied, the property gets the same change notification as after an edit in the Inspector.
+
+### Example: a shared door
+
+The door is a shared scene object. Its root does not move; a child object `Hinge` turns, and each participant turns it from the replicated `isOpen`.
+
+```angelscript title="Door.as"
+class Door : ScriptBehaviour
+{
+    [replicated] bool isOpen = false;
+
+    EntityRef<GameObject> hinge;
+    float openAngle = 90.0f;
+    float speed = 120.0f;
+
+    private NetworkObject@ m_network;
+    private float m_angle = 0.0f;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_network);
+    }
+
+    void Toggle()
+    {
+        if (m_network is null || m_network.IsMine())
+            isOpen = !isOpen;
+    }
+
+    void Update(float dt)
+    {
+        GameObject@ hingeObject = hinge.get();
+        if (hingeObject is null)
+            return;
+
+        float target = isOpen ? openAngle : 0.0f;
+        m_angle += Math::Clamp(target - m_angle, -speed * dt, speed * dt);
+        hingeObject.GetTransform().SetRotationXYZ(0.0f, m_angle, 0.0f);
+    }
+}
+```
+
+<Steps>
+
+1. Create the door object with a child `Hinge` that holds the model and the collider.
+
+2. Add a **NetworkObject** to the door with an empty **Prefab**, and a **Behaviour** with `Door`. Drag `Hinge` onto the **Hinge** field.
+
+3. Save the scene, so that **Scene Id** is stored.
+
+</Steps>
+
+Do not move the root of a networked object from a script on the participants who do not own it: the received states put it back every frame. Animate child objects instead, as the door does.
+
+`Toggle()` works only for the owner of the door. The next page shows how other players ask the owner to open it.
+
+Next: [Messages and game time](../messages/).

@@ -1,0 +1,95 @@
+---
+title: Water rendering
+description: The water surface, the mesh of simulated water, drops, the underwater view and the material parameters of the water shaders.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Water is drawn by four kinds of objects, each with its own material in **WaterSystem**:
+
+| Object | Material field | Shader |
+|---|---|---|
+| Surface rings around the camera | **Surface Material** | your shader that includes `Engine/Shaders/Water/water-surface.srsl`, `meshMode` = 0 |
+| Mesh of simulated water | **Mesh Material** | the same shader, `meshMode` = 1 |
+| Flying drops | **Drop Material** | the same shader, `meshMode` = 2 |
+| Volume around the camera under water | **Underwater Material** | `Engine/Shaders/Water/water-underwater.srsl` |
+
+## Set up the materials
+
+<Steps>
+
+1. Write the surface shader with the `waterSurface` function, see [The surface function](../lakes-and-simulation/#the-surface-function).
+
+2. Create a material for the surface, pick your shader in **Shader** and set the parameters. See [Materials](../../rendering/materials/) for creating material assets.
+
+3. Create a second material with the same shader and `meshMode` = 1, and pick it in **Mesh Material**. Without it there is no mesh of simulated water and no splashes.
+
+4. Optionally create a third one with `meshMode` = 2 for **Drop Material**. Without it drops use **Mesh Material**.
+
+5. Create a material with the shader `Engine/Shaders/Water/water-underwater.srsl` and pick it in **Underwater Material**.
+
+</Steps>
+
+The water objects get the layers of **Surface Layer** and **Underwater Layer**: **Water** and **Underwater** by default. Both are semi-transparent layers of `Engine/Configs/Layers.sras`, drawn after volumetric effects, **Underwater** after **Water**. Keep these layers: with another layer the water shaders do not get the scene depth they need. See [render layers](../../rendering/overview/#render-layers).
+
+## The surface
+
+**Water Surface** is a ring mesh around the observer. The shader moves every vertex to the water level, so the mesh follows the level of every water body, seas on a spherical planet included. **Surface Rings**, **Surface Segments**, **Surface Inner Radius** and **Surface Distance** of **WaterSystem** set its detail and reach: rings grow geometrically from the inner radius to the distance.
+
+The surface shader reads the depth of the scene behind the water: it gives the color of shallow and deep water, the soft edge at the shore, the foam and the caustics on the bottom. It also applies the fog in front of the water itself.
+
+Where terrain edits were flooded, the surface takes the level from the flooding instead of the `waterSurface` function. This works on a spherical terrain only: in a flat world flooded holes are not shown by the surface rings. Simulated water is drawn by its mesh in both kinds of worlds when **Mesh Material** is set.
+
+### Surface parameters
+
+| Parameter | Meaning |
+|---|---|
+| `shallowColor`, `deepColor` | Color of light scattered by the water in the shallows and at depth. |
+| `absorption` | Attenuation of light in water, 1/m: how fast the water stops being transparent with depth. |
+| `deepDistance` | Thickness of water in meters at which the shallow color turns into the deep color. |
+| `waveLength`, `waveSteepness`, `waveSpeed` | Length of the largest wave in meters, its steepness at a wind of 5 m/s (a quarter of it in calm weather) and speed. |
+| `specularPower` | Sharpness of the sun highlight. |
+| `shoreFade` | Water depth in meters at which the edge at the shore becomes fully visible. |
+| `foamDistance`, `foamStrength` | Depth up to which foam is visible at the shore, and its amount. |
+| `causticStrength`, `causticScale` | Brightness and cell size in meters of the caustics on the bottom. |
+| `meshMode` | 0 — surface rings, 1 — mesh of simulated water, 2 — flying drop. |
+| `fallSpeed`, `fallFoam` | Falling water (`meshMode` 1): speed of the stripes in m/s and amount of foam. |
+| `flowPeriod`, `flowFoamSpeed`, `flowFoam` | Current (`meshMode` 1): how often ripples and foam drift anew in seconds, the speed in m/s at which current foam is full, and its amount. |
+| `farFadeStart`, `farFadeEnd`, `farFadeHeight` | Distance in meters over which the surface rings fade out; 0 shows them to the edge. Every meter of camera height counts as `farFadeHeight` meters of distance. |
+
+### Distant water
+
+Far away and from a great height the surface rings lose precision: the depth of the scene is stored with half precision, and over tens of kilometers its error is larger than the depth of the water. Volumetric clouds are drawn before the **Water** layer and do not cover it.
+
+Set `farFadeStart` and `farFadeEnd` so that the rings fade out before that, and draw distant seas in the material of the terrain itself.
+
+## Simulated water and drops
+
+With **Mesh Material** set, every simulated block with water gets a **Water Mesh**:
+
+- The meshes are rebuilt about five times per second; between rebuilds the vertices move smoothly from the old shape to the new one.
+- The level is smoothed between neighboring cells, so water on a slope does not look like stairs. Steps of the ground and the shore are not smoothed.
+- Water falling down a steep side is drawn as a stream with running stripes (`fallSpeed`, `fallFoam`).
+- Ripples and foam drift with the current (`flowPeriod`, `flowFoamSpeed`, `flowFoam`).
+- In simulated blocks the surface rings are cut away, so the mesh and the rings do not overlap.
+
+Flying drops are spheres of their volume, stretched along their velocity and merged when they touch. They use **Drop Material**, or **Mesh Material** when it is empty.
+
+## Under water
+
+When the camera of the observer is under water, or above the water closer than 0.5 m, **WaterSystem** enables **Water Volume**: a sphere around the camera with **Underwater Material**. It tints and dims the scene and the surface above the camera along the path of every ray in water, and adds caustics to the bottom. When the camera crosses the surface, water is drawn only below the water line, and the line itself is drawn as a thin film on the lens.
+
+| Parameter | Meaning |
+|---|---|
+| `scatterColor` | Color of light scattered by the water. |
+| `extinction` | Attenuation per color channel, 1/m. Red fades faster by default. |
+| `lightFalloff` | How much the lighting dims with the depth of the camera. |
+| `causticStrength`, `causticScale` | Caustics on the bottom, as in the surface shader. Use the same values in both materials so the pattern matches from above and from below. |
+| `waterLineWidth` | Width of the water line on the near plane, as a fraction of the distance to it. |
+| `waterLineColor` | Color of the water line. |
+
+A game reacts to the camera under water with `IsCameraUnderwater()`, for example to muffle sounds. It is true only when the camera itself is in the water, not when it is just above the surface. See [Interaction](../interaction/).
+
+Next: [Interaction](../interaction/).

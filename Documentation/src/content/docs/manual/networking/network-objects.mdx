@@ -1,0 +1,128 @@
+---
+title: Networked objects
+description: The NetworkObject component, player objects created from a prefab, shared scene objects and ownership.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+An object with a **NetworkObject** component exists for every participant of the session. Its owner simulates it and sends its state; the others show a copy that follows these states.
+
+## The NetworkObject component
+
+| Field | Meaning |
+|---|---|
+| **Prefab** | The prefab that other participants create for this object. Empty for a shared scene object |
+| **Send Rate** | How many times per second the owner sends the state. 20 by default |
+| **Interpolation Delay** | Others show the object this many seconds in the past, to interpolate between received states. 0.1 by default |
+| **Scene Id** | Read-only. The network id of an object without a prefab, the same for everyone who loaded this scene. Assigned by the editor |
+| **Is Observer** | The owner is present near this object: the server gives the simulation of nearby objects to them. Turn it on for player characters |
+
+Put the component on the root object: the state is the transform of the object with the **NetworkObject**, and replicated fields are read from the components of this object.
+
+## Two kinds of objects
+
+| | With **Prefab** | Without **Prefab** |
+|---|---|---|
+| Typical use | A player character, an object a player creates | A door, a lever, a crate placed in the level |
+| Who has it | The process that created it; the others get a copy from **Prefab** | Everyone who loaded the scene file |
+| How it is matched | The client session announces it after connecting | By **Scene Id** |
+| Owner | The player who created it | The player near it, chosen by the server, or nobody |
+
+## Player objects
+
+The object of a player usually exists in two forms: the full one with a camera, input and movement scripts for its own player, and a light one for everyone else.
+
+<Steps>
+
+1. Make the full player prefab, for example `MyGame/Prefabs/Player.prefab`: model, **CharacterController**, camera, input and movement scripts.
+
+2. Make a prefab of the remote view, for example `MyGame/Prefabs/RemotePlayer.prefab`: the same model and collider, without a camera and without input or movement scripts. Scripts that only show things (animation from replicated fields, a name above the head) can stay.
+
+3. Add a **NetworkObject** to the root of `Player.prefab`, set **Prefab** to `MyGame/Prefabs/RemotePlayer.prefab` and turn on **Is Observer**.
+
+4. Create the player in each process: place it in the scene, or create it from a script with `Scene.InstanceFromFile` (see [Prefabs](../../scenes/prefabs/)).
+
+</Steps>
+
+When the client session is connected, it announces the object to the server. The server creates `RemotePlayer.prefab` for the other players at the position of the object, and from then on the copies follow it.
+
+Because the copies are made from another prefab, the scripts of the full player do not check who owns them: they exist only for their own player. If one prefab is used for everyone (**Prefab** points to the prefab itself), every script that reads input or moves the camera must check `IsMine()`.
+
+The lifetime of the copies:
+
+- a copy appears for a player when the object enters the player's interest area and is removed when it leaves it, see [Zones and interest](../replication/#zones-and-interest);
+- when a player disconnects, all their objects with a prefab are removed for everyone;
+- when a session stops, the copies it created are destroyed, and its own objects are no longer networked.
+
+:::caution
+Objects with a prefab are announced only by a client session. In a process that runs only a server, such objects are not sent to anyone. In the host's process, its client from `ConnectLocal` announces them, and they belong to the host's player.
+:::
+
+## Shared scene objects
+
+A shared object is a part of the level that every participant loads from the scene file.
+
+<Steps>
+
+1. Place the object in the scene and add a **NetworkObject**. Leave **Prefab** empty.
+
+2. The editor assigns **Scene Id** as soon as the component is enabled outside of play mode.
+
+3. Save the scene. Every participant must load this saved file.
+
+</Steps>
+
+If the scene is not saved after the component was added, another process does not find the object with this id. A duplicated object gets a new **Scene Id**, so copies in one scene never collide.
+
+When a client connects, it compares its shared objects with the server's ones and writes a warning to the log on a mismatch:
+
+- `the scene differs from the server's one: N shared objects of the server are missing here, M are unknown to the server`;
+- `N network objects without a prefab have no scene id, save the scene in the editor`.
+
+Objects that did not match are not linked: each process simulates its own copy.
+
+## Ownership
+
+| Method of `NetworkObject` | Returns |
+|---|---|
+| `IsMine()` | This process controls the object: the object is not networked, belongs to the player of this process or to the server of this process |
+| `IsNetworked()` | The object is in a running session |
+| `GetOwner()` | The player number of the owner; 0 — the server or not networked |
+| `HasOwner()` | `false` when nobody simulates the object: it stands still for everyone |
+| `IsSceneObject()` | A shared object with a **Scene Id** and without a **Prefab** |
+| `IsObserver()` | **Is Observer** is on |
+
+Only the owner changes the object. On the other participants, the position and replicated fields of the object are overwritten by the owner's states, so changes made there do not last. To change an object you do not own, send a message to its owner, see [Requests to the owner](../messages/#requests-to-the-owner).
+
+```angelscript title="PlayerInput.as"
+class PlayerInput : ScriptBehaviour
+{
+    private NetworkObject@ m_network;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_network);
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        if (m_network !is null && !m_network.IsMine())
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::Space))
+            Jump();
+    }
+
+    void Jump()
+    {
+    }
+}
+```
+
+The owner of an object can change while the game runs: shared objects move between players, and shared objects of a disconnected player have no owner until another player comes near. Check `IsMine()` when you act, not once in `Awake`.
+
+Next: [Replication](../replication/).

@@ -1,0 +1,174 @@
+---
+title: Grass and surface objects
+description: Grass of the terrain, objects that bend it, and placing trees, rocks and bushes on the surface with layers and rules.
+sidebar:
+  order: 4
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Grass and objects on the surface are not placed by hand. They are generated for each chunk from its surface, its ground materials and a seed, so they follow the terrain everywhere, also after a deformation. Nothing of them is saved: the same settings always give the same result.
+
+Placement uses a grid in world space. A blade or an object belongs to a cell of the grid, not to a chunk, so it does not move sideways when its chunk changes the level of detail; only its height follows the new surface.
+
+## Grass
+
+**Grass** of the **Terrain** component is set in the prefab. Choose **(nullptr)** in its dropdown to remove grass, or turn off **Enabled**.
+
+**Render Mode** selects how grass is drawn:
+
+- **Blades**: each blade is geometry, with **Material** `Engine/Materials/terrain-grass.mat`.
+- **Cards**: tufts of 1 to 4 textured quads, many times fewer instances and vertices. It needs a **Cards Material** with the shader `Engine/Shaders/terrain-grass-cards.srsl` and a texture atlas in `cardsTexture`: the atlas is a grid of `cardAtlasColumns` × `cardAtlasRows` cells, with grass in the cells from `grassCardFirst` (`grassCardCount` of them) and flowers from `flowerCardFirst`.
+
+Changing **Render Mode** regenerates all grass.
+
+### Where grass grows
+
+| Field (group **Placement**) | Default | Description |
+|---|---|---|
+| **Density**, **Cards Density** | 60, 4 | Blades or tufts per square meter of horizontal surface. |
+| **Slope Min**, **Slope Max** | 0.55, 0.8 | Steepness as dot(normal, up): no grass below **Slope Min**, full density above **Slope Max**. |
+| **Allowed Materials** | 0 | Ground materials grass grows on. Empty: any material. |
+| **Material Weight Density** | on | Density follows the share of allowed materials at the point. |
+| **Material Weight Threshold** | 0.1 | No grass where the share of allowed materials is lower. |
+| **Noise Scale**, **Noise Threshold**, **Noise Contrast**, **Detail Noise Scale** | | Bald patches from noise. A higher **Noise Threshold** gives more patches. |
+| **Seed** | 1337 | Changes the pattern. |
+
+The **Variation** group (**Clump Size**, **Dry Noise Scale**, **Color Noise Scale**) sets clumps with a shared height and tint, dry patches and color noise. These fields apply when grass is regenerated.
+
+### Distance and detail
+
+Grass grows on chunks up to the level of detail **Max Terrain Lod** (0 by default). A LOD 0 chunk is visible only up to about **Chunk Size** × 2 × **Split Distance**, so grass further away than that needs **Max Terrain Lod** 1 or 2.
+
+| Field (group **LOD**) | Default | Description |
+|---|---|---|
+| **Full Density Distance** | 12 | Full density up to this distance in meters. |
+| **Max Distance** | 140 | No grass further away. |
+| **Falloff**, **Min Keep** | 1.6, 0.04 | Between the two distances the share of blades falls along a curve with the power **Falloff**, but not below **Min Keep**. |
+| **Density Scale** | 1 | Share of blades that is drawn, for a quality setting. Changes without regeneration. |
+| **Segments**, **Low Segments**, **Far Segments** | 5, 2, 1 | Segments of a blade near, beyond **Segments Lod Distance** (25 m) and beyond **Far Segments Lod Distance** (60 m). |
+| **Card Quads**, **Low Card Quads**, **Far Card Quads** | 3, 2, 1 | The same for tufts in **Cards** mode. A single quad turns to the camera. |
+| **Curved Cards** | off | Bends the quads of a tuft so it looks full from above. Twice as many triangles. |
+
+Change **Density Scale** in noticeable steps, not every frame: each change recomputes the detail of all grass cells.
+
+At the far edge blades sink into the ground and their color goes to `farColor` of the grass material. Set `farColor` to the tone of the ground under the grass, otherwise the edge of the grass is visible at any distance.
+
+The **Render** group: **Cast Shadows** (off; works only when shadow cascades are drawn without instancing), **Frustum Culling** and **Cull Margin Degrees**. **Total Instances** and **Drawn Instances** in **Stats** are read-only counters.
+
+The look of the blades (height, width, colors, wind, translucency) is set by the parameters of the grass material. A project shader can change grass by place and time: define `TERRAIN_GRASS_CUSTOM_SEASON` with the functions `vec4 terrainGrassSeason(vec3 root)` (x: height multiplier, y: dryness 0..1) and `vec3 terrainGrassColor(vec3 color, float t, vec4 season)` before including `Engine/Shaders/terrain-grass.srsl` or `terrain-grass-cards.srsl`.
+
+### Bending grass
+
+Add a **TerrainGrassBender** component (category **World**) to a player, an NPC, a vehicle or a rolling rock. Grass parts around it and slowly stands up again after it leaves.
+
+| Field | Default | Description |
+|---|---|---|
+| **Radius** | 0.5 | Radius in meters. |
+| **Strength** | 1 | 0 to 1. |
+| **Offset** | 0, 0, 0 | Offset of the bending point from the object, for example down to the feet. |
+| **Trail** | on | Leave a trail of bent grass. |
+| **Trail Duration** | 12 | Seconds until the grass stands up again. |
+| **Trail Length** | 25 | Maximum trail length in meters; older parts vanish at once. |
+
+The **Bending** group of **Grass** has **Trail Spacing** (0.3 m between trail points) and **Bend Max Distance** (40 m: benders further from the camera are ignored). At most 256 bending points are used at the same time, benders and trail points together; the strongest and nearest win. Benders work in the editor too.
+
+## Surface objects
+
+**Scatter** places trees, rocks, bushes and other models on the surface. Instances are drawn with instancing, with levels of detail and culling. To add it, choose **TerrainScatter** in the dropdown of the **Scatter** field.
+
+<Steps>
+
+1. In **Layers** press **Add** and choose **TerrainScatterLayer**. A layer is one kind of object: big trees, bushes, small stones.
+
+2. In the **Prototypes** of the layer add a **TerrainScatterPrototype** for each variant of the object. Set **Mesh** (a `glb`, `fbx`, `obj`, `blend` or `dae` file).
+
+3. Add one **Parts** entry per mesh of the model: **Mesh Id** (the number of the mesh in the file, in the order of materials) and a **Material**. The material must use an instanced shader, such as `Engine/Shaders/standard-instanced.srsl`.
+
+4. Add at least one entry to **Lods**: **Max Distance** (the level is drawn up to this distance), **Simplify Ratio** (share of triangles kept, 1: original mesh) and **Cast Shadows**. Levels go by increasing **Max Distance**.
+
+5. Add **Rules** to the layer to choose where it grows, then press **Regenerate**.
+
+</Steps>
+
+A prototype without a mesh, parts or levels is not drawn. For trees that sway in the wind, use the **HAS_WIND** define in the materials; bark and leaves of one tree need the same wind parameters, otherwise they come apart.
+
+### Layer fields
+
+| Field | Default | Description |
+|---|---|---|
+| **Name**, **Enabled** | | Name used by scripts; turning a layer off. |
+| **Interactive** | off | Objects of the layer get ids and can be found and replaced by scripts, see below. |
+| **Spacing** | 8 | Cell size of the grid in meters: at most one object per cell. |
+| **Density** | 0.5 | Probability of an object in a cell, before the rules. |
+| **Seed** | 1 | Changes the pattern. |
+| **Max Terrain Lod** | 4 | Chunks of a coarser level of detail do not get objects of this layer. Use a low value for small things. |
+| **Clearance** | 0 | Free radius in meters: no object of this layer closer to objects of previous layers or of this layer. |
+| **Align To Normal** | 0 | 0: the object stands along world up (trees); 1: along the surface normal (rocks). |
+| **Random Yaw**, **Scale Min**, **Scale Max** | on, 0.8, 1.2 | Random rotation around up and random scale. |
+| **Embed** | 0.2 | How deep the object sinks into the ground, in meters, so it does not hang in the air on slopes. |
+
+Layers are processed in order: put large objects first and give the following layers a **Clearance**, then bushes do not grow inside trunks. A prototype has its own **Weight** (relative frequency in the layer), **Scale** and **Vertical Offset** (for models whose origin is not at the base).
+
+### Rules
+
+The rules of a layer multiply: an object appears only where all of them allow it. Without rules the layer grows everywhere.
+
+| Rule | Fields | Allows objects |
+|---|---|---|
+| **TerrainScatterRuleSlope** | **Min**, **Max**, **Fade** | Where dot(normal, up) is in [**Min**, **Max**]: 1 is horizontal, 0 is a vertical wall. |
+| **TerrainScatterRuleHeight** | **Min**, **Max**, **Fade** | At heights in [**Min**, **Max**] meters: Y in a flat world, distance to the center on a sphere. |
+| **TerrainScatterRuleMaterial** | **Materials**, **Threshold**, **Fade** | Where the share of the listed ground materials reaches **Threshold**. |
+| **TerrainScatterRuleNoise** | **Frequency**, **Octaves**, **Threshold**, **Fade**, **Invert**, **Seed** | In patches of noise: forests, glades. **Frequency** is 1 / patch size in meters. **Invert** gives the opposite patches of a layer with the same **Seed**. |
+
+**Fade** is the width of the soft transition at the borders. Every rule has **Enabled**.
+
+Changes to the set of layers, prototypes, levels or parts regenerate the objects by themselves. After changing rules, densities or seeds press **Regenerate** on **Scatter**.
+
+The **Render** group of **Scatter**: **Rebuild Distance** (4 m: the visible set is rebuilt when the camera moves further), **Frustum Culling**, **Cull Margin Degrees** (35: a margin that keeps shadows of objects just outside the view) and **Max Instances Per Chunk**.
+
+### Interactive objects in scripts
+
+Objects of an **Interactive** layer can be found, cut down or replaced. Their id is built from the layer name and the grid cell, so it is unique in the layer and is the same on every computer that sees the same surface. All positions are in terrain coordinates (`Terrain.ToTerrainSpace`).
+
+| `TerrainScatter` method | What it does |
+|---|---|
+| `FindInstances(instances, min, max)` | Fills `instances` with the shown objects of interactive layers with a position in [`min`, `max`). |
+| `GetInstancesRevision()` | Changes whenever the result of `FindInstances` could change. |
+| `SetOverride(min, max, instances)` | In the box, objects of interactive layers are taken from `instances` instead of being generated. A generated object with an id from any override is hidden too. |
+| `RemoveOverride(min, max)`, `ClearOverrides()` | Remove overrides. |
+| `FindLayer(name)`, `FindPrototype(layer, name)` | Index by name, −1 if there is none. |
+| `ChangePrototype(instance, prototype)` | The same object with another prototype of its layer, at the same place and with the same random scale. |
+
+Replacing a tree near a point with a stump: the layer has a prototype named `Stump` with **Weight** 0, so generation never picks it, but overrides can use it.
+
+```angelscript
+void CutTree(Terrain@ terrain, const FVector3&in worldPosition)
+{
+    TerrainScatter@ scatter = terrain.scatter;
+    int layer = scatter.FindLayer("Trees");
+    int stump = scatter.FindPrototype(layer, "Stump");
+    if (layer < 0 || stump < 0)
+        return;
+
+    FVector3 center = terrain.ToTerrainSpace(worldPosition);
+    FVector3 min = center - FVector3(2.0f, 2.0f, 2.0f);
+    FVector3 max = center + FVector3(2.0f, 2.0f, 2.0f);
+
+    Vector<TerrainScatterInstance> instances;
+    scatter.FindInstances(instances, min, max);
+    for (uint i = 0; i < instances.size(); ++i)
+    {
+        if (instances[i].layer == layer)
+            instances.set(i, scatter.ChangePrototype(instances[i], stump));
+    }
+
+    scatter.SetOverride(min, max, instances);
+}
+```
+
+Overrides stay until they are removed, also when chunks are regenerated, but they are not saved with the scene: store them in your save. They refer to layers and prototypes by index, so set them again after reordering layers.
+
+:::caution[Multiplayer]
+Grass and the candidate cells are the same on every computer. Objects are placed on the mesh built by the GPU, so near the border of a rule or a cell an object can exist on one computer and be missing on another. When objects matter for gameplay, let one side decide the set and send it to the others with `SetOverride`.
+:::

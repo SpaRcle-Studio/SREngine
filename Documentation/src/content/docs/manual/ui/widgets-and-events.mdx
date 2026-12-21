@@ -1,0 +1,211 @@
+---
+title: Widgets and events
+description: Buttons, toggles, sliders and input fields, their states and keyboard navigation, and how they call script methods.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Controls are components that react to the mouse, touch and keyboard: **UIButton**, **UIToggle**, **UISlider**, **UIInputField**, and the **Scroll Rect** and **Scroll Bar** described in [Layouts and scroll views](../layouts/#scroll-views). A control takes clicks inside the **TransformRect** of its object; what it looks like comes from **Sprite** and **TextMesh** components on the same object and its children.
+
+## Common fields
+
+Every control has these fields:
+
+| Field | Meaning |
+|---|---|
+| **State** | Current state, read only: `Idle`, `Hovered`, `Pressed`, `Selected` or `Disabled` |
+| **Interactable** | Off: the control ignores input and is in the `Disabled` state |
+| **Focusable** | The control can be selected with the keyboard and by a click |
+| **Modal** | While this control is active, only it and its children receive input, and <kbd>Esc</kbd> calls its **On Cancel Events** |
+| **Raycast Target** | Off: clicks pass through the control to what is under it |
+| **On Cancel Events** | Methods called on <kbd>Esc</kbd>, see below |
+| **Idle**, **Hovered**, **Pressed**, **Selected**, **Disabled** | Objects for each state. Only the object of the current state is enabled; leave a field empty if that state needs no look of its own |
+
+`Pressed` wins over `Hovered`, `Hovered` over `Selected`. `Selected` means the control has the keyboard focus.
+
+Put **Modal** on the background of a dialog: everything outside it stops reacting, and <kbd>Esc</kbd> can close it through **On Cancel Events**. While a modal control is active, `Scene::IsUIInputConsumed()` stays `true`.
+
+In scripts: `SetInteractable(bool)`, `IsInteractable()`, `GetState()`, and `Focus()` to give the control the keyboard focus.
+
+## Keyboard navigation
+
+| Key | Action |
+|---|---|
+| <kbd>Tab</kbd>, <kbd>Shift</kbd>+<kbd>Tab</kbd> | Focus the next or the previous focusable control |
+| Arrow keys | The focused slider or scroll bar changes its value; otherwise the focus moves to the next or previous control |
+| <kbd>Enter</kbd>, <kbd>Space</kbd> | Press the focused control: click a button, switch a toggle, start editing an input field |
+| <kbd>Esc</kbd> | Calls **On Cancel Events** of the active modal control |
+
+Controls are visited in the order of the hierarchy, sorted by their draw **Order**.
+
+## Events
+
+A field such as **On Click Events** is a list. Each item has two fields:
+
+| Field | Meaning |
+|---|---|
+| **Object** | The component that receives the call |
+| **Method** | The name of the method |
+
+When **Object** is a **Behaviour**, the method of its script is called. It must be `void` and take no parameters:
+
+```angelscript
+void OnPlay()
+```
+
+When **Object** is another component, its method without parameters and without a result is called; the methods available to scripts can be used, for example `Focus` of another control or `ActivateInput` of an input field.
+
+If the target or the method is not found, nothing is called and the engine log reports the method it expected.
+
+### Call a script method from a button
+
+<Steps>
+
+1. Add a **Behaviour** with your script to any object of the scene, for example to the canvas.
+
+2. Select the button and add an item to **On Click Events** of its **UIButton**.
+
+3. Drag the title of the **Behaviour** component from the Inspector onto the **Object** field of the item. To reach the button while dragging, hold the component over the button in the Hierarchy: it becomes selected and you can drop onto its field.
+
+4. Type the name of the method, for example `OnPlay`, in **Method**.
+
+5. Press **Play** and click the button.
+
+</Steps>
+
+Dragging the object itself from the Hierarchy puts its first component into **Object**, which is not always the **Behaviour**.
+
+### Set the receiver from a script
+
+A button inside a prefab that is placed several times gets new IDs for every copy, so a reference stored in the scene may point to the wrong copy. In such cases, connect the button from a script of the same prefab:
+
+```angelscript title="PauseMenu.as"
+class PauseMenu : ScriptBehaviour
+{
+    EntityRef<UIButton> resumeButton;
+    EntityRef<GameObject> panel;
+
+    void Awake()
+    {
+        UIButton@ button = resumeButton.get();
+        if (button !is null)
+            button.SetClickReceiver(gameObject.GetComponent("Behaviour"), "OnResume");
+    }
+
+    void OnResume()
+    {
+        GameObject@ panelObject = panel.get();
+        if (panelObject !is null)
+            panelObject.SetEnabled(false);
+    }
+}
+```
+
+`SetClickReceiver` replaces the whole **On Click Events** list with one receiver. `gameObject.GetComponent("Behaviour")` returns the first **Behaviour** of the object, so keep this script the only one on it. **UIInputField** has the same `SetSubmitReceiver` for **On Submit Events**.
+
+## UIButton
+
+`Engine/Prefabs/Button.prefab` (**Editor → UI → Button**) is a ready button: the **UIButton** on the root, the children **Idle**, **Hovered** and **Pressed** with a **Sprite** each, connected to the state fields, and a **Text** child with a **TextMesh** for the caption.
+
+| Field | Meaning |
+|---|---|
+| **On Click Events** | Methods called on a click |
+| **Left Click**, **Right Click**, **Middle Click** | Mouse buttons that click the button. Only the left one is on by default |
+
+A click is a press and a release over the same button, or <kbd>Enter</kbd> and <kbd>Space</kbd> while it is focused.
+
+## UIToggle
+
+A **UIToggle** is a button with an on/off value: a checkbox or a switch. It has all fields of **UIButton**, plus:
+
+| Field | Meaning |
+|---|---|
+| **Value** | Current value |
+| **Checkmark** | Object that is enabled while the value is on |
+| **On Value Changed** | Methods called when the value changes |
+
+A click switches the value, calls **On Value Changed**, then **On Click Events**. `SetValue(bool)` from a script also calls **On Value Changed**, if the value really changes; `GetValue()` reads it.
+
+There is no radio button component. For a group where only one option is on, call a script method from **On Value Changed** of each toggle and turn the other toggles off with `SetValue(false)`.
+
+## UISlider
+
+A **UISlider** picks a number in a range by dragging a handle.
+
+| Field | Meaning |
+|---|---|
+| **Value** | Current value, kept within the range |
+| **Min Value**, **Max Value** | Range, 0 to 1 by default |
+| **Keyboard Step** | How much an arrow key changes the value |
+| **Whole Numbers** | The value is rounded; arrow keys change it by 1 |
+| **Vertical** | The slider runs from bottom to top instead of left to right |
+| **Reverse** | The direction is reversed |
+| **Handle** | Child object that moves along the slider. Its anchors are set from the value |
+| **On Value Changed** | Methods called when the value changes |
+
+A press anywhere on the slider moves the handle there. `SetValue(float)` and `GetValue()` work from scripts; `SetValue` also calls **On Value Changed** when the value changes.
+
+```angelscript title="VolumeSlider.as"
+class VolumeSlider : ScriptBehaviour
+{
+    EntityRef<UISlider> slider;
+    float volume = 1.0f;
+
+    void OnVolumeChanged()
+    {
+        UISlider@ control = slider.get();
+        if (control !is null)
+            volume = control.GetValue();
+    }
+}
+```
+
+## UIInputField
+
+A **UIInputField** edits one line of text. **Editor → UI** has no item for it: create a **Sprite** object, add a **UIInputField**, add a child with a **TextMesh** and point **Text Component** to it.
+
+| Field | Meaning |
+|---|---|
+| **Text** | Current value |
+| **Text Component** | **TextMesh** or **Text** that shows the value |
+| **Placeholder** | Object enabled while the value is empty and the field is not being edited, for a hint such as "Enter name" |
+| **Max Length** | Maximum length in bytes of UTF-8, 256 by default. A Cyrillic letter takes two bytes |
+| **Deactivate On Submit** | Stop editing after <kbd>Enter</kbd> |
+| **Caret Blink Period** | Caret blink period in seconds; 0 turns blinking off |
+| **On Submit Events** | Methods called on <kbd>Enter</kbd> while editing |
+| **On Value Changed Events** | Methods called on every edit made by the player, not by `SetText` |
+
+Editing starts with a click on the field, with <kbd>Enter</kbd> or <kbd>Space</kbd> while it is focused, or with `ActivateInput()`. It stops with <kbd>Esc</kbd> (which also calls **On Cancel Events**), with a click outside the field, with <kbd>Enter</kbd> when **Deactivate On Submit** is on, and with `DeactivateInput()`. While editing, <kbd>Backspace</kbd>, <kbd>Delete</kbd>, the left and right arrows, <kbd>Home</kbd> and <kbd>End</kbd> work, and held keys repeat.
+
+:::caution[The keyboard belongs to the field while editing]
+During editing, `GetKey`, `GetKeyDown` and `GetKeyUp` of `Input` return `false` for every key, so the game does not move the player while the name is typed. `IsKeyboardCaptured()` tells that this is the case. A script that must still react to keys reads them with `GetKeyDownRaw` and `GetKeyRaw`, and typed characters with `GetTextInput()`.
+:::
+
+```angelscript title="NameEntry.as"
+class NameEntry : ScriptBehaviour
+{
+    EntityRef<UIInputField> nameField;
+    String playerName;
+
+    void OnNameSubmitted()
+    {
+        UIInputField@ field = nameField.get();
+        if (field is null)
+            return;
+
+        String value = field.GetText().Trim();
+        if (!value.empty())
+            playerName = value;
+    }
+}
+```
+
+`SetText(String)` and `GetText()` set and read the value; `IsEditing()` tells whether the field is being edited.
+
+## UICursor
+
+A **UICursor** on an object with a **Sprite** turns the sprite into the mouse cursor: while the mouse is over the game view, the system cursor is hidden and the sprite follows the mouse; outside it, the sprite is hidden. Make the object a direct child of the canvas with **Middle Center** anchors and give it the highest **Order**, so it is drawn above everything. The pivot is the hot spot of the cursor, for example `0, 1` for an arrow that points from the top left corner.
+
+Next: [Text and sprites](../text-and-sprites/).

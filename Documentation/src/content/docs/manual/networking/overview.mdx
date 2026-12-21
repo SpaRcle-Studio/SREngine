@@ -1,0 +1,156 @@
+---
+title: Networking overview
+description: How multiplayer works in SpaRcle Engine, how to host and join a game and which versions must match.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+SpaRcle Engine has built-in client-server multiplayer. One process runs the server, players connect to it, and clients exchange data only with the server, never with each other. Networked objects of the scene are replicated automatically; scripts add replicated fields and their own messages.
+
+## Components
+
+Both components are in the **Network** category of the add component menu in the Inspector.
+
+| Component | What it does |
+|---|---|
+| **NetworkSession** | A server or a client. Hosts a game or connects to one, replicates the networked objects of its scene, carries script messages and the game time. |
+| **NetworkObject** | Makes an object exist for every participant. Its owner sends its position and replicated fields, the others show it. See [Networked objects](../network-objects/). |
+
+A session works while its component is enabled, and only with the objects of its own scene. Disabling or destroying the component stops the session.
+
+## The model
+
+- Every networked object is simulated by exactly one participant, its **owner**. The others receive its states and show it.
+- Each client gets a **player number** from the server after connecting: `GetLocalPlayer()`. The server itself has number 0. On the server, the connection of a client has the same number as its player.
+- Objects of players are owned by their players. Shared objects of the scene are given by the server to a player who is near them, see [Replication](../replication/).
+- The server decides who owns what and forwards states between clients. It does not forward script messages by itself: a server script decides what to send further, see [Messages and game time](../messages/).
+- Game time (`GameClock`) is driven by the server.
+
+## Transport
+
+Remote connections use TCP for reliable messages and UDP on the **same port number** for the unreliable channel. Open both TCP and UDP for the game port in the firewall. If UDP datagrams do not get through, the unreliable messages go over TCP, and the game keeps working with a higher delay.
+
+| Channel | What goes over it |
+|---|---|
+| Reliable, ordered | Script messages, appearance and removal of objects, owner changes, replicated fields, game time |
+| Unreliable | States of objects: position, rotation and velocities. A lost state is skipped, the next one replaces it |
+
+Connections inside one process (`HostLocal`, `ConnectLocal`) do not use sockets.
+
+A server accepts up to 64 connections; further players are refused. An attempt to connect gives up after 5 seconds, and a connection that is silent for 10 seconds is dropped.
+
+## Hosting and connecting
+
+`NetworkSession` methods, available from scripts:
+
+| Method | What it does |
+|---|---|
+| `Host(port)` | Starts a server for remote players and for `ConnectLocal` with the same port |
+| `HostLocal(port)` | Starts a server only for `ConnectLocal` in this process, without an open port: single-player with the same code |
+| `Connect(address, port)` | Connects to a remote server. Asynchronous: the result is seen later by `IsConnected()` or `GetDisconnectReason()` |
+| `ConnectLocal(port)` | Connects to a server started by `Host` or `HostLocal` in this same process |
+| `Stop()` | Ends the session |
+
+A session is either a server or a client. Calling `Host` or `Connect` on a running session fails with an error in the log: call `Stop()` first.
+
+### A host who plays
+
+A server session has no player of its own: the objects of players are announced by client sessions. A host who plays therefore runs two sessions in one scene: a server with `Host` and a client with `ConnectLocal` to the same port. The host's client is a player like any other, but its objects are not created twice: they are already in the scene.
+
+<Steps>
+
+1. Create two empty objects in the scene, for example `Server` and `Client`, and add a **NetworkSession** to each.
+
+2. Create a script that starts the sessions, add it with a **Behaviour** to any object, and drag `Server` and `Client` onto its fields.
+
+3. Call its methods from UI buttons or from your own code.
+
+</Steps>
+
+```angelscript title="NetworkMenu.as"
+class NetworkMenu : ScriptBehaviour
+{
+    EntityRef<GameObject> serverObject;
+    EntityRef<GameObject> clientObject;
+    String address = "127.0.0.1";
+    int port = 27015;
+
+    private NetworkSession@ m_server;
+    private NetworkSession@ m_client;
+
+    void Awake()
+    {
+        @m_server = FindSession(serverObject.get());
+        @m_client = FindSession(clientObject.get());
+    }
+
+    NetworkSession@ FindSession(GameObject@ object)
+    {
+        NetworkSession@ session;
+        if (object !is null)
+            object.GetComponent(@session);
+        return session;
+    }
+
+    void HostGame()
+    {
+        if (m_server.Host(uint16(port)))
+            m_client.ConnectLocal(uint16(port));
+    }
+
+    void PlayAlone()
+    {
+        if (m_server.HostLocal(uint16(port)))
+            m_client.ConnectLocal(uint16(port));
+    }
+
+    void JoinGame()
+    {
+        m_client.Connect(address, uint16(port));
+    }
+
+    void Leave()
+    {
+        m_client.Stop();
+        m_server.Stop();
+    }
+}
+```
+
+Until a session connects, every networked object belongs to this process, so the same scene and scripts also work without a network.
+
+### Connection state
+
+| Method | Returns |
+|---|---|
+| `GetRole()` | `NetworkRole::None`, `NetworkRole::Client` or `NetworkRole::ListenServer` |
+| `IsServer()`, `IsClient()` | The role of the session |
+| `IsConnected()` | A client is connected to its server; for a server — it is running |
+| `GetPeersCount()` | On the server — the number of clients; on a client — 1 when connected |
+| `GetLocalPlayer()` | The player number of this client; 0 until the server assigns it, and on the server |
+| `GetRoundTripTime()` | Time to the server and back in seconds; 0 on the server |
+| `GetDisconnectReason()` | Why the last client session ended; empty if it did not end |
+
+When a client loses its server, its session stops by itself. The reasons:
+
+| Reason | Meaning |
+|---|---|
+| `Remote` | The other side closed the connection |
+| `Refused` | The server is not reachable or refused the connection, for example because it is full |
+| `Timeout` | The server did not answer in time |
+| `VersionMismatch` | The versions of the sides differ, see below |
+| `Error` | The connection broke |
+
+## Network versions
+
+Two sides connect only when all of these match:
+
+- the version of the engine's network format;
+- **Network Version** of the game in **File → Project → Project Settings** (`networkVersion` in `.srproject`, 1 by default);
+- the set of loaded mods with their versions.
+
+Otherwise the connection is refused with `VersionMismatch`. Increase **Network Version** when you change the game's network data incompatibly: the fields of message classes, the names or types of replicated fields, the components of networked prefabs.
+
+Next: [Networked objects](../network-objects/).

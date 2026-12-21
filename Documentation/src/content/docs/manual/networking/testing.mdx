@@ -1,0 +1,114 @@
+---
+title: Testing multiplayer
+description: Simulating a bad network, watching traffic and zones, running several game instances and automated network tests.
+sidebar:
+  order: 5
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+On one computer connections are almost instant and never lose anything. Test with a simulated bad network and several running instances before you trust that the game works over the internet.
+
+## A simulated bad network
+
+`SetSimulatedNetwork(latency, jitter, lossRate)` of a **NetworkSession** delays and loses messages of its connections:
+
+| Parameter | Meaning |
+|---|---|
+| `latency` | Delay in each direction, in seconds. The round trip grows by twice this value |
+| `jitter` | Random deviation of the delay in both directions, in seconds |
+| `lossRate` | Share of lost messages in each direction, from 0 to 1. Only the unreliable channel loses messages: object states |
+
+Reliable messages are delayed but never lost and never overtake each other. The settings apply to the current and all future connections of the session and stay when the session is restarted. `GetSimulatedLatency()`, `GetSimulatedJitter()` and `GetSimulatedLossRate()` return the current values. With all three at zero, the network is not changed.
+
+The conditions are set from a script. A small debug behaviour on the object with the session lets you change them in the Inspector:
+
+```angelscript title="NetworkConditions.as"
+class NetworkConditions : ScriptBehaviour
+{
+    float latency = 0.1f;
+    float jitter = 0.02f;
+    float lossRate = 0.05f;
+    bool drawZones = false;
+
+    void Start()
+    {
+        NetworkSession@ session;
+        if (!gameObject.GetComponent(@session))
+            return;
+
+        session.SetSimulatedNetwork(latency, jitter, lossRate);
+        session.SetDrawZones(drawZones);
+    }
+}
+```
+
+Set the conditions on the client sessions: a delay set on both sides adds up.
+
+## Traffic and connection
+
+| Method of `NetworkSession` | Returns |
+|---|---|
+| `GetRoundTripTime()` | Time to the server and back in seconds, including the simulated delay |
+| `GetSentBytesPerSecond()`, `GetReceivedBytesPerSecond()` | Traffic of the session's messages over the last second, without transport headers |
+| `GetSentMessagesPerSecond()`, `GetReceivedMessagesPerSecond()` | Number of messages over the last second |
+| `IsUnreliableOverDatagrams()` | On a client: object states go over UDP. `false` means UDP does not get through and states go over TCP |
+
+The traffic grows with the number of networked objects, their **Send Rate** and the number of players who receive them. Lower **Send Rate** for objects that move slowly, and keep **Interest Radius** no larger than the game needs.
+
+## Drawing zones
+
+`SetDrawZones(true)` on a client session draws the zone cells that hold shared objects, colored by their owner, and the interest area of the player's own character. The cells are drawn with the zone settings of this session: keep them equal to the server's ones.
+
+## Running several instances
+
+Run the server and the clients as separate processes on one computer:
+
+<Steps>
+
+1. Start the first instance from the editor or as an exported game and host a game in it.
+
+2. Start more instances of the engine with the project and its scene:
+
+   ```bat
+   SREngine.exe MyGame/.srproject --run-scene MyGame/Scenes/Main.scene
+   ```
+
+   Exported builds of the game can also be started several times.
+
+3. Connect them to `127.0.0.1` and the port of the host.
+
+</Steps>
+
+Arguments that start with `+` are startup commands of the game console. If your game has console commands to host and join, pass them, for example `+connect 127.0.0.1 27015`.
+
+Every instance writes its own log. Messages of the session to look for:
+
+| Log message | Meaning |
+|---|---|
+| `connecting to ...`, `hosting on port ...` | The session started |
+| `connection N is established`, `connection N is closed: Reason` | A connection opened or closed, with the reason |
+| `joined as player N` | The client got its player number |
+| `the scene differs from the server's one ...` | Shared objects do not match: a scene was not saved or different scenes are loaded |
+| `failed to instance "..."` | The **Prefab** of a networked object cannot be created on this participant |
+| `replicated property ... is not applied` | A replicated field has no matching component on this participant |
+| `connection N sent an invalid message` | A broken or incompatible message; the server disconnects such a client |
+
+## Automated network tests
+
+Automation scenario tests start several engines (a host and clients), drive them with console commands and virtual input, wait for game states and take screenshots. A network scenario launches one engine that hosts and another that connects, then checks that both see the same result:
+
+```python
+@scenario(timeout=420, tags=["network"], project="C:/Work/MyGame/.srproject", scene="MyGame/Scenes/Main.scene")
+def DoorIsShared(session):
+    host = session.Launch("host", commands=["host 27015"])
+    host.WaitFlag("player.spawned", timeout=180)
+    client = session.Launch("client", commands=["connect 127.0.0.1 27015"])
+    client.WaitFlag("player.spawned", timeout=180)
+
+    session.Step("the host opens the door")
+    host.Console("door open")
+    session.Eventually(lambda: "open" in client.Console("door state"), timeout=20, message="the client does not see the open door")
+```
+
+Here `host`, `connect` and `door` are console commands of the game, and `player.spawned` is a flag the game sets. See [Automation](../../../guides/automation/) for the client, the scenario framework and how to run the tests.

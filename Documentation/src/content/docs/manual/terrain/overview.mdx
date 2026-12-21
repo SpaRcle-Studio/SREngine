@@ -1,0 +1,120 @@
+---
+title: Terrain overview
+description: How the procedural voxel terrain of SpaRcle Engine is added to a scene, split into chunks and levels of detail, and given collision.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The terrain of SpaRcle Engine is a voxel volume, not a height map. A compute shader computes a density at each point of a grid, and the marching cubes algorithm turns the boundary between ground and air into a mesh. Overhangs, caves and round planets are possible, and scripts can dig and add ground while the game runs.
+
+The world is endless: the terrain is built in chunks around the camera, with less detail further away. Nothing of the surface is stored in the scene; it is computed from the density shader and its parameters each time.
+
+## Adding a terrain
+
+<Steps>
+
+1. Open a scene and choose **Editor → World → Terrain** in the menu bar.
+
+2. The engine instantiates the prefab `Engine/Prefabs/Terrain.prefab`: as a child of the object selected in the Hierarchy, or at the root of the scene when nothing is selected. Usually the terrain is a root object.
+
+3. Chunks start to appear around the Scene window camera at once, without **Play**.
+
+</Steps>
+
+The prefab contains:
+
+- **Terrain** — the object with the **Terrain** component.
+  - **Chunk Proto** — a disabled template of a chunk: **ProceduralMesh** with the terrain material, a static **Rigidbody3D** and a **CollisionShape** of type **TriangleMesh3D**.
+  - **Pool** — the parent of the chunk objects.
+
+Each chunk with geometry gets a copy of **Chunk Proto** under **Pool**. Change the material, layer and components on **Chunk Proto**, not on the chunks: chunk objects under **Pool** are created at run time and are not saved with the scene.
+
+The position of **Pool** is the origin of the terrain coordinates. Move the terrain by moving the **Terrain** object; keep the rotation and scale of **Terrain** and **Pool** at their defaults, the terrain only takes their position into account.
+
+## The Terrain component
+
+| Field | What it sets |
+|---|---|
+| **Shape** group | Flat world or a spherical planet, see [Shape and generation](../generation/). |
+| **Camera** | The camera the terrain is built around. Empty: the editor camera in edit mode, the game camera in play mode. |
+| **Chunk Data Generator** | How the content of a chunk is computed: **TerrainChunkDataMarchingCubesGenerator**, with the density shader and its parameters. |
+| **Chunk Generator** | How chunks are laid out around the camera: **TerrainChunkCubeGenerator**, with levels of detail, distances and per-frame budgets. |
+| **Grass** | Optional grass system, set in the prefab. See [Grass and surface objects](../grass-and-scatter/). |
+| **Scatter** | Optional trees, rocks and bushes. Empty in the prefab: choose **TerrainScatter** in its dropdown to add it. |
+
+**Chunk Data Generator**, **Chunk Generator**, **Grass** and **Scatter** are objects inside the component. Their fields are shown when you unfold them; the dropdown next to each one changes its type. **Grass** and **Scatter** can also be cleared with **(nullptr)**.
+
+## Chunks and levels of detail
+
+A chunk of the most detailed level (LOD 0) is a cube of **Chunk Size** meters, 30 by default. Its grid has **Density Count Axis** points per side (32 by default); the two outer points are shared with the neighbours, so a chunk has **Density Count Axis** − 2 voxels per side. One voxel is **Chunk Scale** meters.
+
+Keep **Chunk Size** equal to (**Density Count Axis** − 2) × **Chunk Scale**. The default values give 1-meter voxels.
+
+Chunks form an octree. A node of level L covers 2<sup>L</sup> × 2<sup>L</sup> × 2<sup>L</sup> chunks of LOD 0 with one mesh of the same grid size, so its voxels are 2<sup>L</sup> times larger. A node splits into eight smaller nodes while the camera is closer than the size of the node times **Split Distance**. With the default values LOD 0 is visible up to about 90 meters.
+
+The fields of **Chunk Generator**:
+
+| Field | Default | Description |
+|---|---|---|
+| **Lod Levels** | 3 | Number of detail levels. A root node is 2<sup>Lod Levels</sup> chunks wide. |
+| **Split Distance** | 1.5 | A node splits while the camera is closer than node size × this value. Larger: more detail further away, more chunks. |
+| **Root Radius** | 2, 1, 2 | How many root nodes are loaded around the camera in each direction. |
+| **Min Height**, **Max Height** | −2, 3 | No chunks below and above these heights, in LOD 0 chunks. Work only with **Use Height Limits**. |
+| **Use Height Limits** | on | Turn off for planets. |
+| **Draw Distance** | 0 | Maximum distance of chunks in meters. 0: the far plane of the camera. It is never larger than the far plane. |
+| **Physics Distance** | 1 | Collision is built for LOD 0 chunks within this many chunks of the camera chunk. |
+| **Chunks Per Frame** | 1 | Maximum number of chunk generations started per frame. |
+| **Generation Budget Ms** | 0 | Time budget for starting generations per frame. 0: exactly **Chunks Per Frame**. |
+| **Max Physics Builds Per Frame** | 1 | How many chunk collisions can be built per frame. |
+| **Rebuild Threshold** | 0.25 | The octree is rebuilt when the camera moves by this share of a chunk. |
+| **Replace Delay Frames** | 2 | How many frames an old chunk stays visible after its replacement is ready. |
+
+The fields **Observer Chunk Position**, **Active Chunks Count** and **Chunks With Object Count** are read-only statistics.
+
+When the camera moves, a chunk of one level is replaced by chunks of another. The old chunk stays visible until all chunks that replace it are generated and drawn, so no holes appear. Gaps between neighbours of different levels are covered by skirts, strips along the chunk border; **Skirt Depth** of **Chunk Data Generator** sets their depth in voxels.
+
+## Generation and performance
+
+Chunks are generated on the GPU in the background. The fields of **Chunk Data Generator** limit the work:
+
+| Field | Default | Description |
+|---|---|---|
+| **Max Generations In Flight** | 16 | How many chunks can be generated on the GPU at the same time. |
+| **Finish Budget Ms** | 4 | Time per frame for finishing ready chunks on the CPU (reading the result, normals, skirts, grass). At least one chunk is finished each frame. 0: no limit. |
+| **Density Count Axis** | 32 | Grid points per chunk side. More: finer surface, slower generation. |
+| **Vertex Hash Table Size** | 800000 | Must be at least 3 × **Density Count Axis**<sup>3</sup>. |
+
+On graphics APIs without asynchronous compute (WebGPU) generation runs synchronously in the frame.
+
+If the terrain loads too slowly when the camera flies fast, raise **Chunks Per Frame** or set a **Generation Budget Ms**. If frames hitch while chunks load, lower **Finish Budget Ms**.
+
+## The terrain in the editor
+
+The terrain works without **Play**: chunks, grass and surface objects are built around the camera of the Scene window, so you see the world while you place objects. In play mode the terrain is built around the game camera, even when the Scene window stays open. Set **Camera** to build it around a specific camera.
+
+What does not happen in edit mode:
+
+- collision is not created, because physics bodies exist only while the scene plays;
+- deformations from scripts are not made, because scripts do not run. Deformations are never saved with the scene.
+
+## Collision
+
+Chunks get collision from the **Rigidbody3D** and **CollisionShape** of **Chunk Proto**. Collision is built lazily:
+
+- only for LOD 0 chunks within **Physics Distance** chunks of the chunk where the camera is, along each axis;
+- only while the scene plays;
+- at most **Max Physics Builds Per Frame** chunks per frame.
+
+The collision mesh is a simplified copy of the visible mesh: **Collision Simplify Ratio** of **Chunk Data Generator** (0.25) is the share of triangles that is kept, **Collision Simplify Error** is the allowed deviation. While a chunk is replaced after a level change or a deformation, the old chunk keeps its collision until the new collision is ready, so bodies do not fall through.
+
+:::caution[No ground far from the camera]
+Away from the camera there is no collision at all. A dynamic body further than **Physics Distance** chunks from the camera falls through the ground, and raycasts do not hit the terrain there. Keep physics objects near the camera, freeze them while they are far, or raise **Physics Distance**.
+:::
+
+Raycasts and contacts with the terrain work like with any static triangle mesh, see [Collisions and raycasts](../../physics/collisions-and-raycasts/).
+
+Water on the terrain is a separate system, see [Water](../../water/overview/).
+
+Next: [Shape and generation](../generation/).
