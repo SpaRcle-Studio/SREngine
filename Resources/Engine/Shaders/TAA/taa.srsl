@@ -1,0 +1,169 @@
+ShaderType PostProcessing;
+
+PolygonMode Fill;
+CullMode Back;
+DepthCompare LessOrEqual;
+PrimitiveTopology TriangleList;
+BlendEnabled false;
+DepthWrite false;
+DepthTest false;
+
+// Временное сглаживание (TemporalAAPass). Resolve: текущий кадр SceneColor смешивается с историей,
+// перепроецированной по векторам движения; историю ограничивает разброс цветов соседей (variance clipping в YCoCg).
+// SR_TAA_COPY_HISTORY: результат переносится в буфер истории для следующего кадра.
+
+// x - доля текущего кадра в покое, y - при быстром движении, z - 1 / смещение (px) максимальной доли, w = 1 - сброс истории
+[[uniform(SHARED)]] vec4 taaParams;
+// x - вклад покрытия полупрозрачных объектов в долю текущего кадра, y - gamma ограничения истории
+[[uniform(SHARED)]] vec4 taaReactive;
+
+[[shared]] vec2 uv;
+
+#define USE_COLOR_INDEX_0
+
+#ifdef SR_TAA_COPY_HISTORY
+    [[uniform]] sampler2D taaResolveMap;
+
+    void fragment() {
+        COLOR_INDEX_0 = textureLod(taaResolveMap, uv, 0.0);
+    }
+#else
+    [[uniform]] sampler2D sceneColorMap;
+    [[uniform]] sampler2D historyMap;
+    [[uniform]] sampler2D positionMap;
+    [[uniform]] sampler2D coverageMap;
+
+    #ifdef SR_MOTION_VECTORS_BUFFER
+        [[uniform]] sampler2D motionVectorsMap;
+    #endif
+
+    #ifdef SR_TRANSPARENT_BUFFER
+        [[uniform]] sampler2D transparentMap;
+    #endif
+
+    #include <Engine/Shaders/Common/gbuffer.srsl>
+
+    vec3 rgbToYCoCg(vec3 c) {
+        return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25)));
+    }
+
+    vec3 yCoCgToRgb(vec3 c) {
+        return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+    }
+
+    float taaSceneDistance(vec2 coord) {
+        float coverage = textureLod(coverageMap, coord, 0.0).r;
+        return gbufferDistance(textureLod(positionMap, coord, 0.0), coverage);
+    }
+
+    // Catmull-Rom 4x4 вручную: сэмплеры кадровых буферов NEAREST
+    vec3 sampleHistory(vec2 coord) {
+        vec2 size = vec2(textureSize(historyMap, 0));
+        vec2 pixel = coord * size - 0.5;
+        vec2 base = floor(pixel);
+        vec2 f = pixel - base;
+
+        vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+        vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+        vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+        vec2 w3 = f * f * (-0.5 + 0.5 * f);
+
+        vec3 result = vec3(0.0);
+        float weightSum = 0.0;
+
+        for (int y = 0; y < 4; y++) {
+            float wy = w0.y;
+            if (y == 1) { wy = w1.y; }
+            if (y == 2) { wy = w2.y; }
+            if (y == 3) { wy = w3.y; }
+            for (int x = 0; x < 4; x++) {
+                float wx = w0.x;
+                if (x == 1) { wx = w1.x; }
+                if (x == 2) { wx = w2.x; }
+                if (x == 3) { wx = w3.x; }
+
+                vec2 sampleUV = (base + vec2(float(x) - 1.0, float(y) - 1.0) + 0.5) / size;
+                result += textureLod(historyMap, sampleUV, 0.0).rgb * (wx * wy);
+                weightSum += wx * wy;
+            }
+        }
+
+        return max(result / max(weightSum, 1e-4), vec3(0.0));
+    }
+
+    // История вне коробки допустимых цветов сдвигается к её центру до границы
+    vec3 clipHistory(vec3 history, vec3 boxMin, vec3 boxMax) {
+        vec3 center = 0.5 * (boxMax + boxMin);
+        vec3 extent = 0.5 * (boxMax - boxMin) + vec3(1e-5);
+        vec3 offset = history - center;
+        vec3 unit = abs(offset / extent);
+        float maxUnit = max(unit.x, max(unit.y, unit.z));
+        if (maxUnit > 1.0) {
+            return center + offset / maxUnit;
+        }
+        return history;
+    }
+
+    void fragment() {
+        vec2 texel = 1.0 / vec2(textureSize(sceneColorMap, 0));
+
+        vec3 current = rgbToYCoCg(max(textureLod(sceneColorMap, uv, 0.0).rgb, vec3(0.0)));
+
+        // вектор берётся с ближайшей поверхности окна 3x3: иначе на силуэте объект тянет за собой фон
+        vec3 moment1 = vec3(0.0);
+        vec3 moment2 = vec3(0.0);
+        vec2 closestUV = uv;
+        float closestDistance = 1e7;
+
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                vec2 coord = uv + vec2(float(x), float(y)) * texel;
+                vec3 neighbour = rgbToYCoCg(max(textureLod(sceneColorMap, coord, 0.0).rgb, vec3(0.0)));
+                moment1 += neighbour;
+                moment2 += neighbour * neighbour;
+
+                float distance = taaSceneDistance(coord);
+                if (distance < closestDistance) {
+                    closestDistance = distance;
+                    closestUV = coord;
+                }
+            }
+        }
+
+        moment1 /= 9.0;
+        moment2 /= 9.0;
+        vec3 sigma = sqrt(max(moment2 - moment1 * moment1, vec3(0.0))) * taaReactive.y;
+
+        vec2 motion = vec2(0.0);
+    #ifdef SR_MOTION_VECTORS_BUFFER
+        motion = textureLod(motionVectorsMap, closestUV, 0.0).rg;
+    #endif
+
+        vec2 historyUV = uv + motion;
+        float motionPixels = length(motion / texel);
+        float currentWeight = mix(taaParams.x, taaParams.y, clamp(motionPixels * taaParams.z, 0.0, 1.0));
+
+    #ifdef SR_TRANSPARENT_BUFFER
+        currentWeight = max(currentWeight, textureLod(transparentMap, uv, 0.0).a * taaReactive.x);
+    #endif
+
+        bool isHistoryOutside = historyUV.x < 0.0 || historyUV.y < 0.0 || historyUV.x > 1.0 || historyUV.y > 1.0;
+        if (taaParams.w > 0.5 || isHistoryOutside) {
+            currentWeight = 1.0;
+        }
+
+        vec3 history = clipHistory(rgbToYCoCg(sampleHistory(historyUV)), moment1 - sigma, moment1 + sigma);
+
+        // веса по обратной яркости: яркие пиксели HDR не мерцают при смене джиттера
+        float currentLumaWeight = currentWeight / (1.0 + max(current.x, 0.0));
+        float historyLumaWeight = (1.0 - currentWeight) / (1.0 + max(history.x, 0.0));
+        vec3 result = (current * currentLumaWeight + history * historyLumaWeight) / max(currentLumaWeight + historyLumaWeight, 1e-5);
+
+        COLOR_INDEX_0 = vec4(clamp(yCoCgToRgb(result), vec3(0.0), vec3(65000.0)), 1.0);
+    }
+#endif
+
+void vertex() {
+    uv = vec2(float((int(VERTEX_INDEX) << 1) & 2), float(int(VERTEX_INDEX) & 2));
+    OUT_POSITION = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}
