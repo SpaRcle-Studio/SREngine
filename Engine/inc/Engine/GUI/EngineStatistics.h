@@ -9,12 +9,6 @@
 
 #include <Graphics/GUI/Widget.h>
 
-namespace SR_GRAPH_NS {
-    class IRenderTechnique;
-    class MeshDrawerPass;
-    class RenderQueue;
-}
-
 namespace EvoVulkan {
     struct SubmitInfo;
 }
@@ -40,15 +34,10 @@ namespace SR_CORE_NS::GUI {
         void StringAtoms();
 
         void DrawSubmitInfo(const EvoVulkan::SubmitInfo& submitInfo);
-        void DrawRenderTechnique(SR_GRAPH_NS::IRenderTechnique* pRenderTechnique);
-        void DrawMeshDrawerPass(SR_GRAPH_NS::MeshDrawerPass* pMeshDrawerPass);
-        void DrawRenderQueue(const SR_GRAPH_NS::RenderQueue* pRenderQueue);
 
     private:
         SR_HTYPES_NS::FastMemoryArray<float_t> m_framerateHistory;
-        SR_HTYPES_NS::FastMemoryArray<float_t> m_exposureHistory;
         static constexpr uint32_t m_framerateHistorySize = 1001;
-        static constexpr uint32_t m_exposureHistorySize = 1001;
 
         SR_UTILS_NS::String m_stringCache;
         bool m_showShaderMacros = false;

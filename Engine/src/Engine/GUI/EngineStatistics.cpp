@@ -37,7 +37,6 @@ namespace SR_CORE_GUI_NS {
         : SR_GRAPH_GUI_NS::Widget("Engine statistics")
     {
         m_framerateHistory.reserve(m_framerateHistorySize);
-        m_exposureHistory.reserve(m_exposureHistorySize);
     }
 
     void EngineStatistics::Draw() {
@@ -207,7 +206,6 @@ namespace SR_CORE_GUI_NS {
 
             auto&& framebuffers = pContext->GetFramebuffers();
             auto&& textures = pContext->GetTextures();
-            auto&& techniques = pContext->GetRenderTechniques();
             auto&& skyboxes = pContext->GetSkyboxes();
 
             if (SR_IMMEDIATE_GUI_NS::CollapsingHeader("Shaders")) {
@@ -301,24 +299,6 @@ namespace SR_CORE_GUI_NS {
 
                         SR_IMMEDIATE_GUI_NS::TableSetColumnIndex(0);
                         SR_IMMEDIATE_GUI_NS::Text("%s", pTexture->GetResourceId().c_str());
-                        SR_IMMEDIATE_GUI_NS::Separator();
-                    }
-
-                    SR_IMMEDIATE_GUI_NS::EndTable();
-                }
-            }
-
-            if (SR_IMMEDIATE_GUI_NS::CollapsingHeader("Render Techniques")) {
-                if (SR_IMMEDIATE_GUI_NS::BeginTable("##RenderTechniquesTable", 1)) {
-                    for (auto&& pRenderTechnique : techniques) {
-                        SR_IMMEDIATE_GUI_NS::TableNextRow();
-
-                        SR_IMMEDIATE_GUI_NS::TableSetColumnIndex(0);
-
-                        SR_IMMEDIATE_GUI_NS::Text("Technique: %s", pRenderTechnique->GetName().data());
-
-                        DrawRenderTechnique(const_cast<Graphics::IRenderTechnique *>(pRenderTechnique.Get()));
-
                         SR_IMMEDIATE_GUI_NS::Separator();
                     }
 
@@ -422,201 +402,6 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_IMMEDIATE_GUI_NS::Separator();*/
-    }
-
-    void EngineStatistics::DrawRenderTechnique(SR_GRAPH_NS::IRenderTechnique* pRenderTechnique) {
-        pRenderTechnique->ForEachPass([this](SR_GRAPH_NS::BasePass& pass) {
-            auto&& pMeshDrawerPass = dynamic_cast<SR_GRAPH_NS::MeshDrawerPass*>(&pass);
-            auto&& pFramebufferPass = dynamic_cast<SR_GRAPH_NS::FrameBufferPass*>(&pass);
-
-            SR_IMMEDIATE_GUI_NS::PushID((void*)&pass);
-
-            if (!pMeshDrawerPass && !pFramebufferPass) {
-                SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Text, SR_MATH_NS::FColor::Yellow());
-                SR_IMMEDIATE_GUI_NS::Dummy(10.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
-                SR_IMMEDIATE_GUI_NS::SameLine();
-                if (SR_IMMEDIATE_GUI_NS::CollapsingHeader(pass.GetPassName())) {
-                    SR_IMMEDIATE_GUI_NS::PopStyleColor();
-                    if (auto&& pAutoExposure = dynamic_cast<SR_GRAPH_NS::AutoExposurePass*>(&pass)) {
-                        auto&& exposure = pAutoExposure->GetExposure();
-                        SR_IMMEDIATE_GUI_NS::Text("Previous: %f | Current: %f", exposure.first, exposure.second);
-                        m_exposureHistory.push_back(exposure.first);
-                        if (m_exposureHistory.size() > m_exposureHistorySize) {
-                            m_exposureHistory.erase(m_exposureHistory.begin());
-                        }
-                        if (SR_IMMEDIATE_GUI_NS::BeginPlot("History")) {
-                            SR_IMMEDIATE_GUI_NS::PlotLine("Exposure", m_exposureHistory.data(), m_exposureHistory.size(), SR_IMMEDIATE_GUI_NS::ImmediateDataType::Float);
-                            SR_IMMEDIATE_GUI_NS::EndPlot();
-                        }
-                    }
-                }
-                else {
-                    SR_IMMEDIATE_GUI_NS::PopStyleColor();
-                }
-                SR_IMMEDIATE_GUI_NS::PopID();
-                return;
-            }
-
-            SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::Text, pFramebufferPass ? SR_MATH_NS::FColor::Cyan() : SR_MATH_NS::FColor::White());
-
-            SR_IMMEDIATE_GUI_NS::Dummy(10.f * SR_IMMEDIATE_GUI_NS::GetDpiScale());
-            SR_IMMEDIATE_GUI_NS::SameLine();
-
-            if (!SR_IMMEDIATE_GUI_NS::CollapsingHeader(pass.GetPassName())) {
-                SR_IMMEDIATE_GUI_NS::PopID();
-                SR_IMMEDIATE_GUI_NS::PopStyleColor();
-                return;
-            }
-            SR_IMMEDIATE_GUI_NS::PopStyleColor();
-
-            if (pMeshDrawerPass) {
-                DrawMeshDrawerPass(pMeshDrawerPass);
-            }
-
-            auto&& pFramebuffer = pFramebufferPass ? pFramebufferPass->GetFrameBuffer() : nullptr;
-            if (!pFramebuffer) {
-                SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor::Yellow(), "Framebuffer is nullptr!");
-                SR_IMMEDIATE_GUI_NS::PopID();
-                return;
-            }
-
-            if (pFramebuffer->GetArrayLayersCount() > 1) {
-                SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor::Yellow(), "Cannot display framebuffer with multiple layers!");
-                SR_IMMEDIATE_GUI_NS::Text("Array layers: %i", pFramebuffer->GetArrayLayersCount());
-                SR_IMMEDIATE_GUI_NS::PopID();
-                return;
-            }
-
-            for (uint32_t i = 0; i < pFramebuffer->GetColorLayersCount(); ++i) {
-                if (auto&& textureId = pFramebuffer->GetColorTexture(i, pFramebuffer->GetPipeline()->GetCurrentImageIndex()); textureId != SR_ID_INVALID) {
-                    auto&& pPipeline = GetContext()->GetPipeline();
-                    auto&& pDescriptor = pPipeline->GetOverlay(SR_GRAPH_NS::OverlayType::ImGui)->GetTextureDescriptorSet(textureId);
-                    SR_IMMEDIATE_GUI_NS::DrawTexture(pDescriptor, 256, false);
-                }
-                else {
-                    SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor::Yellow(), "Color texture %i is invalid!", i);
-                }
-            }
-
-            if (pFramebuffer->GetDepthAspect() == SR_GRAPH_NS::ImageAspect::Depth) {
-                for (uint32_t i = 0; i < pFramebuffer->GetLayersCount(); ++i) {
-                    if (auto&& textureId = pFramebuffer->GetDepthTexture(i, pFramebuffer->GetPipeline()->GetCurrentImageIndex()); textureId != SR_ID_INVALID) {
-                        auto&& pPipeline = GetContext()->GetPipeline();
-                        auto&& pDescriptor = pPipeline->GetOverlay(SR_GRAPH_NS::OverlayType::ImGui)->GetTextureDescriptorSet(textureId);
-                        SR_IMMEDIATE_GUI_NS::DrawTexture(pDescriptor, 256, false);
-                    }
-                    else {
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor::Yellow(), "Depth texture %i is invalid!", i);
-                    }
-                }
-            }
-
-            SR_IMMEDIATE_GUI_NS::PopID();
-            return;
-        });
-    }
-
-    void EngineStatistics::DrawMeshDrawerPass(SR_GRAPH_NS::MeshDrawerPass* pMeshDrawerPass) {
-        for (auto&& pRenderQueue : pMeshDrawerPass->GetRenderQueues()) {
-            DrawRenderQueue(pRenderQueue.Get());
-        }
-    }
-
-    void EngineStatistics::DrawRenderQueue(const SR_GRAPH_NS::RenderQueue* pRenderQueue) {
-        bool first = true;
-        uint32_t vbo = SR_ID_INVALID;
-        int64_t priority = 0;
-        const SR_GTYPES_NS::Shader* pShader = nullptr;
-
-        SR_IMMEDIATE_GUI_NS::Separator();
-        SR_IMMEDIATE_GUI_NS::Text("Queue:");
-
-        for (auto&& [layer, queue] : pRenderQueue->GetQueues()) {
-            SR_IMMEDIATE_GUI_NS::Text("* Layer: %s", layer.c_str());
-
-            for (auto&& meshInfo : queue) {
-                if (first || priority != meshInfo.priority) {
-                    priority = meshInfo.priority;
-                    SR_IMMEDIATE_GUI_NS::Text("\t* Priority: %lli", priority);
-                }
-
-                if (first || pShader != meshInfo.pShader) {
-                    pShader = meshInfo.pShader;
-                    if (meshInfo.pShader) {
-                        SR_IMMEDIATE_GUI_NS::Text("\t\t* Shader: %s", meshInfo.pShader->GetResourceId().c_str());
-                    }
-                    else {
-                        SR_IMMEDIATE_GUI_NS::Text("\t\t* Shader: [no shader]");
-                    }
-                }
-
-                if (first || vbo != meshInfo.vbo) {
-                    vbo = meshInfo.vbo == SR_GRAPH_NS::RenderQueue::NoVBO ? SR_ID_INVALID : meshInfo.vbo;
-                    SR_IMMEDIATE_GUI_NS::Text("\t\t\t* VBO: %i", vbo);
-                }
-
-                if (auto&& pObject = meshInfo.pObject) {
-                    SR_IMMEDIATE_GUI_NS::Text("\t\t\t\t* Scene object: %s", pObject->GetGameObject()->GetName().c_str());
-                }
-                else {
-                    SR_IMMEDIATE_GUI_NS::Text("\t\t\t\t* Geometry: Unknown");
-                    //SR_IMMEDIATE_GUI_NS::Text("\t\t\t\t* Geometry: %s", meshInfo.pMesh->GetMeshIdentifier().c_str());
-                }
-
-                SR_IMMEDIATE_GUI_NS::SameLine();
-                SR_IMMEDIATE_GUI_NS::Text(" : ");
-
-                const bool vboError = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_VBO_ERROR);
-                const bool shaderError = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_SHADER_ERROR);
-                const bool notRendered = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_NOT_RENDERED);
-                const bool waitRegister = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_WAIT_REGISTER);
-                const bool missingShader = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_MISSING_SHADER);
-                const bool invisible = SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_INVISIBLE);
-
-                if (vboError || shaderError || notRendered || waitRegister || missingShader || invisible) {
-                    if (vboError) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1, 0, 0, 1), "VBO error");
-                    }
-
-                    if (shaderError) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1, 0, 0, 1), "Shader error");
-                    }
-
-                    if (missingShader) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1, 0, 0, 1), "Missing shader");
-                    }
-
-                    if (notRendered) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.0f, 0.5f, 0.0f, 1.0f), "Not rendered");
-                    }
-
-                    if (waitRegister) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(0.5f, 0.5f, 0.0f, 1.0f), "Wait register");
-                    }
-
-                    if (invisible) {
-                        SR_IMMEDIATE_GUI_NS::SameLine();
-                        SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(0, 0, 1, 1), "Invisible");
-                    }
-                }
-                else if (SR_UTILS_NS::Math::IsMaskIncludedSubMask(meshInfo.state, SR_GRAPH_NS::RenderQueue::QUEUE_STATE_ERROR)) {
-                    SR_IMMEDIATE_GUI_NS::SameLine();
-                    SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1, 0, 1, 1), "Inactive");
-                }
-
-                if (meshInfo.state == SR_GRAPH_NS::RenderQueue::QUEUE_STATE_OK) {
-                    SR_IMMEDIATE_GUI_NS::SameLine();
-                    SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(0, 1, 0, 1), "Ok");
-                }
-
-                first = false;
-            }
-        }
     }
 
     void EngineStatistics::RenderStrategyPage() {

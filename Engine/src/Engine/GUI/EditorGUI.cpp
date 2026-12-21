@@ -86,8 +86,8 @@ namespace SR_CORE_GUI_NS {
         "AssetInspector", "TextureInspector", "RawMeshInspector"
     };
 
-    static const std::array<SR_UTILS_NS::StringAtom, 2> g_debugWindowWidgets = {
-        "EngineStatistics", "SoundDebug"
+    static const std::array<SR_UTILS_NS::StringAtom, 3> g_debugWindowWidgets = {
+        "EngineStatistics", "RenderDebugger", "SoundDebug"
     };
 
     /// Открываются из File/Tools/Help, в Window не дублируются
