@@ -1,0 +1,82 @@
+---
+title: Your first scene and script
+description: Create a scene, add an object and make it move with an AngelScript script.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+In this guide you create a scene with a cube and write a script that rotates it. You need an open project: see [Your first project](../first-project/).
+
+## Create a scene
+
+<Steps>
+
+1. Choose **File → New Scene**. The new scene already has a procedural sky with clouds and fog, the sun and the moon, a ground plane and a camera.
+
+2. The new scene is stored in the engine cache. Choose **File → Save As...** and save it into the project, for example as `Resources/MyGame/Scenes/Main.scene`.
+
+3. Open **File → Project → Project Settings** and pick this scene in **Main Scene**: the exported game starts with it.
+
+</Steps>
+
+## Add a cube
+
+<Steps>
+
+1. Choose **Editor → Instantiate → Cube**, or right-click the Hierarchy and choose the same item there.
+
+2. Move the cube above the ground with the gizmo in the Scene window, or set **Translation** in the Inspector, for example `0, 1, 0`.
+
+3. The cube has a **Rigidbody3D** component: physics would drop it and would fight a script that rotates it. Turn on **Is Kinematic** in it: the body then follows its transform.
+
+</Steps>
+
+## Write a script
+
+Scripts are `.as` files in AngelScript anywhere in `Resources`. Right-click the Assets window and choose **Open in native Explorer**, then create `Resources/MyGame/Scripts/Rotator.as` in any text editor:
+
+```angelscript title="Rotator.as"
+class Rotator : ScriptBehaviour
+{
+    float speed = 90.0f;
+
+    private Input@ m_input;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+    }
+
+    void Update(float dt)
+    {
+        if (m_input.GetKeyDown(KeyCode::Space))
+            speed = -speed;
+
+        transform.RotateXYZ(0.0f, speed * dt, 0.0f);
+    }
+}
+```
+
+The engine compiles the script as soon as the file is saved. Compilation errors go to the engine log.
+
+## Attach the script
+
+<Steps>
+
+1. Select the cube and right-click the empty space under its components in the Inspector. Find **Behaviour** and add it.
+
+2. In **Behaviour Name** choose **Rotator**. The **Speed** field of the script appears under it: you can change it here for this object.
+
+3. Press **Play** above the Hierarchy. The cube rotates; <kbd>Space</kbd> reverses the direction. Press **Play** again to stop.
+
+</Steps>
+
+## How it works
+
+- A class derived from `ScriptBehaviour` is a behaviour: the **Behaviour** component creates its instance on the object. Inside the class, `gameObject` and `transform` give the object and its transform.
+- The engine calls methods with exact signatures: `void Awake()`, `void Start()`, `void Update(float dt)`, `void FixedUpdate()`, `void OnEnable()`, `void OnDisable()`, `void OnDestroy()` and others. They run only while the scene plays.
+- Public fields of simple types are shown in the Inspector and saved with the scene.
+- When you save the script while the editor runs, it is reloaded: field values stay, `Awake` runs again, and handles to engine objects become `null`. That is why the script takes `Input` in `Awake`.
+- All available types and methods are listed in `Resources/as.predefined` of the project.
+
+Next: [Exporting a game](../exporting-a-game/).

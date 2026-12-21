@@ -1,0 +1,42 @@
+---
+title: Exporting a game
+description: Build a game for Windows, Linux, Android and the browser from the editor.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The editor exports a game without the editor for Windows, Linux, Android and the browser (WebGPU).
+Before exporting, choose the start scene: **Main Scene** in the project settings, see [Your first scene and script](../first-scene-and-script/).
+
+## Export
+
+<Steps>
+
+1. Choose **File → Build Game...**. The window keeps build profiles: each one has its own platforms and settings. **New** and **Delete** add and remove profiles.
+
+2. On the **Export** tab, check the **Project** section:
+   - **Name**, **Organization** and **Icon** — a square image from `Resources`, 512×512 or larger.
+   - **Output directory** — where the builds go, by default `Builds` inside the project folder.
+   - **Start scene** — the scene the game starts with.
+   - **Build type** — `Release` or `Debug`; **Desktop package** — a single executable (`Monolithic`) or a portable archive (`PortableZip`).
+
+3. In **Platforms**, select the platforms: **Windows**, **Linux**, **Browser / WebGPU**, **Android arm64-v8a**, **Android x86_64**.
+   For Android, set the **Package ID** in **Android package**, for example `com.studio.mygame`.
+
+4. Press **Export selected platforms**. Each platform is written to its own folder in the output directory.
+
+</Steps>
+
+The game runtime for each platform comes from the GitHub release of your editor version (the **GitHub build artifacts** section shows it). The first export of a platform downloads it into the cache, so it needs an internet connection; **Reinstall selected artifacts from GitHub** downloads it again.
+
+:::caution
+C++ scripts are not included in exported builds. Use AngelScript and Flux for the game logic you want to ship.
+:::
+
+## Run the build
+
+The **Run** tab starts the last exported build of the active profile:
+
+- **Run desktop build** — runs the game on this computer.
+- **Run browser build** — opens the web build in the browser. It needs **Web preview** in **Export → Advanced**.
+- Android — install Android support on the **Tools** tab first. Then choose a connected device or start the managed emulator and press **Install and run**. The **Logcat** tab shows the log of the device.
