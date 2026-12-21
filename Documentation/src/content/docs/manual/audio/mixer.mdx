@@ -1,0 +1,118 @@
+---
+title: Audio mixer
+description: Group sounds into mixer groups, control their volume and mute them, and set the master volume.
+sidebar:
+  order: 3
+---
+
+The **AudioMixer** controls volume above single sources: a master volume for all sound and named groups such as music, effects or voice. A volume slider in the settings menu of a game changes a group, not every source.
+
+The mixer is a global object, `AudioMixer::Instance()`. It exists for the whole run of the game and keeps its groups and volumes across scene changes.
+
+## Groups
+
+A group has four fields:
+
+| Field | Description |
+|---|---|
+| `name` | Unique name. Sources refer to the group by it. |
+| `parent` | Name of the parent group, or empty for a top-level group. |
+| `volume` | Volume from 0 to 1. Values outside are clamped. |
+| `muted` | Silences the group and all its child groups. |
+
+Groups form a tree. The volume of a group is multiplied by the volumes of all its parents, so turning down `Effects` also turns down its child `Footsteps`. A muted group, or a group with a muted parent, is silent.
+
+The final volume of a source is its own **Volume** × the volume of its group chain × the master volume. See [The final volume](../overview/#the-final-volume).
+
+## Route a source to a group
+
+Set the **Group** field of an **AudioSource** to the group name, or call `SetGroup` from a script:
+
+```angelscript
+m_source.SetGroup("Music");
+```
+
+An empty **Group** means no group: the source depends only on the master volume.
+
+Changes of a group's volume or mute apply at once to all sources in it, also to sounds that are already playing.
+
+:::caution[The group must exist before the source plays]
+Groups exist only after a script creates them. `Play()` of a source whose group does not exist fails with the error `unknown group` in the log, and `SetGroup` with an unknown name returns `false`. The **Group** field in the Inspector is not checked, so a typo shows up only when the sound does not play.
+
+A source with **Play On Enable** in the first scene can start before the script that creates the groups. For such sources turn **Play On Enable** off and call `Play()` after the groups are created.
+:::
+
+## Create the groups
+
+The editor has no mixer window, and groups are not saved to a file. Create them in a script when the game starts:
+
+```angelscript title="AudioSetup.as"
+class AudioSetup : ScriptBehaviour
+{
+    void Awake()
+    {
+        AddGroup("Music", "", 0.8f);
+        AddGroup("Effects", "", 1.0f);
+        AddGroup("Footsteps", "Effects", 0.6f);
+        AddGroup("Voice", "", 1.0f);
+    }
+
+    private void AddGroup(const String&in name, const String&in parent, float volume)
+    {
+        AudioMixer@ mixer = AudioMixer::Instance();
+        if (mixer.HasGroup(name))
+            return;
+
+        AudioMixerGroup group;
+        group.name = name;
+        group.parent = parent;
+        group.volume = volume;
+        mixer.AddGroup(group);
+    }
+}
+```
+
+The `HasGroup` check matters: groups outlive a reload of scripts and a change of scene, and `AddGroup` with a name that already exists fails with an error. Create a parent before its children: `AddGroup` fails if the parent does not exist.
+
+## Change volumes
+
+```angelscript
+AudioMixer@ mixer = AudioMixer::Instance();
+
+mixer.SetGroupVolume("Music", 0.5f);
+mixer.SetGroupMuted("Voice", true);
+mixer.SetMasterVolume(0.9f);
+```
+
+The mixer does not remember volumes between runs. Store the player's settings in the game's own save data and apply them after creating the groups.
+
+## Master volume and focus
+
+| Method | Description |
+|---|---|
+| `void SetMasterVolume(float)` | Volume of all sound, from 0 to 1. |
+| `void SetMuted(bool)` | Silences all sound. Sounds keep playing silently. |
+| `void SetPlayInBackground(bool)` | Keeps the sound audible when the game window loses focus or is minimized. Off by default: the game then goes silent. |
+
+The master volume and mute act on everything, also on sources without a group.
+
+## Methods
+
+All methods are listed under `class AudioMixer` in `Resources/as.predefined`.
+
+| Method | Description |
+|---|---|
+| `bool AddGroup(const AudioMixerGroup&in)` | Adds a group. Fails for an empty or existing name, an unknown parent or a non-finite volume. |
+| `bool RemoveGroup(const String&in)` | Removes a group. Fails if other groups have it as parent. |
+| `bool HasGroup(const String&in) const` | Whether the group exists. `true` for an empty name. |
+| `uint GetGroupCount() const`, `String GetGroupName(uint) const` | List the groups, for example to build a settings menu. |
+| `String GetGroupParent(const String&in) const` | Parent of a group. |
+| `bool SetGroupParent(const String&in, const String&in)` | Moves a group under another parent. Fails if this would make a cycle. |
+| `bool SetGroupVolume(const String&in, float)`, `float GetGroupVolume(const String&in) const` | Own volume of a group. |
+| `bool SetGroupMuted(const String&in, bool)`, `bool IsGroupMuted(const String&in) const` | Mute of a group. |
+| `float GetGain(const String&in) const` | The resulting volume of a group: own volume × parents' volumes, 0 if any of them is muted. |
+| `float GetMasterVolume() const`, `bool IsMuted() const`, `bool IsPlayInBackground() const` | Current master settings. |
+
+Methods that take an unknown group name write an error to the log and return `false`, 0 or an empty string.
+
+Next: [Audio from scripts](../scripting-audio/).

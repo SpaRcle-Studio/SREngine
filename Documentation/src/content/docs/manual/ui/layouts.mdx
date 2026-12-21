@@ -1,0 +1,144 @@
+---
+title: Layouts and scroll views
+description: Automatic placement of UI elements with layout groups, size fitters and layout elements, clipping with masks, and scrolling lists.
+sidebar:
+  order: 2
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+Layout components place and size the children of an object, so that lists, toolbars and grids follow their content and the screen size. They work like the auto layout of Unity UI.
+
+Layouts recalculate whenever an element, its text or its children change, in the editor as well. Children that are disabled, or that have a **LayoutElement** with **Ignore Layout**, are left out.
+
+## LayoutGroup
+
+A **LayoutGroup** arranges its children in a row or a column. **Editor → UI → Layouts** creates one for each direction.
+
+| Field | Meaning |
+|---|---|
+| **Direction** | `Horizontal` (a row) or `Vertical` (a column) |
+| **Child Align Horizontal** | `Left`, `Center` or `Right`: where the children go when they take less space than the group |
+| **Child Align Vertical** | `Upper`, `Middle` or `Lower` |
+| **Spacing** | Gap between neighbouring children |
+| **Padding Top**, **Padding Bottom**, **Padding Left**, **Padding Right** | Inner margins of the group |
+| **Control Child Width**, **Control Child Height** | The group sets the size of children from their minimum, preferred and flexible sizes. Off: children keep their own size and are only moved |
+| **Child Force Expand Width**, **Child Force Expand Height** | Extra space is shared between all children, even those that are not flexible |
+| **Child Scale Width**, **Child Scale Height** | The scale of children is taken into account in their size |
+| **Reverse Arrangement** | Children go in the opposite order |
+
+A typical vertical menu: **Direction** `Vertical`, **Control Child Width** and **Control Child Height** on, **Child Force Expand Height** off, buttons with a **LayoutElement** that sets **Preferred Height**.
+
+## GridLayoutGroup
+
+A **GridLayoutGroup** places children in cells of the same size: inventory slots, icon grids.
+
+| Field | Meaning |
+|---|---|
+| **Start Corner** | `UpperLeft`, `UpperRight`, `LowerLeft` or `LowerRight`: where the first child goes |
+| **Start Axis** | `Horizontal` fills rows first, `Vertical` columns first |
+| **Cell Size** | Size of every cell, 100×100 by default |
+| **Spacing** | Gaps between cells along X and Y |
+| **Constraint** | `Flexible` fits as many cells as the width allows, `FixedColumnCount` and `FixedRowCount` keep the number set in **Constraint Count** |
+| **Constraint Count** | Number of columns or rows for the fixed constraints |
+| **Padding Min**, **Padding Max** | Margins: **Padding Min** on the left and top, **Padding Max** on the right and bottom |
+| **Child Alignment** | Position of the block of cells when it is smaller than the group: 0–2 the top row (left, center, right), 3–5 the middle, 6–8 the bottom |
+
+The grid sets the size of every child to **Cell Size**.
+
+## LayoutElement
+
+A **LayoutElement** overrides the sizes that a group reads from an element. A value of `-1` means "not set": the size of the element's own content is used instead, for example of its text or sprite.
+
+| Field | Meaning |
+|---|---|
+| **Ignore Layout** | Groups skip this element; it keeps its own **TransformRect** |
+| **Min Width**, **Min Height** | The element never gets smaller |
+| **Preferred Width**, **Preferred Height** | The size the element gets when there is enough space |
+| **Flexible Width**, **Flexible Height** | Share of the remaining space; elements with 0 get none |
+| **Layout Priority** | When several components of one object report a size, for example a **LayoutElement** and a **TextMesh**, the value with the higher priority wins; with equal priority, the larger value |
+
+## ContentSizeFitter
+
+A **ContentSizeFitter** resizes its own object to its content: a label that grows with its text, a list that grows with its items.
+
+| Field | Values |
+|---|---|
+| **Horizontal Fit**, **Vertical Fit** | `Unconstrained` keeps the size, `MinSize` uses the minimum size of the content, `PreferredSize` its preferred size |
+
+Put it on an object with a **TextMesh** to fit the text, or next to a **LayoutGroup** to fit all children.
+
+## AspectRatioFitter
+
+An **AspectRatioFitter** keeps the proportions of its object.
+
+| Mode | Result |
+|---|---|
+| `None` | Does nothing |
+| `WidthControlsHeight` | The height follows the width |
+| `HeightControlsWidth` | The width follows the height |
+| `FitInParent` | The largest size that fits inside the parent, centered |
+| `EnvelopeParent` | The smallest size that covers the whole parent |
+
+**Aspect Ratio** is width divided by height. With `FitInParent` you can also set **Reference Size**: the element then keeps this size and is scaled to fit the parent, so its content scales with it.
+
+## RectMask2D
+
+A **RectMask2D** clips the drawing of all its children to the rectangle of its object. Clipped parts do not receive clicks either. It has no fields. Use it for the visible area of a scroll view and for panels whose content slides in.
+
+## Scroll views
+
+**Editor → UI → Scroll View** creates a scrolling list from `Engine/Prefabs/ScrollView.prefab`:
+
+<FileTree>
+
+- Scroll View — **Sprite** (background) and **Scroll Rect**
+  - Viewport — **RectMask2D**, the visible area
+    - Content — vertical **LayoutGroup** and **ContentSizeFitter** with **Vertical Fit** `PreferredSize`
+  - Scrollbar Horizontal — **Sprite** and **Scroll Bar**
+    - Sliding Area
+      - Handle — **Sprite**
+  - Scrollbar Vertical — **Sprite** and **Scroll Bar**
+    - Sliding Area
+      - Handle — **Sprite**
+
+</FileTree>
+
+Put the items of the list into **Content**. The content grows with them, and the scroll bars change the size of their handles to show how much of it is visible.
+
+### Scroll Rect
+
+| Field | Meaning |
+|---|---|
+| **Scroll Sensitivity** | How far one step of the mouse wheel scrolls, in fractions of the scrollable range |
+| **Horizontal**, **Vertical** | Directions in which the content can scroll |
+| **Content** | The object that moves |
+| **Viewport** | The visible area; the content is scrolled within its rectangle |
+| **Horizontal Scroll Bar**, **Vertical Scroll Bar** | Optional scroll bars that follow and control the position |
+
+The content scrolls with the mouse wheel over the list, by dragging it, and with the scroll bars. A press on a button inside the list that turns into a drag scrolls the list instead of clicking the button.
+
+In scripts, `SetNormalizedPosition(FVector2)` and `GetNormalizedPosition()` work with the position from 0 to 1 on each axis: `x` 0 is the left edge of the content, `y` 0 is its top. To scroll a list to the end after adding an item:
+
+```angelscript
+UIScrollRect@ scroll;
+if (gameObject.GetComponent(@scroll))
+    scroll.SetNormalizedPosition(FVector2(0.0f, 1.0f));
+```
+
+### Scroll Bar
+
+A **Scroll Bar** is a control in its own right and can be used without a scroll view, for example as a page indicator.
+
+| Field | Meaning |
+|---|---|
+| **Direction** | `LeftToRight`, `RightToLeft`, `BottomToTop` or `TopToBottom` |
+| **Handle** | The object that moves. Its parent is the track the handle moves along |
+| **Value** | Position from 0 to 1 |
+| **Size** | Size of the handle in fractions of the track, from 0.001 to 1 |
+| **Number Of Steps** | Number of positions for the arrow keys; 0 moves by 0.1 |
+| **Left Click**, **Right Click**, **Middle Click** | Mouse buttons that drag the handle |
+
+The scroll bar has no change events. Read its value with `GetValue()`, or connect it to a **Scroll Rect**.
+
+Next: [Widgets and events](../widgets-and-events/).

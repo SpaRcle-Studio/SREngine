@@ -1,0 +1,216 @@
+---
+title: Локализация
+description: "Перевод текстов игры: каталоги языков, формат сообщений с множественным числом и грамматическими формами, смена языка из скриптов."
+sidebar:
+  order: 5
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+Локализованная игра хранит тексты в файлах JSON, по папке на язык. Тексты ищутся по id, например `menu.play`. **TextMesh** с заданным **Text Id** показывает сообщение на текущем языке и сам обновляется при смене языка; скрипты получают сообщения через `Localization::Get`.
+
+## Папка локализации
+
+<Steps>
+
+1. Создайте в проекте папку для текстов, например `Resources/MyGame/Localization`.
+
+2. Откройте **File → Project → Project Settings** и укажите в **Localization Folder** эту папку относительно `Resources`: `MyGame/Localization`. Пустое поле означает, что игра не локализована: любой id показывается как есть.
+
+3. Положите в папку `Languages.json` и по папке на каждый язык, названной его кодом.
+
+</Steps>
+
+<FileTree>
+
+- MyGame/Localization/
+  - Languages.json
+  - en/
+    - menu.json
+    - hud.json
+  - ru/
+    - menu.json
+    - hud.json
+
+</FileTree>
+
+Тексты загружаются при запуске движка, до сцен и скриптов. Сохранённое изменение любого из этих файлов применяется прямо во время игры.
+
+### Languages.json
+
+```json title="Languages.json"
+{
+    "fallback": "en",
+    "languages": [
+        { "code": "en", "name": "English", "decimal": ".", "group": "," },
+        { "code": "ru", "name": "Русский", "decimal": ",", "group": " " }
+    ]
+}
+```
+
+| Ключ | Значение |
+|---|---|
+| `fallback` | Язык, сообщения которого используются, если в текущем языке такого сообщения нет |
+| `code` | Двухбуквенный код языка; он же имя его папки |
+| `name` | Название языка на нём самом, для меню выбора языка |
+| `decimal`, `group` | Десятичный разделитель и разделитель тысяч в числах |
+
+### Файлы сообщений
+
+В папке языка может быть сколько угодно файлов `.json`, их имена не важны. Вложенные объекты соединяются в id через точку:
+
+```json title="en/menu.json"
+{
+    "menu": {
+        "play": "Play",
+        "quit": "Quit"
+    }
+}
+```
+
+Этот файл задаёт `menu.play` и `menu.quit`. Ключ, в котором уже есть точка, например `"stone.acc"`, — обычный id рядом с `stone`.
+
+Если сообщения нет в текущем языке, оно берётся из `fallback`; непереведённые сообщения перечисляются в логе движка при загрузке. Если его нет и там, показывается сам id, а в лог один раз пишется предупреждение.
+
+Каталоги читаются из всех слоёв ресурсов: движка, игры и модов. Сообщение верхнего слоя заменяет тот же id нижнего, а языки из всех `Languages.json` объединяются по `code`, так что мод может добавить язык.
+
+## Сообщение в интерфейсе
+
+Укажите id в **Text Id** у **TextMesh**, например `menu.play`. **Text** показывается, только если такого сообщения нет: используйте его как заглушку, которую видно в редакторе, пока перевода ещё нет.
+
+Чтобы сменить сообщение из скрипта, вызовите `SetTextId("menu.continue")`. Не меняйте `text` у компонента с **Text Id**: сообщение всё равно важнее. `SetText` очищает **Text Id**.
+
+Шрифт текста должен содержать буквы всех языков; см. [Текст и спрайты](../text-and-sprites/).
+
+## Формат сообщений
+
+Сообщения используют подмножество ICU MessageFormat:
+
+| Запись | Что подставляется |
+|---|---|
+| `{name}` | Значение `name` |
+| `{n, number}`, `{n, number, 1}` | Число с разделителями языка; во второй записи — с одним знаком после запятой |
+| `{n, plural, one{...} few{...} many{...} other{...}}` | Ветка по числу; `#` внутри неё — само число. `=0{...}` срабатывает на точное значение |
+| `{value, select, f{...} other{...}}` | Ветка по значению |
+| `{@hud.stack}` | Другое сообщение с теми же значениями |
+| `{item.acc}` | Форма сообщения, на которое ссылается значение, см. ниже |
+
+`\{`, `\}`, `\#` и `\\` вставляют сами символы; в JSON обратную косую черту пишут дважды: `\\{`.
+
+```json title="en/hud.json"
+{
+    "hud": {
+        "coins": "{n, plural, =0{No coins} one{# coin} other{# coins}}"
+    }
+}
+```
+
+```json title="ru/hud.json"
+{
+    "hud": {
+        "coins": "{n, plural, =0{Нет монет} one{# монета} few{# монеты} many{# монет} other{# монеты}}"
+    }
+}
+```
+
+Категории чисел следуют правилам языка: в английском есть `one` и `other`, в русском, украинском и белорусском добавляются `few` и `many`. Язык без своих правил получает английские. Всегда пишите `other`: сообщение, взятое из `fallback`, выбирает ветку по правилам текущего языка.
+
+### Ссылки и грамматические формы
+
+Значение, которое начинается с `@`, — ссылка на другое сообщение: `@item.stick` подставляет сообщение `item.stick`. Если такого сообщения нет, значение выводится как есть.
+
+`{item.acc}` подставляет форму сообщения, на которое ссылается значение: для значения `@item.stick` — `item.stick.acc`, а если такой формы нет — `item.stick`. `select` работает так же, поэтому перевод может выбрать род слова:
+
+```json title="ru/items.json"
+{
+    "item": {
+        "stick": "палка",
+        "stick.acc": "палку",
+        "stick.gender": "f",
+        "stone": "камень"
+    },
+    "hud": {
+        "picked": "Вы подобрали {item.acc}",
+        "lost": "{item.gender, select, f{Потеряна} other{Потерян}} {item}"
+    }
+}
+```
+
+Код передаёт только ссылку, а падеж, род и краткую форму выбирает каждый перевод. Ссылка может нести свои значения: `@pair(first=@item.stick,second=@item.stone)` ссылается на сообщение `pair` с `{first}` и `{second}`. Внутри такого значения запятые и скобки допустимы только во вложенных ссылках.
+
+## Сообщения в скриптах
+
+`Localization::Get(id)` возвращает сообщение на текущем языке, а если его нет — сам id. Перегрузки принимают до четырёх пар «имя, значение». Значения — строки, числа тоже:
+
+```angelscript title="CoinCounter.as"
+class CoinCounter : ScriptBehaviour
+{
+    EntityRef<TextMesh> label;
+    int coins = 0;
+
+    private uint m_revision = 0;
+    private int m_shownCoins = -1;
+
+    void Update(float dt)
+    {
+        uint revision = Localization::GetRevision();
+        if (revision == m_revision && coins == m_shownCoins)
+            return;
+
+        TextMesh@ text = label.get();
+        if (text is null)
+            return;
+
+        m_revision = revision;
+        m_shownCoins = coins;
+        text.SetText(Localization::Get("hud.coins", "n", "" + coins));
+    }
+}
+```
+
+Собранный скриптом текст сам не обновляется при смене языка. Пересобирайте его каждый кадр или сравнивайте `Localization::GetRevision()`, которая растёт при каждой смене текстов, как выше. `Localization::Has(id)` сообщает, есть ли сообщение.
+
+```angelscript
+String text = Localization::Get("hud.picked", "item", "@item.stick");
+```
+
+В сетевой игре отправляйте другим игрокам id и значения, а не готовый текст: у каждого игрока может быть свой язык.
+
+## Смена языка
+
+Язык выбирается при запуске игры: язык системы, если он есть в `Languages.json`, иначе `fallback`. Переключает его `LocalizationManager`:
+
+```angelscript title="LanguageMenu.as"
+class LanguageMenu : ScriptBehaviour
+{
+    void SelectRussian()
+    {
+        LocalizationManager::Instance().SetLanguage("ru");
+    }
+
+    void SelectNext()
+    {
+        LocalizationManager@ localization = LocalizationManager::Instance();
+        uint count = localization.GetLanguagesCount();
+        String current = localization.GetLanguage();
+
+        for (uint i = 0; i < count; ++i)
+        {
+            if (localization.GetLanguageCode(i) == current)
+            {
+                localization.SetLanguage(localization.GetLanguageCode((i + 1) % count));
+                return;
+            }
+        }
+    }
+}
+```
+
+| Метод | Что делает |
+|---|---|
+| `SetLanguage(code)` | Переключает язык. Пустой или неизвестный код выбирает язык системы или `fallback` |
+| `GetLanguage()` | Код текущего языка |
+| `GetLanguagesCount()`, `GetLanguageCode(i)`, `GetLanguageName(i)` | Языки из `Languages.json`, для меню выбора языка |
+| `Reload()` | Заново читает файлы языков |
+
+Все **TextMesh** с **Text Id** переключаются сразу. Движок не запоминает выбор: сохраните код в настройках своей игры и вызывайте `SetLanguage` при её запуске.

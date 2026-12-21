@@ -1,0 +1,187 @@
+---
+title: Звук из скриптов
+description: Запуск, остановка и смена звуков AudioSource из AngelScript, накладывающиеся звуки и реакция на конец трека.
+sidebar:
+  order: 4
+---
+
+Скрипты управляют звуком через компонент **AudioSource**. Все методы и свойства ниже перечислены в `class AudioSource` в `Resources/as.predefined`.
+
+## Получить AudioSource
+
+Возьмите компонент в `Awake` и сохраните хендл:
+
+```angelscript title="DoorSound.as"
+class DoorSound : ScriptBehaviour
+{
+    private AudioSource@ m_source;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_source);
+    }
+
+    void Open()
+    {
+        if (m_source !is null)
+            m_source.Play();
+    }
+}
+```
+
+У источников, которые запускает скрипт, выключите **Play On Enable** в Inspector, иначе звук сыграет и при активации объекта.
+
+## Методы
+
+| Метод | Описание |
+|---|---|
+| `bool Play()` | Запускает звук с начала. Уже идущее воспроизведение этого источника сначала останавливается. Возвращает `false`, если звук не задан, группы нет или файла нет. |
+| `void Stop()` | Останавливает звук. |
+| `bool Pause()`, `bool Resume()` | Пауза и продолжение. Возвращают `false`, если у источника нет воспроизведения: его не запускали, остановили или оно закончилось. |
+| `bool Seek(float)` | Переходит к позиции в секундах. Не срабатывает без воспроизведения, для отрицательной позиции и для позиции за концом звука. |
+| `float GetPlaybackPosition() const` | Текущая позиция в секундах. |
+| `bool IsPlaying() const` | Звук сейчас слышен. `false`, пока он загружается и пока стоит на паузе. |
+| `bool IsPaused() const` | Звук на паузе. |
+| `bool IsPending() const` | `Play()` вызван, а звук ещё не начался, потому что загружается. |
+| `bool HasFinished() const` | Воспроизведение, запущенное последним `Play()`, закончилось само. `false` после `Stop()`; у зацикленного звука никогда не `true`. |
+| `void SetPath(const Path&in)` | Задаёт звуковой файл. |
+| `void SetVolume(float)`, `float GetVolume() const` | Громкость от 0 до 1. |
+| `void SetPitch(float)`, `float GetPitch() const` | Высота тона и скорость, 1 — обычная. |
+| `void SetLoop(bool)` | Зацикливание. |
+| `void SetSpatialize(SpatializeMode)` | `SpatializeMode::Auto`, `On` или `Off`. |
+| `bool SetGroup(const String&in)`, `String GetGroup() const` | Группа микшера, см. [Микшер](../mixer/). |
+
+Поля Inspector доступны и как свойства: `sound`, `group`, `playOnEnable`, `volume`, `pitch`, `loop`, `maxDistance`, `rolloffFactor`, `referenceDistance`, `spatialize`, `continueOnDisable`. Изменения применяются к играющему звуку.
+
+```angelscript
+m_source.volume = 0.5f;
+m_source.maxDistance = 20.0f;
+m_source.spatialize = SpatializeMode::Off;
+```
+
+## Не опрашивайте состояние каждый кадр
+
+:::caution[IsPlaying, IsPaused и GetPlaybackPosition медленные]
+Эти вызовы ждут поток звука и могут занять миллисекунду-две, если он в этот момент декодирует часть потокового звука. `IsPending()` и `HasFinished()` ждут его так же. Проверяйте их по событию (открылось меню, игра сохраняется, пора сменить трек) или по таймеру, а не в каждом `Update`.
+:::
+
+Если скрипту нужно знать, играет ли его звук, держите свой флаг: ставьте его при вызове `Play()` и `Stop()`, а `HasFinished()` проверяйте несколько раз в секунду.
+
+## Смена звука
+
+Назначение звука активному источнику с **Play On Enable** сразу его запускает. С выключенным **Play On Enable** назначение останавливает текущий звук, а `Play()` вызывает скрипт:
+
+```angelscript
+m_source.SetPath(Path("MyGame/Sounds/DoorClose.wav"));
+m_source.Play();
+```
+
+Первое воспроизведение файла ждёт его загрузки, см. [Асинхронная загрузка](../sound-assets/#асинхронная-загрузка). Сразу после `Play()` источник ожидает, а не играет.
+
+## Накладывающиеся звуки
+
+Отдельного вызова для разовых звуков нет: `Play()` того же источника перезапускает его. Для звуков, которые должны накладываться (удары, выстрелы, шаги), дайте объекту несколько дочерних объектов с **AudioSource** на каждом и запускайте их по очереди:
+
+```angelscript title="ImpactSounds.as"
+class ImpactSounds : ScriptBehaviour
+{
+    Vector<EntityRef<AudioSource>> voices;
+    float fullVolumeImpulse = 10.0f;
+
+    private uint m_next = 0;
+    private Random@ m_random;
+
+    void Awake()
+    {
+        @m_random = Random::Instance();
+    }
+
+    void OnCollisionEnter(ScriptCollisionData@ data)
+    {
+        if (voices.size() == 0)
+            return;
+
+        AudioSource@ source = voices[m_next].get();
+        m_next = (m_next + 1) % voices.size();
+
+        if (source is null)
+            return;
+
+        source.volume = Math::Clamp(data.impulse.Length() / fullVolumeImpulse, 0.1f, 1.0f);
+        source.pitch = m_random.Float(0.9f, 1.1f);
+        source.Play();
+    }
+}
+```
+
+Поставьте скрипт на объект с **Rigidbody3D**: колбэки столкновений приходят ему. Назначьте дочерние источники в **Voices** в Inspector и выключите у них **Play On Enable**. С четырьмя голосами одновременно слышно до четырёх ударов, пятый перезапускает самый старый. Небольшой случайный разброс высоты тона не даёт повторам звучать одинаково.
+
+## Реакция на конец трека
+
+`HasFinished()` становится `true`, когда незацикленный звук доиграл до конца. Этот плейлист проверяет его дважды в секунду:
+
+```angelscript title="MusicPlaylist.as"
+class MusicPlaylist : ScriptBehaviour
+{
+    Vector<String> tracks;
+
+    private AudioSource@ m_source;
+    private uint m_index = 0;
+    private float m_checkTimer = 0.0f;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_source);
+    }
+
+    void Start()
+    {
+        PlayCurrent();
+    }
+
+    void Update(float dt)
+    {
+        if (m_source is null || tracks.size() == 0)
+            return;
+
+        m_checkTimer += dt;
+        if (m_checkTimer < 0.5f)
+            return;
+
+        m_checkTimer = 0.0f;
+
+        if (m_source.HasFinished())
+        {
+            m_index = (m_index + 1) % tracks.size();
+            PlayCurrent();
+        }
+    }
+
+    private void PlayCurrent()
+    {
+        if (m_source is null || tracks.size() == 0)
+            return;
+
+        m_source.SetPath(Path(tracks[m_index]));
+        m_source.Play();
+    }
+}
+```
+
+Поставьте его на объект с **AudioSource**, у которого выключены **Play On Enable** и **Loop**, а **Spatialize** = **Off**, и заполните **Tracks** путями вида `MyGame/Music/Track1.ogg`. Направьте источник в группу `Music`, чтобы у музыки был свой ползунок громкости.
+
+## Пауза вместе с игрой
+
+Источники сами не встают на паузу, когда игра на паузе. Ставьте их на паузу и снимайте с неё из скрипта, который ставит на паузу игру:
+
+```angelscript
+void SetPaused(bool paused)
+{
+    if (paused)
+        m_source.Pause();
+    else
+        m_source.Resume();
+}
+```
+
+`Pause()`, вызванный, пока звук ещё загружается, применяется при старте. Чтобы заглушить всю игру, используйте `AudioMixer::Instance().SetMuted(true)`.

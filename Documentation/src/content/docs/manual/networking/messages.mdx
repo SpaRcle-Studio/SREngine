@@ -1,0 +1,145 @@
+---
+title: Messages and game time
+description: Sending script messages through a NetworkSession, asking the owner of an object to change it, and how game time is synchronized.
+sidebar:
+  order: 4
+---
+
+Replicated fields carry the state of objects. For events and requests, such as "open this door" or "a player wrote to the chat", scripts send their own messages through the **NetworkSession**.
+
+## Sending and receiving
+
+| Method of `NetworkSession` | What it does |
+|---|---|
+| `Send(data)` | A client sends to the server; the server sends to all clients |
+| `SendTo(connection, data)` | Server only: to one client |
+| `SendToOthers(exceptConnection, data)` | Server only: to all clients except one |
+| `Receive(data)` | Takes the oldest received message; `false` when there are none |
+| `GetMessageSender()` | The connection that sent the message of the last `Receive`. On a client it is the server |
+
+- Messages are reliable and arrive in the order they were sent.
+- Sending works only while the session is connected; otherwise the methods return `false`.
+- The server does not forward messages by itself. A server script decides what to do with a message from a client: handle it, answer with `SendTo`, or pass it to the other players with `SendToOthers(GetMessageSender(), data)`.
+- On the server, a connection number is the player number of that client. `SendTo(object.GetOwner(), data)` reaches the owner of an object.
+- Received messages wait until a script takes them. Call `Receive` in a loop every frame: when more than 4096 messages are waiting, the oldest are dropped with a warning in the log.
+
+## Message classes
+
+A message is any script value packed into a `SerializedValue`. `Store` writes a value in binary form, `Restore` creates it back; restoring into a handle of a base class creates an object of the class that was stored. Declare the base class of your messages in your scripts: a handle to an interface registered by the engine cannot be restored.
+
+```angelscript title="NetMessages.as"
+class NetMessage
+{
+}
+
+class ToggleDoorMessage : NetMessage
+{
+    uint64 doorId = 0;
+}
+
+class SetTimeScaleMessage : NetMessage
+{
+    float timeScale = 1.0f;
+}
+```
+
+Both sides must have the same message classes. When you change their fields, increase **Network Version**, see [Network versions](../overview/#network-versions).
+
+## Requests to the owner
+
+Only the owner of an object changes it. Another player sends a request; the server passes it to the owner, or handles it if the object is its own. This router works the same way on a client and on a server: put one next to each **NetworkSession**.
+
+```angelscript title="NetworkRouter.as"
+class NetworkRouter : ScriptBehaviour
+{
+    private NetworkSession@ m_session;
+    private SerializedValue m_data;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_session);
+    }
+
+    void RequestToggle(NetworkObject@ door)
+    {
+        ToggleDoorMessage message;
+        message.doorId = door.sceneId;
+        if (m_data.Store(message))
+            m_session.Send(m_data);
+    }
+
+    void Update(float dt)
+    {
+        if (m_session is null)
+            return;
+
+        while (m_session.Receive(m_data))
+        {
+            NetMessage@ message;
+            if (!m_data.Restore(@message))
+                continue;
+
+            ToggleDoorMessage@ toggle = cast<ToggleDoorMessage>(message);
+            if (toggle !is null)
+                HandleToggle(toggle.doorId);
+
+            SetTimeScaleMessage@ speed = cast<SetTimeScaleMessage>(message);
+            if (speed !is null && m_session.IsServer())
+                GameClock::Instance().SetTimeScale(speed.timeScale);
+        }
+    }
+
+    void HandleToggle(uint64 doorId)
+    {
+        NetworkObject@ network = FindSceneObject(doorId);
+        if (network is null)
+            return;
+
+        if (network.IsMine())
+        {
+            Door@ door;
+            if (network.GetGameObject().GetComponent(@door))
+                door.Toggle();
+            return;
+        }
+
+        if (m_session.IsServer() && network.HasOwner())
+            m_session.SendTo(network.GetOwner(), m_data);
+    }
+
+    NetworkObject@ FindSceneObject(uint64 sceneId)
+    {
+        for (uint i = 0; i < m_session.GetNetworkObjectsCount(); ++i)
+        {
+            NetworkObject@ network = m_session.GetNetworkObject(i);
+            if (network !is null && network.sceneId == sceneId)
+                return network;
+        }
+        return null;
+    }
+}
+```
+
+The player's interaction code opens the door directly when it owns it, and asks otherwise:
+
+```angelscript
+if (doorNetwork.IsMine())
+    door.Toggle();
+else
+    router.RequestToggle(doorNetwork);
+```
+
+A shared object is found by its **Scene Id**, which is the same in every process. Objects created from a prefab have no **Scene Id**: identify them by your own replicated field, for example an id assigned by their owner.
+
+## Game time
+
+`GameClock` is the time of the game world. In a session it is driven by the server:
+
+- a client receives the time, its scale and the pause from the server when it connects, whenever the scale or the pause change, and every 2 seconds;
+- a client moves its clock only when it differs from the server by more than 0.1 second of real time, so small differences do not make time jump;
+- `SetTime`, `SetTimeScale` and `SetPaused` on a client are overwritten by the next message of the server. To change the speed of time from a client, send a message to the server, as `SetTimeScaleMessage` above does;
+- the host's client (`ConnectLocal`) shares the clock with its server and ignores these messages.
+
+Compute things that depend on world time, such as the time of day, weather or timers of objects, from `GameClock::Instance().GetTime()`. Then they match on every participant without being replicated.
+
+Next: [Testing](../testing/).

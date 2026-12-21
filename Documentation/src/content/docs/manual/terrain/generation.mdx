@@ -1,0 +1,173 @@
+---
+title: Shape and generation
+description: Flat and spherical terrains, writing a density shader for a project, gravity on planets and the floating origin for large worlds.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The surface of the terrain comes from a density shader: a compute shader that gives each grid point a density value. Points with a density above **Iso Level** are ground, the others are air. The shape of the world tells the engine where chunks may exist and which way is up.
+
+## Flat and spherical worlds
+
+The **Shape** group of the **Terrain** component:
+
+| Field | Default | Description |
+|---|---|---|
+| **Shape** | Flat | **Flat**: up is the Y axis. **Sphere**: a planet, up points away from the center. |
+| **Sphere Center** | 0, 0, 0 | Center of the planet in terrain coordinates, relative to the **Pool** object. |
+| **Sphere Inner Radius** | 900 | No chunks deeper than this radius. Must be below the deepest caves. |
+| **Sphere Outer Radius** | 1100 | No chunks higher than this radius. Must be above the highest mountains. |
+
+**Sphere** does not make the ground round by itself: the density shader decides where the ground is. The shape sets which chunks are skipped (everything outside the shell between the two radii), the up direction of grass and surface objects, and the `terrainUp` input of the density shader.
+
+In scripts, `Terrain.GetUpDirection(position)` returns the up direction at a world point: Y for a flat world, away from the center for a sphere.
+
+### Setting up a planet
+
+<Steps>
+
+1. On the **Terrain** component set **Shape** to **Sphere**, the **Sphere Center**, and the two radii around the surface.
+
+2. In **Chunk Generator** turn off **Use Height Limits**: the height limits are for flat worlds and would cut the planet.
+
+3. Set **Density Shader** to a shader that builds a sphere, see the example below.
+
+4. Add a **WorldShape** component with **Sphere** at the same center, with **Radius** at sea level, so that the sky, fog and clouds curve with the planet. See [Sky and atmosphere](../../rendering/sky-and-atmosphere/).
+
+5. Set up gravity towards the center, see [Gravity on planets](#gravity-on-planets).
+
+</Steps>
+
+## The density shader
+
+**Density Shader** of **Chunk Data Generator** is a path from `Resources`. The default is `Engine/Shaders/MarchingCubes/Density.srsl`: hills and mountains from noise, with three ground materials: 0 is soil with grass, 1 is rock, 2 is sand.
+
+The other fields of the **Density** group:
+
+| Field | Default | Description |
+|---|---|---|
+| **Density Count Axis** | 32 | Grid points per chunk side, see [Chunks and levels of detail](../overview/#chunks-and-levels-of-detail). |
+| **Noise Scale** | 13 | Passed to the shader as `noiseScale`. |
+| **Seed** | 0 | Passed to the shader as `seed`. |
+| **Iso Level** | 1 | Density above this value is ground. Also passed as `isoLevel`. |
+| **Density Parameters** | empty | Your own values for the shader, see below. |
+
+What `Noise Scale` and `Seed` mean is up to the shader; `Density.srsl` uses them for its noise.
+
+### Writing a density shader for a project
+
+Start from a copy of `Engine/Shaders/MarchingCubes/Density.srsl` in your project, for example `MyGame/Shaders/MyDensity.srsl`, and set **Density Shader** to that path. Change how the density is computed and keep the rest:
+
+- **The voxel layout.** The `Voxel` struct (density, packed material ids, packed weights, padding: 16 bytes) and the buffers `voxels` and `densityOffsets` must stay exactly as in `Density.srsl`.
+- **The position of a point.** A point `v` of a chunk is the grid point `chunkCoord * (densityCountAxis - 2) + 1 + (v - 1) * lodScale`, and a grid point `d` lies at `(d - 0.5) * voxelSize` meters in terrain coordinates. Compute the density from this position only. Then chunks of any level of detail give the same surface, and neighbours meet without seams.
+- **Deformations.** Add `densityOffsets[index]` to the density when `hasDensityOffsets` is not 0. Without it digging from scripts has no effect.
+- **Units.** Density is measured in voxels: a density that grows by 1 per voxel downwards puts the surface where it crosses **Iso Level**.
+- **Materials.** Fill `materialIds` and `materialWeights` with the helpers of `Engine/Shaders/MarchingCubes/materials.srsl`, see [Materials](../materials-and-deformation/#ground-materials).
+
+Compilation errors of the shader are written to the engine log.
+
+:::tip[Same world on every computer]
+Grass and surface objects are placed from the generated mesh. For a multiplayer game, use only exact integer arithmetic for random values in the density shader, like the `permute` function of `Density.srsl` (a permutation modulo 289). Hashes like `fract(sin(x) * 43758.5453)` give different results on different GPUs.
+:::
+
+### Inputs of the density shader
+
+| Input | Type | Value |
+|---|---|---|
+| `voxels` | buffer of `Voxel` | Output: one voxel per grid point. |
+| `densityOffsets`, `hasDensityOffsets` | buffer of `float`, `int` | Density added by deformations, one value per voxel. |
+| `densityCountAxis` | `int` | Grid points per chunk side. |
+| `chunkCoord` | `ivec3` | Coordinates of the chunk in LOD 0 chunks. |
+| `lodScale` | `int` | Size of the chunk in LOD 0 chunks: 1, 2, 4... |
+| `voxelSize` | `vec3` | Size of a LOD 0 voxel in meters (**Chunk Scale**). |
+| `terrainUp` | `vec4` | `xyz`: the **Sphere Center**; `w`: 1 for a sphere, 0 for a flat world. |
+| `isoLevel`, `noiseScale`, `seed` | `float`, `float`, `int` | Fields of **Chunk Data Generator**. |
+
+Each entry of **Density Parameters** has a **Name** and a **Value** (four numbers). The shader receives it as a `vec4` with that name. These inputs are push constants, `[[const], [uniform]]` in SRSL, and push constants share a small size limit, see the [SRSL reference](../../../reference/srsl/). Declare only the inputs you use; the others are skipped.
+
+A minimal planet: a sphere of radius `planet.x` meters around the **Sphere Center**, all of it rock (material 1). Add an entry **Name** `planet`, **Value** `1000, 0, 0, 0` to **Density Parameters**.
+
+```glsl title="MyGame/Shaders/PlanetDensity.srsl"
+ShaderType Compute;
+
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+struct Voxel {
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
+};
+
+[[ssbo(voxels)]] Voxel[] voxels;
+[[ssbo(densityOffsets)]] float[] densityOffsets;
+
+[[const], [uniform]] int densityCountAxis = 0;
+[[const], [uniform]] ivec3 chunkCoord = ivec3(0, 0, 0);
+[[const], [uniform]] int lodScale = 1;
+[[const], [uniform]] int hasDensityOffsets = 0;
+[[const], [uniform]] vec3 voxelSize = vec3(1.0, 1.0, 1.0);
+[[const], [uniform]] vec4 terrainUp = vec4(0.0, 0.0, 0.0, 0.0);
+[[const], [uniform]] vec4 planet = vec4(1000.0, 0.0, 0.0, 0.0);
+
+[[THREADS(8, 8, 8)]]
+void compute() {
+    ivec3 voxelPos = ivec3(GLOBAL_INVOCATION_ID.xyz);
+    if (any(greaterThanEqual(voxelPos, ivec3(densityCountAxis)))) {
+        return;
+    }
+
+    int index = voxelPos.x + voxelPos.y * densityCountAxis + voxelPos.z * densityCountAxis * densityCountAxis;
+
+    vec3 point = vec3(chunkCoord * (densityCountAxis - 2) + ivec3(1) + (voxelPos - ivec3(1)) * ivec3(lodScale));
+    vec3 position = (point - vec3(0.5)) * voxelSize;
+
+    float density = (planet.x - length(position - terrainUp.xyz)) / voxelSize.y;
+    if (hasDensityOffsets != 0) {
+        density += densityOffsets[index];
+    }
+
+    TerrainMaterials materials = terrainMaterialsNormalize(terrainMaterialsAdd(terrainMaterialsEmpty(), 1u, 1.0));
+
+    Voxel voxel;
+    voxel.density = density;
+    voxel.materialIds = terrainPackMaterialIds(materials.ids);
+    voxel.materialWeights = terrainPackMaterialWeights(materials.weights);
+    voxel.pad0 = 0.0;
+    voxels[index] = voxel;
+}
+```
+
+Values for the material shader of the terrain, as opposed to the density shader, come from `ShaderGlobals`, see [Materials](../materials-and-deformation/#values-from-scripts).
+
+## Gravity on planets
+
+The global gravity of physics always points down the Y axis. On a planet use gravity fields from the **Physics** category:
+
+- **GravityField** on the planet object. **Shape** **Spherical** pulls towards the object position: **Strength** is the acceleration at the surface (9.81 m/s²), **Surface Radius** is the radius of the surface, below it the acceleration is constant; **Falloff Exponent** (2, as in Newton's law) sets how it weakens above the surface; **Max Radius** limits the field (0: no limit). **Directional** pulls along **Direction**. Fields add up.
+- **GravityBody** on every object with a **Rigidbody3D** that must follow the fields. It turns off the built-in gravity of the body; **Gravity Scale** multiplies the field.
+- A **CharacterController** has no gravity of its own. In the movement script take the acceleration from `GetTotalGravityAt(position)` of any **GravityField** (it sums all fields), and set the up direction of the controller every step, see [Character controller](../../physics/character-controller/#up-direction).
+
+```angelscript
+FVector3 gravity = m_field.GetTotalGravityAt(position);
+m_controller.SetUpDirection(m_terrain.GetUpDirection(position));
+```
+
+## Large worlds: the floating origin
+
+Positions are stored as `float`, which loses precision thousands of meters away from the origin: objects and the camera start to jitter. The **FloatingOrigin** component (category **World**) keeps the camera near zero by shifting the whole scene:
+
+| Field | Default | Description |
+|---|---|---|
+| **Threshold** | 2048 | Shift the world when the camera is further from the origin than this, in meters. |
+| **Step** | 1024 | The shift is rounded to a multiple of this step. 0: shift exactly to the camera. |
+| **Shift In Edit Mode** | off | Shift also in the editor. The undo history keeps the old positions. |
+| **Origin X**, **Origin Y**, **Origin Z** | — | Read-only absolute position of the current origin. |
+
+Add one **FloatingOrigin** to the scene. On a shift every object moves by the same amount, physics included. The terrain is not affected: it lives in its own coordinates relative to **Pool**, which moves with the rest of the scene. Procedural textures of the terrain, grass and sky do not jump either.
+
+World positions of objects change at each shift. Positions that must stay valid, such as places saved in a save file or sent over the network, store in terrain coordinates: `Terrain.ToTerrainSpace(worldPosition)`.
+
+Next: [Materials and deformation](../materials-and-deformation/).

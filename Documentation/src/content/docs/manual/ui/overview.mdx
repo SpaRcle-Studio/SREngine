@@ -1,0 +1,169 @@
+---
+title: UI overview
+description: How the game interface is built from a Canvas and TransformRect objects, and how to create UI elements in the editor.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The game interface in SpaRcle Engine is made of ordinary scene objects. A **Canvas** object covers the screen, and every interface element is a child of it with a **TransformRect** instead of a 3D transform. Sprites, text, buttons, sliders, input fields and layouts are components on these objects.
+
+The UI is laid out and drawn in the editor as well, so you see the result in the Scene window without pressing **Play**. Buttons and other controls call script methods, and scripts run only while the scene plays.
+
+## Components
+
+UI components are in the **UI** category of the add component menu in the Inspector; **TextMesh** and **Text** are in the **Render** category.
+
+| Component | What it does |
+|---|---|
+| **Canvas** | The root of an interface. Covers the viewport of the main camera |
+| **CanvasScaler** | Scales the whole canvas for the screen size or DPI |
+| **Sprite** | Draws an image, a 9-slice frame or a filled bar |
+| **TextMesh** | Draws text with a font asset: localization, markup, styles |
+| **UIButton**, **UIToggle**, **UISlider**, **Scroll Bar**, **Scroll Rect**, **UIInputField** | Controls that react to the mouse, touch and keyboard |
+| **LayoutGroup**, **GridLayoutGroup**, **LayoutElement**, **ContentSizeFitter**, **AspectRatioFitter** | Automatic placement and sizing of children |
+| **RectMask2D** | Clips children to the rectangle of its object |
+| **UICursor** | Replaces the system cursor with the sprite of its object |
+
+See [Layouts and scroll views](../layouts/), [Widgets and events](../widgets-and-events/) and [Text and sprites](../text-and-sprites/).
+
+## The UI menu
+
+**Editor → UI** creates interface objects. The same menu opens with a right-click on empty space in the Hierarchy, and as **Add child → UI** on an object.
+
+| Item | Creates |
+|---|---|
+| **Elements → Fill**, **Top Left** ... **Bottom Right** | An empty object with a **TransformRect** anchored to that part of the parent |
+| **Elements → Custom** | An empty object with a **TransformRect**, anchored to the center |
+| **Layouts → Vertical layout group**, **Horizontal layout group** | An object with a **LayoutGroup** in that direction |
+| **Layouts → Layout group** | An object with a **LayoutGroup**, vertical by default |
+| **Layouts → Layout element** | An object with a **LayoutElement** |
+| **Canvas** | A root with **Canvas** and **CanvasScaler** on the `UI` layer |
+| **Scroll View** | An instance of `Engine/Prefabs/ScrollView.prefab` |
+| **Button** | An instance of `Engine/Prefabs/Button.prefab` |
+| **Text**, **Text Mesh** | An object with a **Text** or a **TextMesh** component |
+| **Sprite** | An object with a **Sprite** |
+
+When exactly one object is selected in the Hierarchy, the new object becomes its child. Select the canvas, or the element that should hold the new one, before you choose the item.
+
+## Build a first interface
+
+<Steps>
+
+1. Choose **Editor → UI → Canvas**. The canvas takes the size of the game view at once.
+
+2. Select the canvas and choose **Editor → UI → Button**. The button appears in the center of the screen.
+
+3. Select the button, then its child **Text**, and change **Text** in its **TextMesh** component.
+
+4. Select the button and drag its rectangle in the Scene window, or change **Pos X** and **Pos Y** in its **TransformRect**.
+
+</Steps>
+
+To make the button do something, see [Widgets and events](../widgets-and-events/#call-a-script-method-from-a-button).
+
+## Canvas
+
+The **Canvas** finds the main camera of the scene and covers its viewport; without a camera it covers the whole window. Every frame it sets its own **TransformRect** to the size of that area, so do not edit the transform of the canvas object.
+
+An element is drawn and receives input only under a canvas. The canvas object is on the `UI` layer; children without their own layer take the layer of their parent.
+
+### CanvasScaler
+
+The **CanvasScaler** on the same object multiplies all sizes of the canvas, so that the interface looks the same on different screens. Sizes of elements are given in canvas units; the scaler decides how many screen pixels one unit is.
+
+| Field | Meaning |
+|---|---|
+| **Scale Mode** | `ConstantPixelSize`, `ScaleWithScreenSize` or `ConstantPhysicalSize` |
+| **Scale Factor** | `ConstantPixelSize`: a multiplier. Sizes are logical pixels: they are also multiplied by the display scale of the system |
+| **Reference Resolution** | `ScaleWithScreenSize`: the screen size the interface is designed for, 800×600 by default |
+| **Screen Match Mode** | `ScaleWithScreenSize`: `MatchWidthOrHeight`, `Expand` (the smaller of the width and height ratios) or `Shrink` (the larger one) |
+| **Match** | `MatchWidthOrHeight`: 0 follows the width of the screen, 1 the height, values between blend them |
+| **Physical Unit** | `ConstantPhysicalSize`: one canvas unit is one centimeter, millimeter, inch, point (1/72 inch) or pica (1/6 inch) |
+| **Fallback Screen DPI** | `ConstantPhysicalSize`: the DPI used when the system does not report it |
+| **Default Sprite DPI** | `ConstantPhysicalSize`: the DPI that sprites are drawn for |
+| **Reference Pixels Per Unit** | How many canvas units one sprite unit takes, 100 by default. Used for the natural size of sprites and the thickness of 9-slice borders |
+
+For a game designed at 1920×1080, choose `ScaleWithScreenSize`, set **Reference Resolution** to `1920, 1080` and **Match** to 0.5.
+
+## TransformRect
+
+A **TransformRect** places an element inside the rectangle of its parent, like `RectTransform` in Unity.
+
+- **Anchors** are two points, **Min** and **Max**, in fractions of the parent: `0, 0` is its bottom left corner, `1, 1` the top right one. When both points are the same, the element is attached to that point and keeps its size. When they differ along an axis, the element stretches with the parent along that axis.
+- **Pivot** is the point of the element itself, in fractions of its size, that the position refers to and that it rotates and scales around. `0.5, 0.5` is the center.
+- Sizes and positions are in canvas units. The Y axis points up.
+
+The Inspector shows the transform this way:
+
+| Field | Anchors at one point on the axis | Anchors stretched on the axis |
+|---|---|---|
+| **Pos X** / **Left** | Position of the pivot from the anchor | Distance from the left edge of the parent |
+| **Pos Y** / **Top** | Position of the pivot from the anchor | Distance from the top edge of the parent |
+| **Width** / **Right** | Width | Distance from the right edge of the parent |
+| **Height** / **Bottom** | Height | Distance from the bottom edge of the parent |
+
+Clicking the colored label of a field resets it to 0. **Rotation**, **Scale** and **Pivot** follow, then **Anchors** with **Min** and **Max**.
+
+The large button on the left shows the current anchor preset. Click it to choose another one from a grid: rows **top**, **middle**, **bottom**, **stretch**, columns **left**, **center**, **right**, **stretch**. A preset sets both the anchors and the pivot. The button reads **Custom** when the anchors match no preset.
+
+### Draw order
+
+**Order** sets the order of drawing among elements; higher values are drawn on top. With **Relative** (the default), the order of the parent is added to it, so children are drawn above their parent. **Absolute** uses the value as it is.
+
+:::caution[Give overlapping elements different orders]
+Elements with equal order can be drawn in any order, and it can change from run to run. The order also decides which control receives a click: a window covers the buttons under it only when the window background has its own control, for example a **UIButton** with no events, with a higher order.
+:::
+
+### TransformRect in scripts
+
+The `transform` of a UI object is a `TransformRect`:
+
+```angelscript title="SlidePanel.as"
+class SlidePanel : ScriptBehaviour
+{
+    float speed = 400.0f;
+
+    private TransformRect@ m_rect;
+
+    void Awake()
+    {
+        @m_rect = cast<TransformRect@>(transform);
+    }
+
+    void Update(float dt)
+    {
+        if (m_rect is null)
+            return;
+
+        FVector2 position = m_rect.GetAnchoredPosition();
+        if (position.x < 0.0f)
+            m_rect.SetAnchoredPosition(FVector2(Math::Min(0.0f, position.x + speed * dt), position.y));
+    }
+}
+```
+
+| Method | What it does |
+|---|---|
+| `SetAnchoredPosition(FVector2)`, `GetAnchoredPosition()` | Position of the pivot from the anchors (**Pos X**, **Pos Y**) |
+| `SetSize(FVector2)`, `GetSizeDelta()` | Size of the element; with stretched anchors, the difference from the parent size |
+| `SetPivot(FVector2)` | Pivot |
+| `SetAnchors(RectAnchors)` | Anchors; `RectAnchors` has the fields `min` and `max` |
+| `GetLayoutSize()` | Actual size of the element after layout |
+| `layoutRect` | Actual rectangle of the element in the common space of the canvas, `x` and `y` at its bottom left corner |
+
+To find where an element is on the screen, use `layoutRect`: `GetGlobalTranslation()` of a `TransformRect` does not hold its position.
+
+## UI and game input
+
+A control that takes a click, a scroll or a key also leaves it visible to the rest of the game: `Input` still reports the mouse button. Check the scene before handling the click as a game action:
+
+```angelscript
+if (m_input.GetMouseDown(MouseCode::MouseLeft) && !gameObject.GetScene().IsUIInputConsumed())
+    Shoot();
+```
+
+`IsUIInputConsumed()` is `true` in a frame when the interface took the pointer or a navigation key, and all the time while a modal element is open (see [Widgets and events](../widgets-and-events/#common-fields)). While a **UIInputField** is being edited, the keyboard belongs to it: `GetKey`, `GetKeyDown` and `GetKeyUp` return `false`.
+
+Next: [Layouts and scroll views](../layouts/).

@@ -1,0 +1,100 @@
+---
+title: Sound assets
+description: How sound files are loaded, the .meta file of a sound, asynchronous loading and streaming of long sounds.
+sidebar:
+  order: 2
+---
+
+A sound is a file in the project resources, for example `Resources/MyGame/Sounds/Door.wav`. An **AudioSource** refers to it by the path relative to the resources folder: `MyGame/Sounds/Door.wav`. All sources that play the same file share one loaded copy of it.
+
+A sound is loaded the first time a source plays it. Nothing has to be imported or converted in advance.
+
+## The .meta file
+
+How a sound is loaded is set in a file next to it with `.meta` added to the full name: `Door.wav.meta` for `Door.wav`. Without the file the defaults are used. The editor has no inspector for sound settings: create the file by hand in the sra format.
+
+```text title="Theme.ogg.meta"
+sra format
+use tabs: true
+0-r:Root
+	1-v:loadMode
+		2-s:Async
+	1-v:streamMode
+		2-s:Enabled
+```
+
+Indent with tabs. A field that is missing keeps its default. A file that cannot be read is ignored with a warning in the log, and the sound loads with the defaults.
+
+| Field | Values | Default | Description |
+|---|---|---|---|
+| `loadMode` | `Async`, `Sync` | `Async` | `Async` reads and decodes the file in the background. `Sync` does it at once, in the call that first needs the sound. |
+| `streamMode` | `Auto`, `Enabled`, `Disabled` | `Auto` | Decode while playing instead of keeping the whole decoded sound in memory. `Auto` streams sounds longer than 10 seconds. |
+
+The settings are read each time the sound loads.
+
+## Asynchronous loading
+
+With `loadMode` = `Async` the first `Play()` of a sound does not wait for the file:
+
+- `Play()` returns `true` at once, the sound starts when it is decoded;
+- until then `IsPlaying()` is `false` and `IsPending()` is `true`;
+- `Seek()` and `Pause()` called in this time are applied when the sound starts.
+
+So `IsPlaying()` right after `Play()` does not say whether the sound will play. A sound that is not paused has ended when both `IsPlaying()` and `IsPending()` are `false`; `HasFinished()` tells the same in one call.
+
+A short delay before the first playback is normal. For a sound that must start exactly with an event, such as a beat in a cutscene, load it in advance, see [Keep a sound loaded](#keep-a-sound-loaded), or set `loadMode` to `Sync`.
+
+`Sync` blocks the frame while the file is decoded. Use it only for short sounds.
+
+The `SoundsAsyncLoad` flag in `Engine/Configs/Features.xml` turns asynchronous loading off for all sounds, whatever their `.meta` files say.
+
+## Streaming
+
+A sound that is not streamed is decoded into memory completely. One minute of 16-bit stereo at 44.1 kHz takes about 10 MB. A streamed sound keeps only the file in memory and decodes it in small portions while it plays; each playback of it decodes its own stream.
+
+| `streamMode` | Behaviour |
+|---|---|
+| `Auto` | Streams sounds of 10 seconds and longer. Shorter ones are decoded whole. |
+| `Enabled` | Always streams. |
+| `Disabled` | Always decodes whole. |
+
+Only Ogg Vorbis and 8 or 16-bit PCM WAV files can stream. Other formats (MP3, Ogg FLAC, float and compressed WAV) are always decoded whole, also with `Enabled`.
+
+Looping, `Seek()` and `Pause()` work with streamed sounds in the same way.
+
+Use streaming for music and long ambience. Keep short effects that play often (steps, hits, UI clicks) decoded whole: they then start without decoding work. `Auto` already does this for most files.
+
+## Keep a sound loaded
+
+A sound that no source uses can be unloaded by the resource manager. The next `Play()` loads it again, with the same delay as the first time.
+
+To keep a sound in memory, hold it in a `ResourceRef<Sound>` field of a script and load it with `ForceLoad()`:
+
+```angelscript title="SoundPreloader.as"
+class SoundPreloader : ScriptBehaviour
+{
+    ResourceRef<Sound> explosion;
+
+    void Awake()
+    {
+        explosion.setId("MyGame/Sounds/Explosion.wav");
+        explosion.ForceLoad();
+    }
+
+    bool IsReady()
+    {
+        Sound@ sound = explosion.get();
+        return sound !is null && sound.CanBeUsed();
+    }
+}
+```
+
+The sound stays loaded while the script holds the reference. `CanBeUsed()` becomes `true` when the data is decoded and ready to play; `IsLoadFailed()` is `true` if the file could not be read or decoded.
+
+## Limits and errors
+
+- At most 256 sounds can play or wait for loading at the same time. Further `Play()` calls return `false` with a warning in the log.
+- A missing file makes `Play()` return `false` with an error in the log that names the file.
+- A file that exists but cannot be decoded in the background (an unsupported or broken file) is reported in the log while loading. `Play()` has already returned `true`; the playback is then dropped without sound, `IsPending()` becomes `false` and `HasFinished()` becomes `true`. `IsLoadFailed()` of the sound tells this case apart.
+
+Next: [Audio mixer](../mixer/).

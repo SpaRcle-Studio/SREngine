@@ -1,0 +1,110 @@
+---
+title: Water overview
+description: What the water system of SpaRcle Engine simulates, how to add it to a terrain, and the fields of the WaterSystem component.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+SpaRcle Engine has water that lives on top of the [terrain](../../terrain/overview/). Seas and lakes come from your own shaders; the engine fills them, lets water run into holes dug in the terrain, simulates how it falls and spreads, lowers lakes that lose water, and draws the surface and the view under water.
+
+## What the water system does
+
+| Feature | What happens |
+|---|---|
+| Water bodies | A compute shader of your game says where water bodies are and at which level. Terrain inside a water body and below its level is filled with water. |
+| Flooding | A hole dug next to a water body fills up to the level of the water it is connected to. A hole away from water stays dry. |
+| Simulation | With **Simulate** on, edited terrain becomes a cellular simulation: water flows into dug channels, falls down ledges, spreads and settles. |
+| Lakes of finite volume | A lake marked with a number loses level as its water flows into the simulation. |
+| Flying water | Water that loses its support leaves the grid as a drop, flies and returns to the grid where it lands. |
+| Rendering | A ring mesh of the surface around the camera, a mesh for simulated water, drops, splashes and a tinted volume when the camera is under water. |
+| Interaction | **WaterBuoyancy** makes rigid bodies float and drift with the current. Scripts query depth, fill and current, cast rays at the surface and pour water. |
+
+Water is computed only near the terrain observer, the camera the terrain follows. Far from it, water exists only as what the surface shader draws.
+
+## Components
+
+Both components are in the **World** category of the add component menu in the Inspector.
+
+| Component | What it does |
+|---|---|
+| **WaterSystem** | The water of one terrain. Put it on the same object as the **Terrain** component. |
+| **WaterBuoyancy** | Makes a body float. Put it on an object with a **Rigidbody3D**. See [Interaction](../interaction/). |
+
+**WaterSystem** works only with a terrain that uses the marching cubes chunk data generator: water reads the density of the terrain from it. Without a **Terrain** on the same object the component does nothing.
+
+## Add water to a terrain
+
+<Steps>
+
+1. Select the object with the **Terrain** component and add **WaterSystem**.
+
+2. Write the water level compute shader and pick it in **Water Shader**. It tells the engine the depth under the water surface for every point of the terrain grid, see [Water bodies and simulation](../lakes-and-simulation/#the-water-level-shader).
+
+3. Write a surface shader with the `waterSurface` function and `#include <Engine/Shaders/Water/water-surface.srsl>`, create a material with it and pick the material in **Surface Material**.
+
+4. Optionally create the other materials: **Mesh Material** and **Drop Material** from the same surface shader, **Underwater Material** from `Engine/Shaders/Water/water-underwater.srsl`. See [Rendering](../rendering/).
+
+5. Optionally pick a particle prefab in **Splash Prefab**.
+
+</Steps>
+
+The component works in edit mode too. The water is computed around the camera the terrain follows: the Scene window camera in the editor, the game camera in play mode. See the [terrain overview](../../terrain/overview/) for how the terrain chooses its camera.
+
+The engine has no ready water shaders for a particular world: the level of seas and the shape of lakes are part of your world generation and live in your project, for example `MyGame/Shaders/water-level.srsl` and `MyGame/Shaders/water-surface.srsl`.
+
+## WaterSystem fields
+
+| Field | Description |
+|---|---|
+| **Water Shader** | The water level compute shader, a `.srsl` file. Without it there are no water bodies: water appears only from scripts. |
+| **Surface Material** | Material of the water surface. Its shader includes `Engine/Shaders/Water/water-surface.srsl`. |
+| **Mesh Material** | Material of the mesh of simulated water: the same kind of shader with `meshMode` = 1. Without it simulated water is drawn by the surface rings, and there are no splashes. |
+| **Drop Material** | Material of flying drops: the same kind of shader with `meshMode` = 2. Empty uses **Mesh Material**. |
+| **Underwater Material** | Material of the water volume around the camera under water, from `Engine/Shaders/Water/water-underwater.srsl`. Empty turns the underwater view off. |
+| **Splash Prefab** | A prefab with a **ParticleSystem** on its root, emitted where falling water hits ground or water. |
+| **Splash Rate** | Particles per cubic meter of falling water. Default 10. |
+| **Surface Layer** | Render layer of the surface, mesh and drops. Default **Water**. |
+| **Underwater Layer** | Render layer of the underwater volume. Default **Underwater**. |
+| **Blocks Radius** | Water blocks are loaded in a cube of this radius in blocks around the observer. Default 2. |
+| **Flood Radius** | Edited blocks in this radius in blocks are loaded for flooding and for the surface. Default 24. |
+| **Max Queries In Flight** | How many blocks can be computed on the GPU at the same time. Default 4. |
+| **Simulate** | In the **Simulation** group. Terrain edits start the water simulation instead of instant flooding. On by default. |
+| **Simulation Rate** | In the **Simulation** group. Simulation ticks per second, 1 to 60. Default 20. |
+| **Surface Rings**, **Surface Segments** | In the **Surface** group. Rings of the surface mesh and vertices in each ring. Defaults 96 and 160. |
+| **Surface Inner Radius**, **Surface Distance** | In the **Surface** group. Radius of the first and of the last ring in meters. Defaults 0.5 and 12000. |
+
+A water block is a cube of 16 × 16 × 16 points of the terrain grid, the same blocks in which the terrain stores its edits. One cell of the water grid is one terrain voxel.
+
+## Objects the water creates
+
+**WaterSystem** creates its objects under the chunk pool of the terrain. They are not saved with the scene and are recreated when needed:
+
+| Object | Content |
+|---|---|
+| **Water Surface** | The ring mesh of the surface around the observer. |
+| **Water Mesh** | One per simulated block with water, when **Mesh Material** is set. |
+| **Water Drop** | One per flying drop. |
+| **Water Splashes** | The instance of **Splash Prefab**. |
+| **Water Volume** | The sphere around the camera that draws the underwater view. It is enabled only near or under the water. |
+
+Do not edit these objects: the component overwrites their transforms and meshes every frame.
+
+## Performance and limits
+
+| Setting or limit | Effect |
+|---|---|
+| **Blocks Radius** | The main cost. Every block is a GPU query of terrain density and water level. Depth, fill and current are known only inside these blocks. |
+| **Flood Radius** | Edited blocks farther than this are not loaded: a hole dug below the water level there looks flooded. |
+| **Max Queries In Flight** | More queries load blocks faster after a teleport or a big edit, at a higher GPU cost per frame. |
+| **Simulation Rate** | Water speed and CPU cost. At most one tick runs per frame: at a low frame rate water flows slower instead of taking more frame time. |
+| **Surface Rings**, **Surface Segments**, **Surface Distance** | Detail and reach of the surface. A water body smaller than the rings far away is not visible; more rings show smaller water bodies at a distance. |
+| 64 edited blocks | The surface shader shows the flooding of the 64 nearest edited blocks with water. Farther ones are drawn at the level of their water body, and a warning is written to the log. |
+| 16 lowered lakes | The surface shader lowers at most 16 lakes. The others are drawn at their original level, with a warning in the log. |
+
+The simulation runs on its own worker threads, up to 4 and at most a quarter of the processor cores, while the frame goes on. Calm water costs almost nothing: blocks where nothing moves fall asleep.
+
+Water is computed on each machine separately. The engine does not send water or lake state over the network.
+
+Next: [Water bodies and simulation](../lakes-and-simulation/).

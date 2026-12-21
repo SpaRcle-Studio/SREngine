@@ -72,6 +72,11 @@ export default defineConfig({
 						{ label: 'Rendering', translations: { ru: 'Рендер' }, items: [{ autogenerate: { directory: 'manual/rendering' } }] },
 						{ label: 'Animation', translations: { ru: 'Анимация' }, items: [{ autogenerate: { directory: 'manual/animation' } }] },
 						{ label: 'Physics', translations: { ru: 'Физика' }, items: [{ autogenerate: { directory: 'manual/physics' } }] },
+						{ label: 'Terrain', translations: { ru: 'Террейн' }, items: [{ autogenerate: { directory: 'manual/terrain' } }] },
+						{ label: 'Water', translations: { ru: 'Вода' }, items: [{ autogenerate: { directory: 'manual/water' } }] },
+						{ label: 'Audio', translations: { ru: 'Звук' }, items: [{ autogenerate: { directory: 'manual/audio' } }] },
+						{ label: 'UI', translations: { ru: 'UI' }, items: [{ autogenerate: { directory: 'manual/ui' } }] },
+						{ label: 'Networking', translations: { ru: 'Сеть' }, items: [{ autogenerate: { directory: 'manual/networking' } }] },
 					],
 				},
 				{

@@ -1,0 +1,216 @@
+---
+title: Localization
+description: "Translating the texts of a game: language catalogs, the message format with plurals and grammatical forms, and switching the language from scripts."
+sidebar:
+  order: 5
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+A localized game keeps its texts in JSON files, one folder per language. Texts are found by id, such as `menu.play`. A **TextMesh** with a **Text Id** shows the message in the current language and updates itself when the language changes; scripts get messages with `Localization::Get`.
+
+## Set up the folder
+
+<Steps>
+
+1. Create a folder for the texts in the project, for example `Resources/MyGame/Localization`.
+
+2. Open **File → Project → Project Settings** and set **Localization Folder** to this folder, relative to `Resources`: `MyGame/Localization`. An empty field means the game is not localized: every id is shown as it is.
+
+3. Put `Languages.json` into the folder, and a folder for each language named by its code.
+
+</Steps>
+
+<FileTree>
+
+- MyGame/Localization/
+  - Languages.json
+  - en/
+    - menu.json
+    - hud.json
+  - ru/
+    - menu.json
+    - hud.json
+
+</FileTree>
+
+The texts are loaded when the engine starts, before the scenes and scripts. A saved change of any of these files is applied while the game runs.
+
+### Languages.json
+
+```json title="Languages.json"
+{
+    "fallback": "en",
+    "languages": [
+        { "code": "en", "name": "English", "decimal": ".", "group": "," },
+        { "code": "ru", "name": "Русский", "decimal": ",", "group": " " }
+    ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `fallback` | Language whose messages are used when the current language has no such message |
+| `code` | Two-letter code of the language; also the name of its folder |
+| `name` | Name of the language in that language, for a language menu |
+| `decimal`, `group` | Decimal separator and thousands separator for numbers |
+
+### Message files
+
+A language folder can hold any number of `.json` files; their names do not matter. Nested objects are joined into ids with dots:
+
+```json title="en/menu.json"
+{
+    "menu": {
+        "play": "Play",
+        "quit": "Quit"
+    }
+}
+```
+
+This file defines `menu.play` and `menu.quit`. A key that already contains a dot, such as `"stone.acc"`, is an ordinary id next to `stone`.
+
+When a message is missing in the current language, it is taken from `fallback`; the engine log lists untranslated messages when it loads them. When it is missing there too, the id itself is shown, and a warning is written once.
+
+Catalogs are read from all layers of resources: the engine, the game and mods. A message from an upper layer replaces the same id from a lower one, and the languages of all `Languages.json` files are combined by `code`, so a mod can add a language.
+
+## Show a message in the UI
+
+Set **Text Id** of a **TextMesh** to the id, for example `menu.play`. **Text** is shown only when there is no such message: use it as a placeholder that you see in the editor before the translation exists.
+
+To change the message from a script, call `SetTextId("menu.continue")`. Do not change `text` of a component that has a **Text Id**: the message still wins. `SetText` clears **Text Id**.
+
+The font of the text must contain the letters of every language; see [Fonts](../text-and-sprites/#fonts).
+
+## Message format
+
+Messages use a subset of the ICU MessageFormat:
+
+| Syntax | What is inserted |
+|---|---|
+| `{name}` | Value of `name` |
+| `{n, number}`, `{n, number, 1}` | A number with the separators of the language; in the second form, with one decimal place |
+| `{n, plural, one{...} few{...} many{...} other{...}}` | A branch chosen by the number; `#` inside it is the number. `=0{...}` matches an exact value |
+| `{value, select, f{...} other{...}}` | A branch chosen by the value |
+| `{@hud.stack}` | Another message, with the same values |
+| `{item.acc}` | A form of a referenced message, see below |
+
+`\{`, `\}`, `\#` and `\\` insert the characters themselves; in JSON write the backslash twice, `\\{`.
+
+```json title="en/hud.json"
+{
+    "hud": {
+        "coins": "{n, plural, =0{No coins} one{# coin} other{# coins}}"
+    }
+}
+```
+
+```json title="ru/hud.json"
+{
+    "hud": {
+        "coins": "{n, plural, =0{Нет монет} one{# монета} few{# монеты} many{# монет} other{# монеты}}"
+    }
+}
+```
+
+Plural categories follow the rules of each language: English has `one` and `other`, Russian, Ukrainian and Belarusian add `few` and `many`. A language without its own rules uses the English ones. Always write `other`: a message taken from `fallback` is still chosen by the rules of the current language.
+
+### References and grammatical forms
+
+A value that starts with `@` is a reference to another message: `@item.stick` inserts the message `item.stick`. If no such message exists, the value is shown as it is.
+
+`{item.acc}` inserts a form of the referenced message: for the value `@item.stick` it shows `item.stick.acc`, and `item.stick` when there is no such form. `select` works the same way, so the translation can pick the gender of a word:
+
+```json title="ru/items.json"
+{
+    "item": {
+        "stick": "палка",
+        "stick.acc": "палку",
+        "stick.gender": "f",
+        "stone": "камень"
+    },
+    "hud": {
+        "picked": "Вы подобрали {item.acc}",
+        "lost": "{item.gender, select, f{Потеряна} other{Потерян}} {item}"
+    }
+}
+```
+
+The code passes only the reference; cases, genders and short forms are chosen by each translation. A reference can carry its own values: `@pair(first=@item.stick,second=@item.stone)` refers to the message `pair` with `{first}` and `{second}`. Inside such a value, commas and parentheses are allowed only in nested references.
+
+## Messages in scripts
+
+`Localization::Get(id)` returns the message in the current language, or the id itself when there is none. Overloads take up to four pairs of a name and a value. Values are strings, numbers included:
+
+```angelscript title="CoinCounter.as"
+class CoinCounter : ScriptBehaviour
+{
+    EntityRef<TextMesh> label;
+    int coins = 0;
+
+    private uint m_revision = 0;
+    private int m_shownCoins = -1;
+
+    void Update(float dt)
+    {
+        uint revision = Localization::GetRevision();
+        if (revision == m_revision && coins == m_shownCoins)
+            return;
+
+        TextMesh@ text = label.get();
+        if (text is null)
+            return;
+
+        m_revision = revision;
+        m_shownCoins = coins;
+        text.SetText(Localization::Get("hud.coins", "n", "" + coins));
+    }
+}
+```
+
+A text built by a script does not update itself when the language changes. Rebuild it every frame, or compare `Localization::GetRevision()`, which grows every time the texts change, as above. `Localization::Has(id)` tells whether a message exists.
+
+```angelscript
+String text = Localization::Get("hud.picked", "item", "@item.stick");
+```
+
+In a multiplayer game, send ids and values to other players, not finished text: each player may have a different language.
+
+## Switch the language
+
+The language is chosen when the game starts: the language of the system if it is in `Languages.json`, otherwise `fallback`. `LocalizationManager` switches it:
+
+```angelscript title="LanguageMenu.as"
+class LanguageMenu : ScriptBehaviour
+{
+    void SelectRussian()
+    {
+        LocalizationManager::Instance().SetLanguage("ru");
+    }
+
+    void SelectNext()
+    {
+        LocalizationManager@ localization = LocalizationManager::Instance();
+        uint count = localization.GetLanguagesCount();
+        String current = localization.GetLanguage();
+
+        for (uint i = 0; i < count; ++i)
+        {
+            if (localization.GetLanguageCode(i) == current)
+            {
+                localization.SetLanguage(localization.GetLanguageCode((i + 1) % count));
+                return;
+            }
+        }
+    }
+}
+```
+
+| Method | What it does |
+|---|---|
+| `SetLanguage(code)` | Switches the language. An empty or unknown code selects the system language, or `fallback` |
+| `GetLanguage()` | Code of the current language |
+| `GetLanguagesCount()`, `GetLanguageCode(i)`, `GetLanguageName(i)` | The languages of `Languages.json`, for a language menu |
+| `Reload()` | Reads the language files again |
+
+All **TextMesh** components with a **Text Id** switch at once. The engine does not remember the choice: save the code in the settings of your game and call `SetLanguage` when it starts.

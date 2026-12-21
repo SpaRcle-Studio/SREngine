@@ -1,0 +1,226 @@
+---
+title: Материалы и деформации
+description: Материалы грунта террейна, трипланарный материал и массивы текстур, чтение грунта из скриптов и копание и насыпание грунта во время игры.
+sidebar:
+  order: 3
+---
+
+Шейдер плотности решает не только где грунт, но и из чего он: каждый воксель несёт до четырёх материалов грунта с весами. Материал террейна рисует их текстурами, спроецированными вдоль мировых осей, а скрипты могут их читать и менять грунт.
+
+## Материалы грунта
+
+Материал грунта — число от 0 до 254 (255 — пусто), которое шейдер плотности записывает в каждый воксель. Что значат числа, решает игра; стандартный `Density.srsl` использует 0 для почвы с травой, 1 для камня и 2 для песка. Те же числа выбирают слои массивов текстур, материалы, на которых растёт трава, и правила размещения объектов.
+
+Воксель хранит до четырёх материалов и их веса. Шейдер плотности заполняет их функциями `Engine/Shaders/MarchingCubes/materials.srsl`:
+
+| Функция | Что делает |
+|---|---|
+| `terrainMaterialsEmpty()` | Набор без материалов. |
+| `terrainMaterialsAdd(materials, id, weight)` | Добавляет вес материалу. Если все четыре слота заняты, новый материал вытесняет самый лёгкий, когда он тяжелее. |
+| `terrainMaterialsNormalize(materials)` | Делает сумму весов равной 1. |
+| `terrainMaterials3(weights)` | Материалы 0, 1 и 2 с весами `weights.xyz`, нормированные. |
+| `terrainPackMaterialIds(ids)`, `terrainPackMaterialWeights(weights)` | Упаковывают набор в поля `materialIds` и `materialWeights` вокселя. |
+
+Меш чанка оставляет только четыре материала с наибольшим суммарным весом в этом чанке. Пятый материал того же чанка не рисуется. Дальние чанки покрывают большую площадь, поэтому редкий материал, смешанный со многими другими, может пропадать вдали. Трава и объекты на поверхности берут два главных материала каждой вершины до этого сокращения.
+
+## Материал террейна
+
+Чанки рисуются материалом **ProceduralMesh** объекта **Chunk Proto**. В префабе он использует шейдер `Engine/Shaders/MarchingCubes/triplanar.srsl` с define **HAS_NORMAL**. Текстурных координат у террейна нет: текстуры проецируются вдоль трёх мировых осей и смешиваются по нормали поверхности, поэтому обрывы и нависания текстурируются без растяжения.
+
+Текстуры — массивы текстур (`sampler2DArray`). Слой массива с номером N — текстура материала грунта N:
+
+| Параметр | Содержимое |
+|---|---|
+| `albedoArray` | Цвет. |
+| `normalArray` | Карты нормалей в формате OpenGL (Y вверх). Используются с define **HAS_NORMAL**. Задайте файлу `.srtexarray` с картами нормалей тип изображения **Normal** в его `.meta`. |
+| `armArray` | Красный — затенение (AO), зелёный — шероховатость, синий — металличность. Используется с define **HAS_ORM**. |
+
+Массив текстур — файл `.srtexarray` со списком слоёв. У слоя есть `path` — путь к изображению — и необязательный `color`, множитель цвета в линейном пространстве. Все слои должны быть одного размера и формата и быть обычными изображениями без сжатия и готовых мипмапов. Формат, фильтрация и мипмапы берутся из `.meta` самого файла `.srtexarray`, а не слоёв.
+
+```text title="MyGame/Textures/GroundAlbedo.srtexarray"
+sra format
+use tabs: true
+use numeric depth: false
+-r:Root
+	-a:layers
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/soil.png
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/rock.png
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/sand.png
+				-o:color
+					-v:x
+						-f:0.9
+					-v:y
+						-f:0.85
+					-v:z
+						-f:0.8
+```
+
+Отступы в файле — табуляцией. Выберите файл в материале кнопкой **...** параметра: для параметров-массивов она предлагает файлы `srtexarray`, см. [Материалы](../../rendering/materials/).
+
+Параметры `triplanar.srsl`:
+
+| Параметр | По умолчанию | Описание |
+|---|---|---|
+| `textureScale` | 0.25 | Повторений текстуры на метр вблизи камеры. |
+| `farTextureScale` | 0.2 | Масштаб дальних текстур как доля `textureScale`. |
+| `farTextureStart`, `farTextureEnd` | 15, 60 | Дистанция в метрах, на которой ближний масштаб сменяется дальним. |
+| `blendSharpness` | 0.25 | Ширина перехода между материалами. Материал с более светлой, «высокой» текстурой проступает раньше. |
+| `macroVariation`, `macroSize` | 0.25, 32 | Сила и размер в метрах крупных пятен яркости, разбивающих повторение. 0 — выключено. |
+| `textureWrapPeriod` | 1024 | Мировые координаты заворачиваются с этим периодом в метрах, чтобы текстуры не дрожали вдали от начала координат. 0 — без заворачивания. |
+| `terrainNormalStrength` | 1 | Сила карт нормалей. |
+
+Шов заворачивания незаметен, если `textureWrapPeriod` × `textureScale` × `farTextureScale` — целое число, а `textureWrapPeriod` кратно `macroSize`.
+
+Цена пикселя зависит от числа материалов, сходящихся в этой точке, а не от числа материалов в мире.
+
+### Свой покров поверх материалов
+
+Шейдер проекта может менять итоговые цвет, нормаль и ORM террейна, например чтобы добавить снег или влагу. Объявите `TRIPLANAR_CUSTOM_SURFACE` и три функции, затем подключите шейдер движка:
+
+```glsl title="MyGame/Shaders/TerrainSnow.srsl"
+[[uniform(SHARED)]] vec4 snowCover;
+
+#define TRIPLANAR_CUSTOM_SURFACE
+
+vec4 triplanarSurfaceColor(vec4 color) {
+    return mix(color, vec4(0.9, 0.92, 0.95, 1.0), clamp(snowCover.x, 0.0, 1.0));
+}
+
+vec3 triplanarSurfaceNormal(vec3 worldNormal) {
+    return worldNormal;
+}
+
+vec3 triplanarSurfaceOrm(vec3 orm) {
+    return orm;
+}
+
+#include <Engine/Shaders/MarchingCubes/triplanar.srsl>
+```
+
+Каждая функция выполняется раз на пиксель для своего канала: циклы и шум в них держите минимальными.
+
+### Значения из скриптов
+
+`ShaderGlobals::Instance()` передаёт значения из скриптов в шейдеры. Шейдер объявляет поле с тем же именем: `[[uniform(SHARED)]] float name;`, `vec4 name;` или массив `vec4[N] name;` с N не больше 64.
+
+```angelscript
+ShaderGlobals::Instance().SetVector("snowCover", 0.6f, 0.0f, 0.0f, 0.0f);
+```
+
+| Метод | Что делает |
+|---|---|
+| `SetFloat(name, value)` | Задаёт скаляр. |
+| `SetVector(name, x, y, z, w)` | Задаёт вектор. |
+| `SetArrayElement(name, index, x, y, z, w)` | Задаёт один элемент массива; незаданные элементы — нули. |
+| `Remove(name)`, `Clear()` | Забыть одно или все значения. |
+
+Значения каждый кадр получают шейдеры мешей, неба и пост-эффектов. В шейдер плотности они не попадают: ему служат **Density Parameters**, см. [Форма и генерация](../generation/#шейдер-плотности). Удалённое значение в шейдере не обнуляется: выключайте эффект значением, например 0, а не через `Remove`.
+
+## Чтение грунта из скриптов
+
+`SampleMaterial(localPosition, radius)` возвращает, из чего состоит видимая поверхность в пределах `radius` метров от точки в координатах террейна:
+
+```angelscript
+TerrainMaterialSample@ sample = m_terrain.SampleMaterial(m_terrain.ToTerrainSpace(footPosition), 0.5f);
+if (sample !is null && sample.GetCount() > 0 && sample.GetId(0) == 1)
+    Debug::Instance().Log("Footsteps : rock");
+```
+
+| Метод | Возвращает |
+|---|---|
+| `GetCount()` | Число материалов. 0 — поверхности рядом нет. |
+| `GetId(index)`, `GetWeightAt(index)` | Материал и его доля, по убыванию доли; доли в сумме дают 1. |
+| `GetWeight(id)` | Доля указанного материала, 0 — его нет. |
+
+Проба читает меши загруженных чанков, поэтому видит то же сокращение до четырёх материалов, что и картинка, и пуста там, где чанк не загружен. Пока чанк перестраивается после деформации, проба там может быть пустой несколько кадров.
+
+## Деформации
+
+Скрипты копают и насыпают грунт через `TerrainDeformation`:
+
+| Поле | Описание |
+|---|---|
+| `position` | Центр формы. |
+| `strength` | На сколько метров сдвигается поверхность в центре. |
+| `shape` | `TerrainDeformationShape::Sphere` или `TerrainDeformationShape::Box`. |
+| `size` | Радиусы сферы или половины сторон коробки, в метрах. |
+| `isAdditive` | `true` добавляет грунт, `false` убирает. |
+
+| Метод `Terrain` | Что делает |
+|---|---|
+| `AddDeformation(deformation)` | `position` — в мировых координатах. |
+| `AddLocalDeformation(deformation)` | `position` — в координатах террейна (`ToTerrainSpace`). |
+| `ClearDeformations()` | Убирает все деформации. |
+
+Инструмент, который левой кнопкой мыши убирает грунт там, куда смотрит объект, а правой — насыпает:
+
+```angelscript title="TerrainDigger.as"
+class TerrainDigger : ScriptBehaviour
+{
+    EntityRef<GameObject> terrainObject;
+    float radius = 1.5f;
+    float strength = 0.5f;
+    float reach = 6.0f;
+
+    private Terrain@ m_terrain;
+    private LayerMask m_mask;
+
+    void Start()
+    {
+        GameObject@ terrain = terrainObject.get();
+        if (terrain is null || !terrain.GetComponent(@m_terrain))
+            Debug::Instance().Warn("TerrainDigger : the terrain object is not set");
+    }
+
+    void Update(float dt)
+    {
+        if (m_terrain is null)
+            return;
+
+        bool dig = Input::Instance().GetMouseDown(MouseCode::MouseLeft);
+        bool build = Input::Instance().GetMouseDown(MouseCode::MouseRight);
+        if (!dig && !build)
+            return;
+
+        FVector3 origin = transform.GetGlobalTranslation();
+        FVector3 direction = transform.Forward().Normalized();
+
+        Optional<RayCastHit>@ result = RayCast3D::Instance().CastSingle(origin, direction, reach, m_mask);
+        if (result is null || !result.hasValue())
+            return;
+
+        TerrainDeformation deformation;
+        deformation.position = result.get().position;
+        deformation.strength = strength;
+        deformation.shape = TerrainDeformationShape::Sphere;
+        deformation.size = FVector3(radius, radius, radius);
+        deformation.isAdditive = build;
+        m_terrain.AddDeformation(deformation);
+    }
+}
+```
+
+То же в визуальных скриптах: граф `Engine/Flux/TerrainMining.flux` пускает луч и вызывает `AddDeformation` в точке попадания, см. [Flux](../../scripting/flux/).
+
+Как ведут себя деформации:
+
+- Все деформации кадра применяются вместе в конце кадра, и затронутые чанки перестраиваются. Старые чанки остаются видимыми и держат коллизию, пока не готовы новые. Трава и объекты перестроенных чанков генерируются заново под новую поверхность.
+- Действие спадает от центра к границе формы: `strength` в центре, ноль на границе. Повторные деформации с тем же центром никогда не уходят глубже радиуса формы. Чтобы выкопать глубокую яму, ставьте каждую новую деформацию на новую поверхность, как это делает луч в примере.
+- Деформации только складываются, без ограничений сверху и снизу, поэтому результат не зависит от их порядка.
+- Деформации сохраняются, когда чанки выгружаются и загружаются снова, но со сценой не сохраняются. Чтобы их сохранить, запишите их в своё сохранение и после загрузки примените снова через `AddLocalDeformation`.
+- `ClearDeformations()` перестраивает коробку вокруг всех деформаций: дорого, если они разнесены далеко друг от друга.
+
+:::tip[Деформации по сети]
+Передавайте деформации в координатах террейна и применяйте их через `AddLocalDeformation`. Мировые позиции зависят от плавающего начала координат каждого компьютера, а координаты террейна одинаковы у всех с той же сценой. Поскольку деформации складываются, каждый компьютер может применять их в порядке прихода.
+:::
+
+Дальше: [Трава и объекты на поверхности](../grass-and-scatter/).

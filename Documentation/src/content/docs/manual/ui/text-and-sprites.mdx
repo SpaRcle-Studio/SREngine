@@ -1,0 +1,188 @@
+---
+title: Text and sprites
+description: Images, 9-slice frames and filled bars with Sprite, text with TextMesh, font assets, styles and rich text markup.
+sidebar:
+  order: 4
+---
+
+**Sprite** and **TextMesh** draw the visible part of an interface. Both fill the rectangle of their **TransformRect** and report their natural size to [layouts](../layouts/).
+
+## Sprite
+
+A **Sprite** draws a texture in the rectangle of its object.
+
+| Field | Meaning |
+|---|---|
+| **Material** | Material of the sprite. Its `color` sets the tint and opacity, its `diffuse` the texture |
+| **Texture** | A `png` or `jpg` that replaces the texture of the material for this sprite |
+| **Sprite Mode** | `Simple`, `Sliced` (the default), `Filled` or `SlicedFilled` |
+
+Without a material of its own, a sprite uses `Engine/Materials/UI/ui.mat`. The color of a sprite is a uniform of its material, so every color needs its own material: copy a material of the engine, such as the ones inside `Engine/Prefabs/Button.prefab`, and change its `color`. Materials are described in [Materials](../../rendering/materials/).
+
+`SetTexturePath(Path)` changes the texture from a script, `GetTextureSize()` returns its size in pixels, `IsTextureReady()` tells whether it has loaded:
+
+```angelscript
+Sprite@ icon;
+if (gameObject.GetComponent(@icon))
+    icon.SetTexturePath(Path("MyGame/Textures/UI/Sword.png"));
+```
+
+:::caution[Mark interface textures as UI]
+Open the texture with a double-click in the Assets window. In the **Texture inspector**, set **Image Type** to `UI` and press **Save**. Without it the texture is read as a color texture of a 3D material and looks darker than the image.
+:::
+
+A sprite with a **Texture** reports a natural size to layouts and **ContentSizeFitter**: the size of its texture in pixels multiplied by **Reference Pixels Per Unit** of the **CanvasScaler** and divided by **Pixels Per Unit** of the texture. Both are 100 by default, so a 64×64 image takes 64×64 canvas units.
+
+### 9-slice
+
+In `Sliced` mode the corners of the texture keep their size and the edges and the center stretch, so one small image makes frames and buttons of any size.
+
+| Field | Meaning |
+|---|---|
+| **Slice Mode** | `None` stretches the whole image, `Auto` takes the borders from the texture, `Manual` from the fields below |
+| **Fill Center** | Off: only the frame is drawn, the center stays empty |
+| **Pixels Per Unit Multiplier** | `Auto` only: the larger the value, the thinner the borders on screen |
+| **Texture Border** | `Manual` only: the borders in pixels of the texture |
+| **Window Border** | `Manual` only: the size of the borders on screen. When it is empty, **Texture Border** is used |
+
+In `Auto` mode the borders are the **Border** of the texture in the **Texture inspector**, in texture pixels. On screen they are scaled by **Reference Pixels Per Unit** of the canvas, divided by **Pixels Per Unit** of the texture and by **Pixels Per Unit Multiplier**. When the borders do not fit into a small sprite, they shrink in proportion.
+
+`Engine/Textures/UI/Rounded Filled 512px Border.png` is a rounded frame with a border of 32 pixels; the engine button uses it with **Pixels Per Unit Multiplier** 5.68, which gives corners of about 5.6 canvas units.
+
+### Filled
+
+In `Filled` and `SlicedFilled` modes only a part of the sprite is drawn: health bars, progress bars, cooldown circles.
+
+| Field | Meaning |
+|---|---|
+| **Fill Method** | `Horizontal`, `Vertical`, `Radial90`, `Radial180` or `Radial360` |
+| **Fill Origin** | Where the fill starts. The list shows only the origins that suit the method: `Left`/`Right` for `Horizontal`, `Bottom`/`Top` for `Vertical`, corners for `Radial90`, sides for `Radial180` and `Radial360` |
+| **Fill Amount** | Drawn part, from 0 to 1 |
+| **Fill Clockwise** | Direction of the radial fills |
+
+From a script, set `fillAmount` of the `Sprite`:
+
+```angelscript
+healthBar.fillAmount = Math::Clamp(health / maxHealth, 0.0f, 1.0f);
+```
+
+### Opacity
+
+`SetSubtreeOpacity(float)` of a **Sprite** or a **TextMesh** sets the opacity of the element and of all sprites and texts among its children, from 0 to 1. Use it to fade a whole panel in and out.
+
+## TextMesh
+
+**TextMesh** draws text with a font asset. It is the text component for game interfaces: it supports localization, markup, styles and layouts. **Editor → UI → Text Mesh** creates one.
+
+| Field | Meaning |
+|---|---|
+| **Font** | Font asset (`.font`), `Engine/Fonts/Default.font` by default |
+| **Text** | Text to show |
+| **Text Id** | Id of a message of the project localization. When the message exists, it is shown instead of **Text**; see [Localization](../localization/) |
+| **Rich Text** | Turns on markup tags in the text |
+| **Styles** | Ranges of the text with their own style, see below |
+| **Word Wrap** | Lines break at the width of the rectangle |
+| **Font Size** | Size of the font in canvas units, 16 by default |
+| **Character Spacing** | Extra space between characters; negative values tighten the text |
+| **Horizontal Alignment** | `Left`, `Center`, `Right`; `Justified` stretches all lines but the last to the full width, `Flush` stretches all lines, `GeometryCenter` centers by the actual shapes of the letters |
+| **Vertical Alignment** | `Top`, `Middle`, `Bottom`, `Baseline`; `Capline` and `Midline` align the first line by the height of capital letters or by the middle line of the font |
+| **Kerning** | Uses the kerning pairs of the font |
+
+The color of the text is the `color` of its material, `Engine/Materials/UI/text-mesh.mat` by default (white). The same shader has `outlineWidth` and `outlineColor` for an outline.
+
+In scripts: `SetText(StringView)`, `SetTextId(String)`, `SetFontPath(String)`, `SetCharacterSpacing(float)`. `SetText` clears **Text Id**, so a text set by a script is not replaced by the localization.
+
+### Text
+
+The **Text** component (**Editor → UI → Text**) draws a string straight from a `.ttf` file chosen in its **Font** field. It has no text ids, markup, styles or layout sizes. Use **TextMesh** for game interfaces.
+
+## Fonts
+
+A font asset (`.font`) describes how a `.ttf` font is turned into glyphs. Text is drawn from MTSDF glyphs: they stay sharp at any font size and scale, so one asset serves all sizes. Double-click a `.font` file in the Assets window to edit it in the **Asset inspector**. To make your own, copy `Engine/Fonts/Default.font` into the project and change its **Font**.
+
+| Field | Meaning |
+|---|---|
+| **Font** | The `.ttf` file |
+| **Preload Glyph Ranges** | Characters prepared when the font loads: `ASCII`, `Latin1`, `Cyrilic`, or `Custom` with **Start** and **End** code points. Other characters are prepared when a text first needs them |
+| **Sampling Point Size** | Resolution of a glyph in the atlas, 86 by default |
+| **Sdf Range** | Width of the distance field around glyphs |
+| **Atlas Size** | Size of one atlas page, 1024×1024 by default |
+| **Render Type** | `MTSDF` by default; `SDF`, `MSDF` and `Bitmap` are also available |
+| **Color Render Type** | How color glyphs, such as emoji, are stored: `ColorBitmap` |
+| **Fallbacks** | Other font assets used for characters this font does not have |
+
+`Engine/Fonts/Default.font` uses `Engine/Fonts/TsunagiGothic.ttf` and preloads ASCII, Latin-1 and Cyrillic. A character that is in neither the font nor its fallbacks is skipped without an error: check that the font covers every language of the game.
+
+## Styles
+
+**Styles** paints ranges of the text. Each item has **Begin** and **End** (characters from 0; **End** is not included), **Bold**, **Italic**, **Underline**, **Strike**, **Relative Size** (a multiplier of **Font Size**) and **Color**.
+
+```angelscript
+TextStyle style;
+style.begin = 0;
+style.end = 5;
+style.bold = true;
+style.color = FVector4(1.0f, 0.8f, 0.0f, 1.0f);
+label.AddStyle(style);
+```
+
+`ClearStyles()` removes all ranges. Positions count characters as the player sees them: a letter with an accent or an emoji is one character.
+
+## Rich text
+
+With **Rich Text** on, tags in the text change its look:
+
+| Tag | Effect |
+|---|---|
+| `<b>`, `<i>`, `<u>`, `<s>` | Bold, italic, underline, strikethrough |
+| `<color=#RRGGBB>`, `<color=#RRGGBBAA>` | Color |
+| `<alpha=0.5>` | Opacity |
+| `<size=1.2>` | Size, as a multiplier of **Font Size** |
+| `<wave=amplitude,frequency,length>` | Letters move in a wave |
+| `<shake=amplitude,speed>` | Letters shake |
+
+A tag is closed with its name, `</b>`, `</color>`. To show the character `<` itself, write `<<`:
+
+```text
+Press <b><color=#FFD000>E</color></b> to open. Health <<50%
+```
+
+`<wave>` and `<shake>` move only while a script passes the current time to the text every frame with `SetCharacterEffect(time, waveAmplitude, shakeAmplitude, frequency)`.
+
+Without **Rich Text** the tags are shown as plain text. Show messages with markup only in components that have it on.
+
+### Markers
+
+A tag with any other name of lower-case Latin letters is not shown and changes nothing: it becomes a marker that a script can read. Markers are useful for dialogue: pauses `<w=0.25>`, typing speed `<cps=2>...</cps>`, and similar commands that your game interprets.
+
+`GetMarkersCount()` and `GetMarker(index)` return the markers; a `RichTextMarker` has `name`, `value`, and `begin` and `end` in characters.
+
+A typewriter effect shows the text character by character with `SetVisibleGraphemeCount(count)`; `GetGraphemeCount()` returns the number of characters:
+
+```angelscript title="Typewriter.as"
+class Typewriter : ScriptBehaviour
+{
+    float charactersPerSecond = 30.0f;
+
+    private TextMesh@ m_text;
+    private float m_time = 0.0f;
+
+    void Awake()
+    {
+        gameObject.GetComponent(@m_text);
+    }
+
+    void Update(float dt)
+    {
+        if (m_text is null)
+            return;
+
+        m_time += dt;
+        uint total = m_text.GetGraphemeCount();
+        uint visible = uint(m_time * charactersPerSecond);
+        m_text.SetVisibleGraphemeCount(visible < total ? visible : total);
+    }
+}
+```
+
+Next: [Localization](../localization/).

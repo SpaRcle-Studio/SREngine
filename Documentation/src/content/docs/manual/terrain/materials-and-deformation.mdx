@@ -1,0 +1,226 @@
+---
+title: Materials and deformation
+description: Ground materials of the terrain, the triplanar material and texture arrays, reading the ground from scripts, and digging and adding ground at run time.
+sidebar:
+  order: 3
+---
+
+The density shader decides not only where the ground is, but also what it is made of: each voxel carries up to four ground materials with weights. The terrain material draws them with textures projected along the world axes, and scripts can read them and change the ground.
+
+## Ground materials
+
+A ground material is a number from 0 to 254 (255 means empty) that the density shader writes into each voxel. What the numbers mean is up to the game; the default `Density.srsl` uses 0 for soil with grass, 1 for rock and 2 for sand. The same numbers select the layers of the texture arrays, the materials grass grows on and the scatter rules.
+
+A voxel holds up to four materials and their weights. The density shader fills them with the helpers of `Engine/Shaders/MarchingCubes/materials.srsl`:
+
+| Function | What it does |
+|---|---|
+| `terrainMaterialsEmpty()` | A set without materials. |
+| `terrainMaterialsAdd(materials, id, weight)` | Adds weight to a material. When all four slots are used, the new material replaces the lightest one if it is heavier. |
+| `terrainMaterialsNormalize(materials)` | Makes the weights sum to 1. |
+| `terrainMaterials3(weights)` | Materials 0, 1 and 2 with the weights `weights.xyz`, normalized. |
+| `terrainPackMaterialIds(ids)`, `terrainPackMaterialWeights(weights)` | Pack the set into the `materialIds` and `materialWeights` fields of the voxel. |
+
+A chunk mesh keeps only the four materials with the largest total weight in that chunk. A fifth material of the same chunk is not drawn. Distant chunks cover a large area, so a rare material that mixes with many others can disappear in the distance. Grass and surface objects use the two main materials of each vertex, taken before this reduction.
+
+## The terrain material
+
+The chunks are drawn with the material of the **ProceduralMesh** on **Chunk Proto**. In the prefab it uses the shader `Engine/Shaders/MarchingCubes/triplanar.srsl` with the **HAS_NORMAL** define. The terrain has no texture coordinates: textures are projected along the three world axes and blended by the surface normal, so cliffs and overhangs are textured without stretching.
+
+The textures are texture arrays (`sampler2DArray`). The layer of an array with number N is the texture of ground material N:
+
+| Parameter | Content |
+|---|---|
+| `albedoArray` | Color. |
+| `normalArray` | Normal maps in OpenGL format (Y up). Used with the **HAS_NORMAL** define. Give the `.srtexarray` file of the normal maps the image type **Normal** in its `.meta`. |
+| `armArray` | Red: ambient occlusion, green: roughness, blue: metallic. Used with the **HAS_ORM** define. |
+
+A texture array is a `.srtexarray` file with a list of layers. Each layer has a `path` to an image and an optional `color`, a multiplier of the color in linear space. All layers must have the same size and format, and be plain images without compression or prebuilt mipmaps. The format, filtering and mipmaps are taken from the `.meta` of the `.srtexarray` file, not of the layers.
+
+```text title="MyGame/Textures/GroundAlbedo.srtexarray"
+sra format
+use tabs: true
+use numeric depth: false
+-r:Root
+	-a:layers
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/soil.png
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/rock.png
+		-k:i
+			-o:d
+				-v:path
+					-s:MyGame/Textures/Ground/sand.png
+				-o:color
+					-v:x
+						-f:0.9
+					-v:y
+						-f:0.85
+					-v:z
+						-f:0.8
+```
+
+The file uses tabs for indentation. Select it in the material with the **...** button of the parameter, which offers `srtexarray` files for array parameters, see [Materials](../../rendering/materials/).
+
+Parameters of `triplanar.srsl`:
+
+| Parameter | Default | Description |
+|---|---|---|
+| `textureScale` | 0.25 | Texture repeats per meter near the camera. |
+| `farTextureScale` | 0.2 | Scale of the far textures as a share of `textureScale`. |
+| `farTextureStart`, `farTextureEnd` | 15, 60 | Distance in meters over which the near scale changes to the far scale. |
+| `blendSharpness` | 0.25 | Width of the transition between materials. The material with the brighter, "higher" texture shows through first. |
+| `macroVariation`, `macroSize` | 0.25, 32 | Strength and size in meters of large brightness patches that break up tiling. 0 turns them off. |
+| `textureWrapPeriod` | 1024 | World coordinates wrap with this period in meters, so textures do not jitter far from the origin. 0: no wrapping. |
+| `terrainNormalStrength` | 1 | Strength of the normal maps. |
+
+The wrap seam is invisible when `textureWrapPeriod` × `textureScale` × `farTextureScale` is a whole number and `textureWrapPeriod` is a multiple of `macroSize`.
+
+The cost of a pixel depends on how many materials meet at that point, not on how many exist in the world.
+
+### Your own surface on top of the materials
+
+A project shader can change the final color, normal and ORM of the terrain, for example to add snow or wetness. Define `TRIPLANAR_CUSTOM_SURFACE` and three functions, then include the engine shader:
+
+```glsl title="MyGame/Shaders/TerrainSnow.srsl"
+[[uniform(SHARED)]] vec4 snowCover;
+
+#define TRIPLANAR_CUSTOM_SURFACE
+
+vec4 triplanarSurfaceColor(vec4 color) {
+    return mix(color, vec4(0.9, 0.92, 0.95, 1.0), clamp(snowCover.x, 0.0, 1.0));
+}
+
+vec3 triplanarSurfaceNormal(vec3 worldNormal) {
+    return worldNormal;
+}
+
+vec3 triplanarSurfaceOrm(vec3 orm) {
+    return orm;
+}
+
+#include <Engine/Shaders/MarchingCubes/triplanar.srsl>
+```
+
+Each function runs once per pixel for its channel: keep loops and noise in them minimal.
+
+### Values from scripts
+
+`ShaderGlobals::Instance()` passes values from scripts to shaders. A shader declares a field with the same name: `[[uniform(SHARED)]] float name;`, `vec4 name;` or an array `vec4[N] name;` with N up to 64.
+
+```angelscript
+ShaderGlobals::Instance().SetVector("snowCover", 0.6f, 0.0f, 0.0f, 0.0f);
+```
+
+| Method | What it does |
+|---|---|
+| `SetFloat(name, value)` | Sets a scalar. |
+| `SetVector(name, x, y, z, w)` | Sets a vector. |
+| `SetArrayElement(name, index, x, y, z, w)` | Sets one element of an array; elements that were never set are zero. |
+| `Remove(name)`, `Clear()` | Forget one or all values. |
+
+The values reach the shaders of meshes, the sky and post-effects every frame. They do not reach the density shader: it uses **Density Parameters**, see [Shape and generation](../generation/#the-density-shader). A removed value is not reset to zero in the shader: turn an effect off with a value such as 0, not with `Remove`.
+
+## Reading the ground from scripts
+
+`SampleMaterial(localPosition, radius)` returns what the visible surface is made of within `radius` meters of a point in terrain coordinates:
+
+```angelscript
+TerrainMaterialSample@ sample = m_terrain.SampleMaterial(m_terrain.ToTerrainSpace(footPosition), 0.5f);
+if (sample !is null && sample.GetCount() > 0 && sample.GetId(0) == 1)
+    Debug::Instance().Log("Footsteps : rock");
+```
+
+| Method | Returns |
+|---|---|
+| `GetCount()` | Number of materials. 0: there is no surface nearby. |
+| `GetId(index)`, `GetWeightAt(index)` | Material and its share, sorted from the largest share; the shares sum to 1. |
+| `GetWeight(id)` | Share of the given material, 0 if it is absent. |
+
+The sample reads the meshes of loaded chunks, so it sees the same four-material reduction as the picture, and it is empty where no chunk is loaded. While a chunk is rebuilt after a deformation the sample there can be empty for a few frames.
+
+## Deformation
+
+Scripts dig and add ground with `TerrainDeformation`:
+
+| Field | Description |
+|---|---|
+| `position` | Center of the shape. |
+| `strength` | How far the surface moves in the center, in meters. |
+| `shape` | `TerrainDeformationShape::Sphere` or `TerrainDeformationShape::Box`. |
+| `size` | Radii of the sphere or half sizes of the box, in meters. |
+| `isAdditive` | `true` adds ground, `false` removes it. |
+
+| `Terrain` method | What it does |
+|---|---|
+| `AddDeformation(deformation)` | `position` is in world space. |
+| `AddLocalDeformation(deformation)` | `position` is in terrain coordinates (`ToTerrainSpace`). |
+| `ClearDeformations()` | Removes all deformations. |
+
+A digging tool that removes ground where the object looks with the left mouse button and adds it with the right one:
+
+```angelscript title="TerrainDigger.as"
+class TerrainDigger : ScriptBehaviour
+{
+    EntityRef<GameObject> terrainObject;
+    float radius = 1.5f;
+    float strength = 0.5f;
+    float reach = 6.0f;
+
+    private Terrain@ m_terrain;
+    private LayerMask m_mask;
+
+    void Start()
+    {
+        GameObject@ terrain = terrainObject.get();
+        if (terrain is null || !terrain.GetComponent(@m_terrain))
+            Debug::Instance().Warn("TerrainDigger : the terrain object is not set");
+    }
+
+    void Update(float dt)
+    {
+        if (m_terrain is null)
+            return;
+
+        bool dig = Input::Instance().GetMouseDown(MouseCode::MouseLeft);
+        bool build = Input::Instance().GetMouseDown(MouseCode::MouseRight);
+        if (!dig && !build)
+            return;
+
+        FVector3 origin = transform.GetGlobalTranslation();
+        FVector3 direction = transform.Forward().Normalized();
+
+        Optional<RayCastHit>@ result = RayCast3D::Instance().CastSingle(origin, direction, reach, m_mask);
+        if (result is null || !result.hasValue())
+            return;
+
+        TerrainDeformation deformation;
+        deformation.position = result.get().position;
+        deformation.strength = strength;
+        deformation.shape = TerrainDeformationShape::Sphere;
+        deformation.size = FVector3(radius, radius, radius);
+        deformation.isAdditive = build;
+        m_terrain.AddDeformation(deformation);
+    }
+}
+```
+
+The same in visual scripting: `Engine/Flux/TerrainMining.flux` casts a ray and calls `AddDeformation` at the hit point, see [Flux](../../scripting/flux/).
+
+How deformations behave:
+
+- All deformations of a frame are applied together at the end of the frame, and the affected chunks are rebuilt. The old chunks stay visible and keep their collision until the new ones are ready. Grass and surface objects of the rebuilt chunks are generated again for the new surface.
+- The effect fades from the center to the border of the shape: `strength` in the center, nothing at the border. Repeated deformations with the same center never go deeper than the radius of the shape. To dig a deep pit, put each new deformation on the new surface, as the ray in the example does.
+- Deformations only add up, with no upper or lower limit, so the result does not depend on their order.
+- Deformations stay when chunks unload and load again, but they are not saved with the scene. To keep them, store them in your save and apply them again with `AddLocalDeformation` after loading.
+- `ClearDeformations()` rebuilds the box around all deformations: expensive when they are far apart.
+
+:::tip[Deformations over the network]
+Send deformations in terrain coordinates and apply them with `AddLocalDeformation`. World positions depend on the floating origin of each computer; terrain coordinates are the same for everyone with the same scene. Because deformations add up, each computer can apply them in the order they arrive.
+:::
+
+Next: [Grass and surface objects](../grass-and-scatter/).

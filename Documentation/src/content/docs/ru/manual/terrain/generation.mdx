@@ -1,0 +1,173 @@
+---
+title: Форма и генерация
+description: Плоский и сферический террейн, шейдер плотности проекта, гравитация на планетах и плавающее начало координат для больших миров.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Поверхность террейна задаёт шейдер плотности — compute-шейдер, который даёт каждой точке сетки значение плотности. Точки с плотностью выше **Iso Level** — грунт, остальные — воздух. Форма мира сообщает движку, где могут быть чанки и куда направлен верх.
+
+## Плоский и сферический мир
+
+Группа **Shape** компонента **Terrain**:
+
+| Поле | По умолчанию | Описание |
+|---|---|---|
+| **Shape** | Flat | **Flat** — верх по оси Y. **Sphere** — планета, верх направлен от центра. |
+| **Sphere Center** | 0, 0, 0 | Центр планеты в координатах террейна, относительно объекта **Pool**. |
+| **Sphere Inner Radius** | 900 | Глубже этого радиуса чанков нет. Должен быть ниже самых глубоких пещер. |
+| **Sphere Outer Radius** | 1100 | Выше этого радиуса чанков нет. Должен быть выше самых высоких гор. |
+
+Сам по себе **Sphere** не делает землю круглой: где грунт, решает шейдер плотности. Форма определяет, какие чанки пропускаются (всё вне оболочки между двумя радиусами), направление верха для травы и объектов на поверхности и вход `terrainUp` шейдера плотности.
+
+В скриптах `Terrain.GetUpDirection(position)` возвращает направление верха в мировой точке: Y для плоского мира, от центра для сферы.
+
+### Настройка планеты
+
+<Steps>
+
+1. В компоненте **Terrain** выберите **Shape** = **Sphere**, задайте **Sphere Center** и два радиуса вокруг поверхности.
+
+2. В **Chunk Generator** выключите **Use Height Limits**: ограничения высоты рассчитаны на плоский мир и обрезали бы планету.
+
+3. Задайте в **Density Shader** шейдер, который строит сферу, — пример ниже.
+
+4. Добавьте компонент **WorldShape** с **Sphere** в том же центре и **Radius** на уровне моря, чтобы небо, туман и облака изгибались вместе с планетой. См. [Небо и атмосфера](../../rendering/sky-and-atmosphere/).
+
+5. Настройте гравитацию к центру, см. [Гравитация на планетах](#гравитация-на-планетах).
+
+</Steps>
+
+## Шейдер плотности
+
+**Density Shader** в **Chunk Data Generator** — путь от `Resources`. По умолчанию это `Engine/Shaders/MarchingCubes/Density.srsl`: холмы и горы из шума и три материала грунта — 0 почва с травой, 1 камень, 2 песок.
+
+Остальные поля группы **Density**:
+
+| Поле | По умолчанию | Описание |
+|---|---|---|
+| **Density Count Axis** | 32 | Точек сетки на сторону чанка, см. [Чанки и уровни детализации](../overview/#чанки-и-уровни-детализации). |
+| **Noise Scale** | 13 | Передаётся в шейдер как `noiseScale`. |
+| **Seed** | 0 | Передаётся в шейдер как `seed`. |
+| **Iso Level** | 1 | Плотность выше этого значения — грунт. Передаётся и как `isoLevel`. |
+| **Density Parameters** | пусто | Свои значения для шейдера, см. ниже. |
+
+Что значат `Noise Scale` и `Seed`, решает шейдер; `Density.srsl` использует их для своего шума.
+
+### Свой шейдер плотности в проекте
+
+Начните с копии `Engine/Shaders/MarchingCubes/Density.srsl` в проекте, например `MyGame/Shaders/MyDensity.srsl`, и укажите этот путь в **Density Shader**. Меняйте расчёт плотности, а остальное сохраните:
+
+- **Раскладка вокселя.** Структура `Voxel` (плотность, упакованные id материалов, упакованные веса, выравнивание — 16 байт) и буферы `voxels` и `densityOffsets` должны совпадать с `Density.srsl` в точности.
+- **Положение точки.** Точка `v` чанка — точка сетки `chunkCoord * (densityCountAxis - 2) + 1 + (v - 1) * lodScale`, а точка сетки `d` лежит в координатах террейна на `(d - 0.5) * voxelSize` метрах. Считайте плотность только от этого положения: тогда чанки любого уровня детализации дают одну и ту же поверхность, а соседи сходятся без швов.
+- **Деформации.** Прибавляйте к плотности `densityOffsets[index]`, когда `hasDensityOffsets` не 0. Без этого копание из скриптов ни на что не влияет.
+- **Единицы.** Плотность измеряется в вокселях: при плотности, растущей вниз на 1 за воксель, поверхность лежит там, где она пересекает **Iso Level**.
+- **Материалы.** Заполняйте `materialIds` и `materialWeights` функциями `Engine/Shaders/MarchingCubes/materials.srsl`, см. [Материалы грунта](../materials-and-deformation/#материалы-грунта).
+
+Ошибки компиляции шейдера пишутся в лог движка.
+
+:::tip[Один мир на всех компьютерах]
+Трава и объекты на поверхности расставляются по сгенерированному мешу. В сетевой игре используйте для случайных значений в шейдере плотности только точную целочисленную арифметику — как функция `permute` в `Density.srsl` (перестановка по модулю 289). Хеши вида `fract(sin(x) * 43758.5453)` дают разные результаты на разных GPU.
+:::
+
+### Входы шейдера плотности
+
+| Вход | Тип | Значение |
+|---|---|---|
+| `voxels` | буфер `Voxel` | Выход: по вокселю на точку сетки. |
+| `densityOffsets`, `hasDensityOffsets` | буфер `float`, `int` | Плотность от деформаций, по значению на воксель. |
+| `densityCountAxis` | `int` | Точек сетки на сторону чанка. |
+| `chunkCoord` | `ivec3` | Координаты чанка в чанках LOD 0. |
+| `lodScale` | `int` | Размер чанка в чанках LOD 0: 1, 2, 4... |
+| `voxelSize` | `vec3` | Размер вокселя LOD 0 в метрах (**Chunk Scale**). |
+| `terrainUp` | `vec4` | `xyz` — **Sphere Center**; `w` — 1 для сферы, 0 для плоского мира. |
+| `isoLevel`, `noiseScale`, `seed` | `float`, `float`, `int` | Поля **Chunk Data Generator**. |
+
+У каждой записи **Density Parameters** есть **Name** и **Value** (четыре числа). Шейдер получает её как `vec4` с этим именем. Все эти входы — push-константы (`[[const], [uniform]]` в SRSL), а у push-констант общий небольшой предел размера, см. [справочник SRSL](../../../reference/srsl/). Объявляйте только нужные входы, остальные пропускаются.
+
+Минимальная планета — шар радиусом `planet.x` метров вокруг **Sphere Center**, целиком из камня (материал 1). Добавьте в **Density Parameters** запись с **Name** `planet` и **Value** `1000, 0, 0, 0`.
+
+```glsl title="MyGame/Shaders/PlanetDensity.srsl"
+ShaderType Compute;
+
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+struct Voxel {
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
+};
+
+[[ssbo(voxels)]] Voxel[] voxels;
+[[ssbo(densityOffsets)]] float[] densityOffsets;
+
+[[const], [uniform]] int densityCountAxis = 0;
+[[const], [uniform]] ivec3 chunkCoord = ivec3(0, 0, 0);
+[[const], [uniform]] int lodScale = 1;
+[[const], [uniform]] int hasDensityOffsets = 0;
+[[const], [uniform]] vec3 voxelSize = vec3(1.0, 1.0, 1.0);
+[[const], [uniform]] vec4 terrainUp = vec4(0.0, 0.0, 0.0, 0.0);
+[[const], [uniform]] vec4 planet = vec4(1000.0, 0.0, 0.0, 0.0);
+
+[[THREADS(8, 8, 8)]]
+void compute() {
+    ivec3 voxelPos = ivec3(GLOBAL_INVOCATION_ID.xyz);
+    if (any(greaterThanEqual(voxelPos, ivec3(densityCountAxis)))) {
+        return;
+    }
+
+    int index = voxelPos.x + voxelPos.y * densityCountAxis + voxelPos.z * densityCountAxis * densityCountAxis;
+
+    vec3 point = vec3(chunkCoord * (densityCountAxis - 2) + ivec3(1) + (voxelPos - ivec3(1)) * ivec3(lodScale));
+    vec3 position = (point - vec3(0.5)) * voxelSize;
+
+    float density = (planet.x - length(position - terrainUp.xyz)) / voxelSize.y;
+    if (hasDensityOffsets != 0) {
+        density += densityOffsets[index];
+    }
+
+    TerrainMaterials materials = terrainMaterialsNormalize(terrainMaterialsAdd(terrainMaterialsEmpty(), 1u, 1.0));
+
+    Voxel voxel;
+    voxel.density = density;
+    voxel.materialIds = terrainPackMaterialIds(materials.ids);
+    voxel.materialWeights = terrainPackMaterialWeights(materials.weights);
+    voxel.pad0 = 0.0;
+    voxels[index] = voxel;
+}
+```
+
+Значения для шейдера материала террейна, в отличие от шейдера плотности, приходят через `ShaderGlobals`, см. [Значения из скриптов](../materials-and-deformation/#значения-из-скриптов).
+
+## Гравитация на планетах
+
+Общая гравитация физики всегда направлена вниз по оси Y. На планете используйте поля гравитации из категории **Physics**:
+
+- **GravityField** на объекте планеты. **Shape** = **Spherical** притягивает к позиции объекта: **Strength** — ускорение на поверхности (9.81 м/с²), **Surface Radius** — радиус поверхности, ниже него ускорение постоянное; **Falloff Exponent** (2, как в законе Ньютона) задаёт ослабление над поверхностью; **Max Radius** ограничивает поле (0 — без ограничения). **Directional** тянет вдоль **Direction**. Поля складываются.
+- **GravityBody** на каждом объекте с **Rigidbody3D**, который должен подчиняться полям. Он выключает встроенную гравитацию тела; **Gravity Scale** — множитель поля.
+- У **CharacterController** своей гравитации нет. В скрипте движения берите ускорение из `GetTotalGravityAt(position)` любого **GravityField** (оно суммирует все поля) и задавайте направление вверх контроллера на каждом шаге, см. [Контроллер персонажа](../../physics/character-controller/#направление-вверх).
+
+```angelscript
+FVector3 gravity = m_field.GetTotalGravityAt(position);
+m_controller.SetUpDirection(m_terrain.GetUpDirection(position));
+```
+
+## Большие миры: плавающее начало координат
+
+Позиции хранятся во `float`, а он теряет точность в тысячах метров от начала координат: объекты и камера начинают дрожать. Компонент **FloatingOrigin** (категория **World**) держит камеру у нуля, сдвигая всю сцену:
+
+| Поле | По умолчанию | Описание |
+|---|---|---|
+| **Threshold** | 2048 | Сдвигать мир, когда камера дальше от начала, чем это расстояние в метрах. |
+| **Step** | 1024 | Сдвиг округляется до кратного этому шагу. 0 — сдвиг точно к камере. |
+| **Shift In Edit Mode** | выкл. | Сдвигать и в редакторе. История отмены хранит старые позиции. |
+| **Origin X**, **Origin Y**, **Origin Z** | — | Абсолютная позиция текущего начала, только для чтения. |
+
+Добавьте в сцену один **FloatingOrigin**. При сдвиге все объекты, включая физику, смещаются на одну величину. Террейна это не касается: он живёт в своих координатах относительно **Pool**, а **Pool** сдвигается вместе со всей сценой. Процедурные текстуры террейна, травы и неба тоже не прыгают.
+
+Мировые позиции объектов при каждом сдвиге меняются. Позиции, которые должны оставаться верными, — места в сохранении или данные для сети — храните в координатах террейна: `Terrain.ToTerrainSpace(worldPosition)`.
+
+Дальше: [Материалы и деформации](../materials-and-deformation/).

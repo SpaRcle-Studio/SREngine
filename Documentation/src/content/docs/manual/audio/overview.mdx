@@ -1,0 +1,142 @@
+---
+title: Audio overview
+description: How sound works in SpaRcle Engine, the AudioSource and AudioListener components, positional sound and distance attenuation.
+sidebar:
+  order: 1
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+SpaRcle Engine plays sound through OpenAL. A scene makes sound with two components: an **AudioSource** plays a sound file at the position of its object, and an **AudioListener** is the ear that hears it, usually on the camera or the player.
+
+## Supported formats
+
+| Format | Extension | Notes |
+|---|---|---|
+| WAV | `.wav` | PCM 8, 16 bit and float, ADPCM, A-law, μ-law, MP3 inside WAV. |
+| Ogg Vorbis | `.ogg` | The usual choice for music and long ambience. |
+| Ogg FLAC | `.ogg` | FLAC data in an Ogg container. |
+| MP3 | `.mp3` | |
+
+Files with the `.flac` extension are not recognized as sounds: put FLAC into an Ogg container. Long Ogg Vorbis and PCM WAV files can play as a stream, see [Sound assets](../sound-assets/).
+
+## Components
+
+Both components are in the **Sound** category of the add component menu in the Inspector.
+
+| Component | What it does |
+|---|---|
+| **AudioSource** | Plays one sound file. Holds the volume, pitch, looping, the mixer group and the distance settings. |
+| **AudioListener** | Sets the position and orientation the sound is heard from, the distance model and the overall gain. |
+
+### Play a sound in the scene
+
+<Steps>
+
+1. Create an object and add an **AudioSource** to it.
+
+2. In the **Sound** field press the pick button and choose a `.wav`, `.ogg` or `.mp3` file from the project resources.
+
+3. Put an **AudioListener** on the camera of the scene.
+
+4. Press **Play**. A source with **Play On Enable** starts by itself.
+
+</Steps>
+
+### AudioSource
+
+| Field | Default | Description |
+|---|---|---|
+| **Group** | empty | The mixer group the source plays through. Empty means no group. See [Audio mixer](../mixer/). |
+| **Play On Enable** | on | Starts the sound when the component becomes active and when a new sound is assigned while it is active. |
+| **Sound** | empty | The sound file, a path relative to the resources folder. |
+| **Volume** | 1 | Volume from 0 to 1. Larger values are clamped to 1. |
+| **Pitch** | 1 | Playback speed and pitch. 2 plays an octave higher and twice as fast. |
+| **Loop** | off | Plays the sound again from the start when it ends. |
+| **Max Distance** | 50 | The distance where attenuation stops, see below. |
+| **Rolloff Factor** | 1 | How fast the volume falls with distance. 0 turns attenuation off. |
+| **Reference Distance** | 1 | Up to this distance the sound plays at full volume. |
+| **Spatialize** | Auto | Whether the sound is positional: **Auto**, **On** or **Off**, see below. |
+| **Direction**, **Cone Inner Angle** | | Stored, but not applied to playback: all sources are omnidirectional. |
+| **Continue On Disable** | off | Keeps the sound playing when the object or the component is turned off. |
+
+The **Audio params** group of the Inspector holds the fields from **Volume** to **Cone Inner Angle**. Changes of the fields apply to a sound that is already playing.
+
+One **AudioSource** plays one sound at a time. Starting it again stops the previous playback. For sounds that overlap, such as shots or footsteps, use several sources, see [Audio from scripts](../scripting-audio/).
+
+When the object is turned off, its source stops unless **Continue On Disable** is on. When the object is destroyed, the sound always stops.
+
+### AudioListener
+
+| Field | Default | Description |
+|---|---|---|
+| **Distance Model** | InverseClamped | The attenuation formula for all positional sounds, see below. |
+| **Velocity** | 0, 0, 0 | Velocity of the listener. |
+| **Gain** | 1 | Volume of everything the listener hears. |
+
+The listener takes the position and rotation of its object. Keep one active **AudioListener**: there is one ear in the audio output, and several listeners overwrite each other's position, so the sound comes from whichever of them moved last. In the editor the hidden camera of the Scene window carries its own listener.
+
+Without an **AudioListener** in the scene sounds still play.
+
+## Positional sound
+
+**Spatialize** decides whether a source is heard at its position:
+
+| Value | Behaviour |
+|---|---|
+| **Auto** | Mono files are positional, stereo files play without position. |
+| **On** | The sound is positional. |
+| **Off** | The sound plays at the listener, without panning and without distance attenuation. Use it for music, UI and voice-over. |
+
+A positional sound pans between the speakers by its direction from the listener and gets quieter with distance. With **Auto**, export positional effects as mono files: a stereo file stays flat wherever its object is.
+
+The position of a source follows its object, also while the sound plays.
+
+## Distance attenuation
+
+The **Distance Model** of the listener sets the formula; **Reference Distance**, **Max Distance** and **Rolloff Factor** of each source are its parameters. The distance `d` is measured from the listener to the source.
+
+| Distance Model | Volume |
+|---|---|
+| **None** | No attenuation. |
+| **Inverse** | `ref / (ref + rolloff * (d - ref))`. |
+| **InverseClamped** | The same, with `d` limited to the range from **Reference Distance** to **Max Distance**. |
+| **Linear** | `1 - rolloff * (d - ref) / (max - ref)`, from 1 down to 0. |
+| **LinearClamped** | The same, with `d` limited to the range. |
+| **Exponent** | `(d / ref) ^ -rolloff`. |
+| **ExponentClamped** | The same, with `d` limited to the range. |
+
+Here `ref` is **Reference Distance**, `max` is **Max Distance** and `rolloff` is **Rolloff Factor**.
+
+:::caution[Max Distance is not where the sound goes silent]
+With the default **InverseClamped** model the volume stops falling at **Max Distance** and stays at that level further away. With the defaults it is 1/50 of the full volume. For a sound that must fade out completely at a given distance, set **Distance Model** to **LinearClamped** and **Max Distance** to that distance.
+:::
+
+The distance model is shared by all sources. Choose it once for the game on its listener.
+
+## The final volume
+
+The volume a source is heard with is the product of:
+
+- its **Volume**;
+- the volumes of its mixer group and all parent groups;
+- the master volume of the mixer;
+- the **Gain** of the listener;
+- the distance attenuation, for positional sounds.
+
+When the game window loses focus or is minimized, all sound is silenced, unless the mixer is set to play in background. See [Audio mixer](../mixer/).
+
+## Sound Debug window
+
+**Window → Debug → Sound Debug** lists the active listeners and every sound that plays or waits for loading.
+
+| Section | What it shows |
+|---|---|
+| Listener | **Gain**, **Distance model**, **Position**, **Orientation**, **Velocity**. |
+| Sound | The file path, **Volume** multiplied by the mixer group volume, **Pitch**, **Max distance**, **reference distance**, **Rolloff factor**, **Position**, **Loop**, **Offset**, **State** (Playing or Stopped) and **Failed**. |
+
+Use it to check why a sound is not heard: a sound missing from the list did not start or was dropped (see the log), a volume of 0 points to a muted or silent mixer group, and a source far from the listener position points to attenuation.
+
+Turning audio off completely, for example on a server, is the `Audio` flag in `Engine/Configs/Features.xml`. With it off, `Play()` of every source returns `false` and nothing plays.
+
+Next: [Sound assets](../sound-assets/).

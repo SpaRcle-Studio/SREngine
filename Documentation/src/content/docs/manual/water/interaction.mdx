@@ -1,0 +1,159 @@
+---
+title: Water interaction
+description: Floating bodies, water queries and pouring from scripts, splashes and flying drops.
+sidebar:
+  order: 4
+---
+
+A game interacts with water in three ways: bodies float with **WaterBuoyancy**, scripts ask **WaterSystem** about water at a point, and terrain edits and `AddWater` change where water is. Splashes and flying drops follow by themselves.
+
+## Floating bodies
+
+**WaterBuoyancy** goes on an object with a dynamic **Rigidbody3D**. Static and kinematic bodies are ignored.
+
+| Field | Description |
+|---|---|
+| **Size** | Size of the box of the body along its axes, in meters. It sets the volume of the body and the points where submersion is measured. |
+| **Center** | Center of the box in the axes of the body, in meters. |
+| **Water Density** | Density of water, kg/m³. Default 1000. |
+| **Linear Drag** | Drag of water, 1/s: how fast the velocity of the body relative to the water fades. Default 1. |
+| **Angular Drag** | Damping of rotation under water, 1/s. Default 1. |
+| **Flow Scale** | Multiplier of the current that the drag pulls the body towards. 0 — still water. Default 1. |
+| **Submerged** | Read only: the part of the box under water on the last step, 0..1. |
+
+How it works:
+
+- The box is split into eight parts. Each part gets a buoyant force from its part under water, and drag that pulls its velocity towards the current. Parts at different depths tilt the body, so a boat rights itself and rocks.
+- The density of the body is the **Mass** of its **Rigidbody3D** divided by the volume of the box. A body lighter than **Water Density** floats, a heavier one sinks slowly.
+- Forces use the **Mass** of the body and the inertia of a solid box of **Size**, not the shapes of the body. Make the box roughly the size of the visible object.
+- Buoyancy works against the gravity of gravity fields at the body, or 9.81 m/s² down the Y axis outside them.
+- A part below the level of a water body but in a dry pit is not under water.
+
+Buoyancy runs in `FixedUpdate()`, so bodies float only in play mode, like the rest of the [physics](../../physics/overview/). Water is known only in loaded water blocks near the observer: a body far from the camera does not float.
+
+`GetSubmergedFraction()` returns the same value as **Submerged**, for example to play a splash sound when a body hits the water.
+
+## Water queries
+
+All positions are in world space.
+
+| Method | Returns |
+|---|---|
+| `float GetDepthAt(const FVector3&in)` | Depth under the water surface in meters: positive below it, negative above it, `-1e6` if there is no water body or the block is not loaded. |
+| `float GetFillAt(const FVector3&in)` | How full of water the point is, 0..1. |
+| `bool IsUnderwater(const FVector3&in)` | The point is below the surface and there is water there. |
+| `float RayCast(const FVector3&in origin, const FVector3&in direction, float maxDistance)` | Distance along the ray to the water surface; -1 if the ray hits no water; 0 if `origin` is already in water. |
+| `bool IsCameraUnderwater()` | The camera of the observer is in water, by the last update. |
+| `FVector3 GetFlowAt(const FVector3&in)` | Velocity of the current in m/s along world axes, from the last simulation tick. Zero outside simulated water and in sleeping blocks. |
+
+:::caution[Depth is not enough]
+Below the level of a water body it can be dry: a pit away from the water, or a hole the simulation has not filled yet. `GetDepthAt` is positive there. Use `IsUnderwater` to check for water.
+:::
+
+Queries see only the loaded water blocks: the cube of **Blocks Radius** around the observer, and edited blocks near it. Farther away `GetDepthAt` returns `-1e6`. `RayCast` steps along the ray every quarter of a voxel, so long rays cost more.
+
+A script that reports when the head of the player goes under water and comes up again:
+
+```angelscript title="Swimmer.as"
+class Swimmer : ScriptBehaviour
+{
+    EntityRef<GameObject> terrain;
+    float headHeight = 1.6f;
+
+    private WaterSystem@ m_water;
+    private bool m_isHeadUnderwater = false;
+
+    void Awake()
+    {
+        GameObject@ terrainObject = terrain.get();
+        if (terrainObject !is null)
+            terrainObject.GetComponent(@m_water);
+    }
+
+    void Update(float dt)
+    {
+        if (m_water is null)
+            return;
+
+        FVector3 head = transform.GetGlobalTranslation() + transform.Up() * headHeight;
+        bool isUnderwater = m_water.IsUnderwater(head);
+        if (isUnderwater == m_isHeadUnderwater)
+            return;
+
+        m_isHeadUnderwater = isUnderwater;
+        if (isUnderwater)
+            Debug::Instance().Log("Swimmer : the head went under water");
+        else
+            Debug::Instance().Log("Swimmer : the head is above water");
+    }
+}
+```
+
+## Pouring water
+
+`bool AddWater(const FVector3&in position, float volume)` pours water into the grid cell at a world position. `volume` is in volumes of one cell: 1 fills one terrain voxel.
+
+- It works only with **Simulate** on and only in a loaded water block; otherwise it returns `false`.
+- The whole volume goes into one cell. More than one cell is held there under pressure and spreads out over the next ticks.
+- Water poured into the air has no support: it leaves the grid as a drop, falls and spreads where it lands.
+
+```angelscript title="Bucket.as"
+class Bucket : ScriptBehaviour
+{
+    EntityRef<GameObject> terrain;
+    float cells = 2.0f;
+    float distance = 2.0f;
+
+    private WaterSystem@ m_water;
+    private Input@ m_input;
+
+    void Awake()
+    {
+        @m_input = Input::Instance();
+
+        GameObject@ terrainObject = terrain.get();
+        if (terrainObject !is null)
+            terrainObject.GetComponent(@m_water);
+    }
+
+    void Update(float dt)
+    {
+        if (m_water is null)
+            return;
+
+        if (m_input.GetKeyDown(KeyCode::E)) {
+            FVector3 target = transform.GetGlobalTranslation() + transform.Forward() * distance;
+            if (!m_water.AddWater(target, cells))
+                Debug::Instance().Warn("Bucket : no water block at the target");
+        }
+    }
+}
+```
+
+Scripts cannot remove water directly. Water goes away by flowing: into a sea, which keeps its level, or back into a lake of finite volume, which refills up to its original level.
+
+Digging is the other way to move water. Any terrain edit, for example `Terrain.AddDeformation`, makes the water in the edited blocks flood or simulate, see [Water bodies and simulation](../lakes-and-simulation/#simulation) and the [terrain overview](../../terrain/overview/).
+
+## Splashes
+
+Where falling water hits ground or water at rest, **WaterSystem** emits particles of **Splash Prefab**. Splashes need **Mesh Material**: they come from the same data as the mesh of simulated water.
+
+Requirements for the prefab:
+
+- a **ParticleSystem** on the root object;
+- **Simulation Space** set to **World**;
+- particles start along the Y axis of the emitter: the engine turns the emitter so that Y points up from the terrain.
+
+The engine turns off the emission of the particle system itself and emits only at the points of impact. **Splash Rate** is the number of particles per cubic meter of falling water. A landing drop emits a burst for its volume, at most 400 particles. See [Particles](../../rendering/particles/) for making the effect.
+
+## Flying drops
+
+Water that loses its support leaves the grid and flies as a drop: a mass pushed over an edge, water over ground that was dug away, water poured into the air. Parts smaller than 0.02 m³ stay in the grid and fall cell by cell.
+
+- Drops fall with the gravity of gravity fields, or 9.81 m/s² down from the terrain outside them.
+- Touching drops merge, keeping their mass and momentum.
+- A drop lands on ground or water and returns all its water into the cells around the impact.
+- A drop stops in front of a block that is not loaded yet and continues when it loads.
+- Drops are saved by `SaveState` together with the simulation.
+
+`GetProjectilesCount()` returns the number of drops in flight.
