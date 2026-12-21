@@ -1,0 +1,82 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+// Each version is built separately from its branch and deployed to its own folder: /latest/, /1.0/ and so on.
+const version = process.env.DOCS_VERSION;
+const branch = process.env.DOCS_BRANCH ?? 'dev';
+const base = version ? `/${version}` : '';
+
+export default defineConfig({
+	site: 'https://docs.sparcles.dev',
+	base: base || '/',
+	trailingSlash: 'always',
+	integrations: [
+		starlight({
+			title: 'SpaRcle Engine',
+			description: 'Documentation of SpaRcle Engine, a cross-platform 2D/3D game engine in C++.',
+			logo: { src: './src/assets/logo.png' },
+			favicon: '/favicon.ico',
+			defaultLocale: 'root',
+			locales: {
+				root: { label: 'English', lang: 'en' },
+				ru: { label: 'Русский', lang: 'ru' },
+			},
+			social: [
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/SpaRcle-Studio/SREngine' },
+				{ icon: 'discord', label: 'Discord', href: 'https://discord.gg/NHuhNwFtYQ' },
+				{ icon: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/@sparcle-studio' },
+			],
+			editLink: {
+				baseUrl: `https://github.com/SpaRcle-Studio/SREngine/edit/${branch}/Documentation/`,
+			},
+			lastUpdated: true,
+			expressiveCode: {
+				shiki: { langAlias: { angelscript: 'cpp', srsl: 'glsl' } },
+			},
+			customCss: [
+				'@fontsource/ibm-plex-sans/400.css',
+				'@fontsource/ibm-plex-sans/600.css',
+				'@fontsource/jetbrains-mono/400.css',
+				'@fontsource/oxanium/600.css',
+				'./src/styles/custom.css',
+			],
+			components: {
+				LanguageSelect: './src/components/LanguageSelect.astro',
+			},
+			sidebar: [
+				{
+					label: 'Getting started',
+					translations: { ru: 'Начало работы' },
+					items: [
+						{ slug: 'getting-started/installation' },
+						{ slug: 'getting-started/building-windows' },
+						{ slug: 'getting-started/building-linux' },
+					],
+				},
+				{
+					label: 'Guides',
+					translations: { ru: 'Руководства' },
+					items: [{ slug: 'guides/automation' }],
+				},
+				{
+					label: 'Reference',
+					translations: { ru: 'Справочник' },
+					items: [{ slug: 'reference/srsl' }],
+				},
+				{
+					label: 'Project',
+					translations: { ru: 'Проект' },
+					items: [{ slug: 'roadmap' }, { slug: 'community/contributing' }],
+				},
+			],
+		}),
+	],
+	redirects: {
+		'/Installation': `${base}/getting-started/installation/`,
+		'/LinuxBuild': `${base}/getting-started/building-linux/`,
+		'/WindowsBuild': `${base}/getting-started/building-windows/`,
+		'/Contributing': `${base}/community/contributing/`,
+		'/Roadmap': `${base}/roadmap/`,
+		'/Documentation': `${base}/reference/srsl/`,
+	},
+});

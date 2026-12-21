@@ -1,0 +1,32 @@
+---
+title: SpaRcle Engine
+description: Documentation of SpaRcle Engine, a cross-platform 2D/3D game engine in C++.
+template: splash
+hero:
+  tagline: A cross-platform 2D/3D game engine in C++ with a Vulkan and WebGPU renderer, scripting in AngelScript, Flux and C++, and full control over the rendering pipeline.
+  image:
+    file: ../../assets/hero.webp
+  actions:
+    - text: Get started
+      link: getting-started/installation/
+      icon: right-arrow
+    - text: Download
+      link: https://github.com/SpaRcle-Studio/SREngine/releases/latest
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+:::caution[Work in progress]
+The documentation is being rewritten for the 1.0 release. Guides for scenes, scripting, rendering, animation and physics are coming next.
+:::
+
+<CardGrid>
+	<LinkCard title="Installation" description="Download a release or get the source code." href="getting-started/installation/" />
+	<LinkCard title="Building from source" description="Build the engine on Windows or Linux." href="getting-started/building-windows/" />
+	<LinkCard title="SRSL" description="The engine's shader language: stages, pipeline settings and material properties." href="reference/srsl/" />
+	<LinkCard title="Automation" description="Control a running engine from scripts, tests and AI assistants." href="guides/automation/" />
+	<LinkCard title="Roadmap" description="What comes in the next releases." href="roadmap/" />
+	<LinkCard title="Contributing" description="Report issues, propose features and send pull requests." href="community/contributing/" />
+</CardGrid>

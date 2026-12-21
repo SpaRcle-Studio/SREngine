@@ -1,0 +1,47 @@
+---
+title: Установка
+description: Скачать готовую сборку SpaRcle Engine или получить исходный код.
+---
+
+import Platforms from '../../../../partials/platforms.ru.md';
+
+Получить SpaRcle Engine можно одним из способов:
+
+- **[Релизы](https://github.com/SpaRcle-Studio/SREngine/releases/latest)** — стабильные сборки, рекомендуется.
+- **[Dev-сборка](https://github.com/SpaRcle-Studio/SREngine/releases/tag/dev-latest)** — последняя сборка ветки `dev`, может быть нестабильной.
+- **Собрать самому** — см. [Сборка на Windows](../building-windows/) и [Сборка на Linux](../building-linux/).
+
+В каждом релизе есть сборки для Windows и Linux, APK для Android (arm64-v8a и x86_64) и сборка для WebAssembly.
+Редактор — один исполняемый файл, установка не нужна.
+
+## Поддерживаемые платформы
+
+<Platforms />
+
+## Поддерживаемые компиляторы
+
+- [x] MSVC
+- [x] GCC
+- [x] Clang
+- [ ] MinGW
+
+## Получение исходного кода
+
+1. Склонируйте репозиторий вместе с сабмодулями:
+
+   ```bash
+   git clone --recurse-submodules https://github.com/SpaRcle-Studio/SREngine.git
+   ```
+
+2. Переключитесь на нужную ветку: `dev` — последние изменения, `master` или `release/*` — стабильные версии.
+
+   ```bash
+   git checkout dev
+   git submodule update --init --recursive
+   ```
+
+Чтобы клонировать быстрее, скачайте только последний коммит:
+
+```bash
+git clone --recurse-submodules --depth 1 --shallow-submodules https://github.com/SpaRcle-Studio/SREngine.git
+```

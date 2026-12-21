@@ -1,0 +1,59 @@
+---
+title: Building on Windows
+description: Build SpaRcle Engine from source on Windows with Visual Studio or CLion.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import toolchains from '../../../assets/clion-toolchains.png';
+
+:::caution[Requirements]
+- CLion 2020.1 or newer, or Visual Studio 2019 or newer.
+- [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 1.3.211.0 or newer.
+- CMake 3.16.0 or newer.
+- [MS Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) for Visual Studio 16.11.29 or newer, if you use CLion.
+- Python 3 added to the `PATH` environment variable.
+:::
+
+:::caution[vcpkg]
+If you use Visual Studio, make sure vcpkg does not have zlib installed: it can cause undefined behavior.
+Check it with `vcpkg list | findstr zlib`, and uninstall zlib from vcpkg if it is there.
+:::
+
+<Tabs>
+	<TabItem label="CMake GUI (Visual Studio)">
+		1. Open CMake GUI.
+		2. Choose the path to the SREngine folder with the source code.
+		3. Choose the path for the binaries, for example `SREngine/build`.
+		4. Press **Configure** and choose your Visual Studio version.
+		5. Press **Generate**.
+		6. Open the Visual Studio solution.
+		7. Right-click **SREngine** and press **Set as Startup Project**.
+		8. Build and run.
+	</TabItem>
+	<TabItem label="CMake in CMD (Visual Studio)">
+		1. Open CMD in the root folder of the repository and run:
+
+		   ```bat
+		   mkdir build
+		   cd build
+		   cmake -G "Visual Studio 17 2022" ../ -DCMAKE_BUILD_TYPE=Debug
+		   ```
+
+		   Replace `Visual Studio 17 2022` with your Visual Studio version.
+		2. Open the generated solution in Visual Studio.
+		3. Right-click **SREngine** and press **Set as Startup Project**.
+		4. Build and run.
+	</TabItem>
+	<TabItem label="CLion">
+		1. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> to open the settings.
+		2. Open **Build, Execution, Deployment → Toolchains**.
+		3. Add (<kbd>Alt</kbd>+<kbd>Insert</kbd>) the Visual Studio compiler and select `amd64` in **Architecture**.
+		4. Open **Build, Execution, Deployment → CMake**.
+		5. Set **Build options** to `-j n`, where `n` is the number of your logical processors minus 2.
+		6. In the Project window, right-click the `SREngine` folder and press **Reload CMake Project**.
+		7. Press **Run 'SREngine'** (<kbd>Shift</kbd>+<kbd>F10</kbd>).
+
+		<Image src={toolchains} alt="Visual Studio toolchain in the CLion settings" />
+	</TabItem>
+</Tabs>

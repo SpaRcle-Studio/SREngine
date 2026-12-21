@@ -1,0 +1,47 @@
+---
+title: Installation
+description: Download a release build of SpaRcle Engine or get the source code.
+---
+
+import Platforms from '../../../partials/platforms.en.md';
+
+You can get SpaRcle Engine in one of the following ways:
+
+- **[Releases](https://github.com/SpaRcle-Studio/SREngine/releases/latest)** — stable builds, recommended.
+- **[Dev build](https://github.com/SpaRcle-Studio/SREngine/releases/tag/dev-latest)** — the latest build of the `dev` branch, may be unstable.
+- **Build it yourself** — see [Building on Windows](../building-windows/) and [Building on Linux](../building-linux/).
+
+Each release includes builds for Windows and Linux, Android APKs for arm64-v8a and x86_64, and a WebAssembly build.
+The editor is a single executable and needs no installer.
+
+## Supported platforms
+
+<Platforms />
+
+## Supported compilers
+
+- [x] MSVC
+- [x] GCC
+- [x] Clang
+- [ ] MinGW
+
+## Getting the source code
+
+1. Clone the repository with its submodules:
+
+   ```bash
+   git clone --recurse-submodules https://github.com/SpaRcle-Studio/SREngine.git
+   ```
+
+2. Switch to the branch you need: `dev` for the latest changes, `master` or `release/*` for stable versions.
+
+   ```bash
+   git checkout dev
+   git submodule update --init --recursive
+   ```
+
+To clone faster, fetch only the latest commit:
+
+```bash
+git clone --recurse-submodules --depth 1 --shallow-submodules https://github.com/SpaRcle-Studio/SREngine.git
+```

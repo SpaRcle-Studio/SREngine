@@ -2,53 +2,76 @@ name: Deploy Docs
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, 'release/**']
+    paths:
+      - 'Documentation/**'
+      - '.github/workflows/Docs.yml'
+      - 'CI/deploy_docs.sh'
   workflow_dispatch:
   repository_dispatch:
     types: [webhook, trigger-workflow]
 
-# Allow this job to clone the repo and create a page deployment
 permissions:
   contents: write
-  pages: write
-  id-token: write
+
+# Every version is published into the same gh-pages branch.
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - name: Checkout your repository using git
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
         with:
-          python-version: 3.x
+          # The "last updated" date of each page comes from the git history.
+          fetch-depth: 0
 
-      - name: Install dependencies
+      - name: Resolve version
+        id: version
+        shell: bash
         run: |
-          bash CI/apt.sh setup
-          bash CI/apt.sh update
-          pip install mkdocs mkdocs-material mkdocs-minify-plugin mkdoxy pymdown-extensions mike
-          pip install "mkdocs-material[imaging]"
-          pip install "mkdocs-material[recommended]"
-          bash CI/apt.sh install doxygen
+          set -euo pipefail
+          ENGINE_VERSION=$(grep -oP 'project\(SREngine VERSION \K[0-9]+\.[0-9]+' CMakeLists.txt)
+          case "$GITHUB_REF_NAME" in
+            dev)
+              echo "name=latest" >> "$GITHUB_OUTPUT"
+              echo "title=latest ($ENGINE_VERSION-dev)" >> "$GITHUB_OUTPUT"
+              ;;
+            release/*)
+              echo "name=$ENGINE_VERSION" >> "$GITHUB_OUTPUT"
+              echo "title=$ENGINE_VERSION" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::notice::Documentation is published only from dev and release/* branches."
+              echo "name=" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
 
-      - name: Clone the submodules
-        run: |
-          bash CI/retry.sh git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule update --init --recursive --depth 1 --jobs 4
-          bash CI/retry.sh git fetch -v --depth=1
-          git checkout gh-pages 
-          git pull -r --autostash 
-          git checkout dev
-
-      - name: Configure Git Credentials
-        run: |
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.name != ''
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Documentation/package-lock.json
 
       - name: Build documentation
+        if: steps.version.outputs.name != ''
+        working-directory: Documentation
         env:
-          GH_TOKEN: ${{ secrets.CITOKEN }}
+          DOCS_VERSION: ${{ steps.version.outputs.name }}
+          DOCS_VERSION_TITLE: ${{ steps.version.outputs.title }}
+          DOCS_BRANCH: ${{ github.ref_name }}
         run: |
-          mike deploy latest --push --update-aliases
+          npm ci
+          npm run build
+
+      - name: Publish documentation
+        if: steps.version.outputs.name != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash CI/deploy_docs.sh "${{ steps.version.outputs.name }}" "${{ steps.version.outputs.title }}" Documentation/dist

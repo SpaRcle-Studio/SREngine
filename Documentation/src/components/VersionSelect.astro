@@ -1,0 +1,57 @@
+---
+import Select from '@astrojs/starlight/components/Select.astro';
+
+const version = process.env.DOCS_VERSION;
+const title = process.env.DOCS_VERSION_TITLE ?? version ?? 'local';
+const label = Astro.locals.starlightRoute.locale === 'ru' ? 'Выбрать версию' : 'Select version';
+---
+
+<srengine-version-select data-base={import.meta.env.BASE_URL} data-version={version ?? ''}>
+	<Select icon="setting" label={label} options={[{ label: title, value: '', selected: true }]} width="7em" />
+</srengine-version-select>
+
+<script>
+	interface VersionEntry {
+		version: string;
+		title: string;
+	}
+
+	class VersionSelect extends HTMLElement {
+		constructor() {
+			super();
+			const select = this.querySelector('select');
+			const base = this.dataset.base ?? '/';
+			const current = this.dataset.version;
+			if (!select || !current) {
+				return;
+			}
+
+			select.addEventListener('change', () => {
+				if (select.value) {
+					window.location.pathname = select.value;
+				}
+			});
+
+			fetch('/versions.json')
+				.then((response) => (response.ok ? response.json() : []))
+				.then((versions: VersionEntry[]) => {
+					if (!Array.isArray(versions) || versions.length === 0) {
+						return;
+					}
+					const page = window.location.pathname.startsWith(base) ? window.location.pathname.slice(base.length) : '';
+					select.replaceChildren(
+						...versions.map((entry) => {
+							const option = document.createElement('option');
+							option.value = `/${entry.version}/${page}`;
+							option.textContent = entry.title;
+							option.selected = entry.version === current;
+							return option;
+						})
+					);
+				})
+				.catch(() => {});
+		}
+	}
+
+	customElements.define('srengine-version-select', VersionSelect);
+</script>
