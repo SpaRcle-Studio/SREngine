@@ -19,11 +19,13 @@
 #               key KEY S        press a key for S seconds
 #               console LINE     game console command
 #   --startup record from the launch of the engine for S seconds plus the route: loading of resources and scenes
+#   --render-settings  JSON of graphics settings (render.settings.set), e.g. '{"antiAliasing": "TAA"}'
 #   --show    put the window on the screen (by default it is left of all monitors)
 
 import argparse
 import ctypes
 import glob
+import json
 import math
 import os
 import subprocess
@@ -164,7 +166,9 @@ def Main():
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--out", default=DEFAULT_OUTPUT)
     parser.add_argument("--startup", type=int, default=0)
+    parser.add_argument("--render-settings", help="JSON of ActiveGraphicsSettings fields, applied before settling, reverted on exit")
     arguments = parser.parse_args()
+    renderSettings = json.loads(arguments.render_settings) if arguments.render_settings else None
 
     steps = ParseRoute(arguments.route)
     seconds = arguments.startup + math.ceil(EstimateDuration(steps)) + 1
@@ -189,6 +193,8 @@ def Main():
     try:
         if arguments.ready_flag:
             engine.WaitFlag(arguments.ready_flag, timeout=180.0)
+        if renderSettings:
+            engine.SetGraphicsSettings(**renderSettings)
         engine.WaitSeconds(arguments.settle)
         engine.WaitIdle(timeout=120.0)
 

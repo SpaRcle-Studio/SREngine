@@ -356,6 +356,29 @@ namespace SR_CORE_NS::Tests {
             { "MotionVectors", motionVectorsDefines },
         };
 
+        struct ShaderVariant {
+            SR_UTILS_NS::StringView shader;
+            Variant variant;
+        };
+
+        /// Полноэкранные шейдеры, у которых ветки включают сэмплеры, отданные проходу интеграциями техники
+        const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> sceneEffectsDefines = {
+            "SR_SSAO", "SR_SSR", "SR_VOLUMETRIC_CLOUDS", "SR_VOLUMETRIC_FOG", "SR_TRANSPARENT_BUFFER"
+        };
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> postProcessEffectsDefines = sceneEffectsDefines;
+        postProcessEffectsDefines.emplace_back("SR_BLOOM");
+        postProcessEffectsDefines.emplace_back("SR_AUTO_EXPOSURE");
+        postProcessEffectsDefines.emplace_back("SR_SRGB");
+
+        const ShaderVariant shaderVariants[] = {
+            { "Engine/Shaders/post-process.srsl", { "Effects", postProcessEffectsDefines } },
+            { "Engine/Shaders/post-process.srsl", { "SceneColorBuffer", { "SR_SCENE_COLOR_BUFFER", "SR_BLOOM", "SR_AUTO_EXPOSURE", "SR_SRGB" } } },
+            { "Engine/Shaders/SceneColor/scene-color.srsl", { "Effects", sceneEffectsDefines } },
+            { "Engine/Shaders/TAA/taa.srsl", { "Reactive", { "SR_MOTION_VECTORS_BUFFER", "SR_TRANSPARENT_BUFFER" } } },
+            { "Engine/Shaders/TAA/taa.srsl", { "CopyHistory", { "SR_TAA_COPY_HISTORY" } } },
+        };
+
         const SR_UTILS_NS::StringView shaderFolders[] = { "Engine/Shaders", "Editor/Shaders", "Engine/ModuleTests/SRSL/Hooks" };
 
         /// Требуют функции-хуки от включающего шейдера, проверяются через обёртки из ModuleTests/SRSL/Hooks.
@@ -407,7 +430,7 @@ namespace SR_CORE_NS::Tests {
                 continue;
             }
 
-            for (auto&& variant : variants) {
+            auto&& exportVariant = [&](const Variant& variant, bool isSpatialOnly) {
                 for (const bool isWGSL : languages) {
                     SR_SRSL_NS::ShaderParams params = SR_SRSL_NS::ShaderParams::GetDefault();
                     for (auto&& define : variant.defines) {
@@ -426,7 +449,7 @@ namespace SR_CORE_NS::Tests {
                     }
 
                     const bool isSpatial = pShader->GetType() == SR_SRSL_NS::ShaderType::Spatial || pShader->GetType() == SR_SRSL_NS::ShaderType::Skinned;
-                    if (!variant.defines.empty() && !isSpatial) {
+                    if (isSpatialOnly && !isSpatial) {
                         continue;
                     }
 
@@ -452,6 +475,16 @@ namespace SR_CORE_NS::Tests {
                     }
 
                     ++exported;
+                }
+            };
+
+            for (auto&& variant : variants) {
+                exportVariant(variant, !variant.defines.empty());
+            }
+
+            for (auto&& shaderVariant : shaderVariants) {
+                if (relativePath.View() == shaderVariant.shader) {
+                    exportVariant(shaderVariant.variant, false);
                 }
             }
         }
