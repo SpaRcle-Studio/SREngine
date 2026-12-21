@@ -1,0 +1,37 @@
+---
+title: Сборка на Linux
+description: Сборка SpaRcle Engine из исходников на Linux с помощью Ninja.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Зависимости
+
+<Tabs>
+	<TabItem label="Arch Linux">
+		```bash
+		pacman -S cmake git ninja gcc xorg pkgconf gtk3 vulkan-headers vulkan-validation-layers vulkan-tools xcb-util-cursor python python-pip python-numpy
+		```
+	</TabItem>
+	<TabItem label="Fedora">
+		```bash
+		dnf install cmake git ninja-build gcc gcc-c++ libX11-devel libXext-devel libXrandr-devel libXrender-devel libXinerama-devel libXcursor-devel gtk3-devel vulkan-devel vulkan-loader xorg-x11-server-Xwayland xcb-util-cursor-devel xcb-util-wm-devel libxcb-devel xcb-util-keysyms-devel python-numpy python-clang binutils-devel xcb-util-devel openal-devel
+		```
+	</TabItem>
+	<TabItem label="Ubuntu">
+		Список пакетов для Ubuntu пока не описан. Если можете помочь, откройте pull request.
+	</TabItem>
+</Tabs>
+
+## Сборка с Ninja
+
+1. Создайте папку сборки в корне репозитория и перейдите в неё.
+2. Выполните `cmake -G "Ninja" ../ -DCMAKE_BUILD_TYPE=Debug`. Для релизной сборки укажите `Release` вместо `Debug`.
+3. Выполните `cmake --build . -j JOBS`, где `JOBS` — число логических процессоров минус 2.
+4. Запустите исполняемый файл из `<репозиторий>/<папка сборки>/Engine/`.
+
+```bash
+mkdir build && cd build
+cmake -G "Ninja" ../ -DCMAKE_BUILD_TYPE=Debug
+cmake --build . -j 10
+```

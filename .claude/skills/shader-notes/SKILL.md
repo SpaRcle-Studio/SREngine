@@ -7,6 +7,6 @@ paths:
   - Engine/libs/Graphics/**/SRSL/**
 ---
 
-Before editing, read [Documentation/SRSL.md](../../../Documentation/SRSL.md) (syntax) and [.claude/docs/Shaders.md](../../docs/Shaders.md) (pitfalls) in full.
+Before editing, read [Documentation/src/content/docs/ru/reference/srsl.md](../../../Documentation/src/content/docs/ru/reference/srsl.md) (syntax) and [.claude/docs/Shaders.md](../../docs/Shaders.md) (pitfalls) in full.
 
 New non-obvious findings go into `.claude/docs/Shaders.md`, not here. Do not edit `Documentation/` without permission: it is published to the site.

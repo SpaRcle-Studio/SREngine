@@ -1,6 +1,6 @@
 # Automation (управление движком извне)
 
-Пользовательское описание протокола и команд — [Documentation/Automation.md](../../Documentation/Automation.md).
+Пользовательское описание протокола и команд — [Documentation/src/content/docs/ru/guides/automation.md](../../Documentation/src/content/docs/ru/guides/automation.md).
 Код: `Engine/inc/Engine/Automation/`, `Engine/src/Engine/Automation/`; клиент Python — `CI/Automation/srengine_automation`;
 MCP — `.claude/mcp/srengine_automation_mcp.py` (`.mcp.json`).
 

@@ -1,0 +1,32 @@
+---
+title: SpaRcle Engine
+description: Документация SpaRcle Engine — кроссплатформенного 2D/3D игрового движка на C++.
+template: splash
+hero:
+  tagline: Кроссплатформенный 2D/3D игровой движок на C++ с рендером на Vulkan и WebGPU, скриптами на AngelScript, Flux и C++ и полным контролем над пайплайном рендера.
+  image:
+    file: ../../../assets/hero.webp
+  actions:
+    - text: Начать
+      link: getting-started/installation/
+      icon: right-arrow
+    - text: Скачать
+      link: https://github.com/SpaRcle-Studio/SREngine/releases/latest
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+:::caution[В разработке]
+Документация переписывается под релиз 1.0. Следующими появятся руководства по сценам, скриптам, рендеру, анимации и физике.
+:::
+
+<CardGrid>
+	<LinkCard title="Установка" description="Скачать релиз или получить исходный код." href="getting-started/installation/" />
+	<LinkCard title="Сборка из исходников" description="Сборка движка на Windows и Linux." href="getting-started/building-windows/" />
+	<LinkCard title="SRSL" description="Шейдерный язык движка: стадии, настройки пайплайна и свойства материала." href="reference/srsl/" />
+	<LinkCard title="Automation" description="Управление запущенным движком из скриптов, тестов и ИИ-ассистентов." href="guides/automation/" />
+	<LinkCard title="Дорожная карта" description="Что войдёт в следующие релизы." href="roadmap/" />
+	<LinkCard title="Участие в разработке" description="Сообщения об ошибках, предложения и pull request'ы." href="community/contributing/" />
+</CardGrid>

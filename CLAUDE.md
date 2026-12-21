@@ -5,7 +5,7 @@
 - **STL-контейнеры** (`std::vector/deque/list/map/unordered_map/set/unordered_set/string/pair/optional/function`, `std::bind`, `std::tuple`, ranges и т.п.) — нигде, включая локальные переменные. Используй аналоги из «Типов» ниже. Встретил STL в правимом коде — замени. Перед сдачей проверь изменённые файлы поиском `std::`. Разрешены только `std::array`, `std::span` и примитивы синхронизации (`mutex`, `shared_mutex`, `atomic`, `condition_variable` и т.п.).
 - **`std::hash`** (вызов и специализация) — не кросс-платформенный, значения зависят от стандартной библиотеки. Только `SR_UTILS_NS::SRHash` (`Utils/Common/Hashes.h`): для нового типа ключа — его специализация, для строк — `SR_HASH_STR`.
 - **Сравнение float/double через `==`** — только `SR_EQUALS`.
-- **Документация** — не создавать без разрешения ни в `/Documentation` (публикуется на сайт), ни где-либо ещё.
+- **Документация** — не создавать без разрешения ни в `/Documentation` (публикуется на сайт), ни где-либо ещё. Страницы сайта — `Documentation/src/content/docs` (английский) и `Documentation/src/content/docs/ru` (русский); правка страницы делается в обоих языках.
 - **Сборка и запуск в обход скриптов** — не вызывать напрямую `cmake`, `ninja`, `msbuild`, `make`, `cl`, `clang`, `vcvars*.bat` и не компилировать отдельные файлы: пропускается кодоген и конфигурация пользователя. Сборка — только `/build` (`.claude/scripts/build.py`: CMake с кодогеном + сборка движка), запуск движка/тестов — только `/run` (`.claude/scripts/run.py`). Оба по умолчанию берут текущую конфигурацию пользователя — профиль выбранной run-конфигурации CLion (обычно Debug, `cmake-build-debug-visual-studio`); другую конфигурацию — только по просьбе.
 - **Правка исходников через shell** (python/sed/awk/echo/heredoc; `cpp/h/hpp/inl/srsl/as` и т.п.) — ломает экранирование строк (`C2001`). Только Edit/Write; после правки проверь строковые литералы. Остальные файлы (сцены, префабы, материалы, json, md, py) и временные папки через shell править можно.
 - **Git** — без явной просьбы: никаких commit, reset, rebase, force push; не трогать чужие незакоммиченные изменения.
@@ -84,7 +84,7 @@
 `SceneObject::SetEnabled` только помечает объект грязным; активность применяется в `CheckActivity`, `OnEnable` приходит не сразу.
 
 Перед правками в системе прочитай её заметки (неочевидные вещи; найденные новые дописывай туда же):
-- шейдеры `.srsl` — [Documentation/SRSL.md](Documentation/SRSL.md) и [.claude/docs/Shaders.md](.claude/docs/Shaders.md);
+- шейдеры `.srsl` — [Documentation/src/content/docs/ru/reference/srsl.md](Documentation/src/content/docs/ru/reference/srsl.md) и [.claude/docs/Shaders.md](.claude/docs/Shaders.md);
 - террейн — [.claude/docs/Terrain.md](.claude/docs/Terrain.md), трава и объекты на поверхности — [.claude/docs/TerrainSurface.md](.claude/docs/TerrainSurface.md), вода — [.claude/docs/Water.md](.claude/docs/Water.md);
 - рендер: очередь, буферы, пайплайн, G-buffer, частицы, пост-эффекты — [.claude/docs/Render.md](.claude/docs/Render.md);
 - форма мира, небо, атмосфера, облака, туман, свет, небесные тела — [.claude/docs/Sky.md](.claude/docs/Sky.md);

@@ -1,0 +1,37 @@
+---
+title: Building on Linux
+description: Build SpaRcle Engine from source on Linux with Ninja.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Dependencies
+
+<Tabs>
+	<TabItem label="Arch Linux">
+		```bash
+		pacman -S cmake git ninja gcc xorg pkgconf gtk3 vulkan-headers vulkan-validation-layers vulkan-tools xcb-util-cursor python python-pip python-numpy
+		```
+	</TabItem>
+	<TabItem label="Fedora">
+		```bash
+		dnf install cmake git ninja-build gcc gcc-c++ libX11-devel libXext-devel libXrandr-devel libXrender-devel libXinerama-devel libXcursor-devel gtk3-devel vulkan-devel vulkan-loader xorg-x11-server-Xwayland xcb-util-cursor-devel xcb-util-wm-devel libxcb-devel xcb-util-keysyms-devel python-numpy python-clang binutils-devel xcb-util-devel openal-devel
+		```
+	</TabItem>
+	<TabItem label="Ubuntu">
+		The package list for Ubuntu is not documented yet. If you can help, please open a pull request.
+	</TabItem>
+</Tabs>
+
+## Building with Ninja
+
+1. Create a build folder in the root of the repository and go to it.
+2. Run `cmake -G "Ninja" ../ -DCMAKE_BUILD_TYPE=Debug`. Use `Release` instead of `Debug` for a release build.
+3. Run `cmake --build . -j JOBS`, where `JOBS` is the number of your logical processors minus 2.
+4. Run the executable from `<repository>/<build folder>/Engine/`.
+
+```bash
+mkdir build && cd build
+cmake -G "Ninja" ../ -DCMAKE_BUILD_TYPE=Debug
+cmake --build . -j 10
+```

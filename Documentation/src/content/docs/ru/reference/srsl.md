@@ -1,4 +1,7 @@
-# SRSL — SpaRcle Shader Language
+---
+title: "SRSL — SpaRcle Shader Language"
+description: "Собственный шейдерный язык SREngine: стадии, настройки пайплайна, свойства материала и компиляция в GLSL и WGSL."
+---
 
 SRSL — собственный шейдерный язык SREngine. Синтаксис основан на GLSL (типы, встроенные функции, операторы те же),
 но один `.srsl` файл описывает **сразу все стадии** шейдера, настройки пайплайна и свойства материала.
@@ -12,12 +15,12 @@ SRSL — собственный шейдерный язык SREngine. Синта
 | Общие include-файлы | `Resources/Engine/Shaders/Common/` |
 | Шейдеры редактора | `Resources/Editor/Shaders/` |
 | Реализация компилятора | `Engine/libs/Graphics/src/Graphics/SRSL/`, `Engine/libs/Graphics/inc/Graphics/SRSL/` |
-| Точка входа компиляции | `SRSLShader::Load()` — [Shader.cpp](../Engine/libs/Graphics/src/Graphics/SRSL/Shader.cpp) |
-| Встроенные переменные (uniform'ы, сэмплеры, push-константы, выходы) | [ShaderVariables.cpp](../Engine/libs/Graphics/src/Graphics/SRSL/ShaderVariables.cpp) |
-| Enum'ы `ShaderType` | [ShaderProperties.h](../Engine/libs/Graphics/inc/Graphics/Loaders/ShaderProperties.h) |
-| Enum'ы пайплайна, имена макросов движка | [ShaderUtils.h](../Engine/libs/Graphics/inc/Graphics/Pipeline/ShaderUtils.h) |
-| Имена вершинных атрибутов | `VertexAttributeToName()` — [Vertices.cpp](../Engine/libs/Utils/src/Utils/Common/Vertices.cpp) |
-| Генераторы кода | [GLSLCodeGenerator.cpp](../Engine/libs/Graphics/src/Graphics/SRSL/GLSLCodeGenerator.cpp), [WGSLCodeGenerator.cpp](../Engine/libs/Graphics/src/Graphics/SRSL/WGSLCodeGenerator.cpp) |
+| Точка входа компиляции | `SRSLShader::Load()` — [Shader.cpp](https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/Shader.cpp) |
+| Встроенные переменные (uniform'ы, сэмплеры, push-константы, выходы) | [ShaderVariables.cpp](https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/ShaderVariables.cpp) |
+| Enum'ы `ShaderType` | [ShaderProperties.h](https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Loaders/ShaderProperties.h) |
+| Enum'ы пайплайна, имена макросов движка | [ShaderUtils.h](https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Pipeline/ShaderUtils.h) |
+| Имена вершинных атрибутов | `VertexAttributeToName()` — [Vertices.cpp](https://github.com/SpaRcle-Studio/SRCommon/blob/dev/src/Utils/Common/Vertices.cpp) |
+| Генераторы кода | [GLSLCodeGenerator.cpp](https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/GLSLCodeGenerator.cpp), [WGSLCodeGenerator.cpp](https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/WGSLCodeGenerator.cpp) |
 | Сгенерированный код (кэш) | `<Cache>/Shaders/<путь шейдера>/<хэш макросов>/shader.{vert,frag,comp}` |
 
 ## Конвейер компиляции
@@ -173,7 +176,7 @@ Uniform'ы с инициализатором получают значение �
 ## Встроенные переменные
 
 Их не нужно объявлять — достаточно использовать. Движок сам добавит их в нужный блок и будет заполнять.
-Актуальный список — [ShaderVariables.cpp](../Engine/libs/Graphics/src/Graphics/SRSL/ShaderVariables.cpp).
+Актуальный список — [ShaderVariables.cpp](https://github.com/SpaRcle-Studio/SRRender/blob/dev/src/Graphics/SRSL/ShaderVariables.cpp).
 
 ### Uniform-блок `SHARED` (данные кадра)
 
@@ -287,13 +290,13 @@ GLSL-встроенные (`gl_FragCoord`, `gl_InstanceIndex`, `gl_GlobalInvocat
 | `CASCADES_INSTANCING`, `CASCADES_FRUSTUM_CULLING` | Варианты прохода теней |
 | `USE_COLOR_INDEX_0..8` | Реальное количество выходов фреймбуфера |
 
-Имена макросов движка — константы `SHADER_MACRO_*` в [ShaderUtils.h](../Engine/libs/Graphics/inc/Graphics/Pipeline/ShaderUtils.h).
+Имена макросов движка — константы `SHADER_MACRO_*` в [ShaderUtils.h](https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Pipeline/ShaderUtils.h).
 
 ## Связь с материалами
 
 `[[uniform], [public]]` переменные и сэмплеры становятся свойствами материала (`MaterialData`,
-[MaterialData.h](../Engine/libs/Graphics/inc/Graphics/Material/MaterialData.h)). Материалы (`.mat`) хранятся
-в формате SRA (`SRASerializer`, [SRASerialization.h](../Engine/libs/Utils/inc/Utils/Serialization/SRASerialization.h))
+[MaterialData.h](https://github.com/SpaRcle-Studio/SRRender/blob/dev/inc/Graphics/Material/MaterialData.h)). Материалы (`.mat`) хранятся
+в формате SRA (`SRASerializer`, [SRASerialization.h](https://github.com/SpaRcle-Studio/SRCommon/blob/dev/inc/Utils/Serialization/SRASerialization.h))
 и сериализуются через рефлексию, вручную их обычно не пишут — материал создаётся и редактируется в редакторе.
 
 Что важно знать со стороны шейдера:
@@ -480,7 +483,7 @@ void vertex() {
 а результаты этих примеров сохраняет в `<Cache>/Tests/SRSL/Regression/`.
 
 Модульные тесты транслятора — `Resources/Engine/ModuleTests/SRSL/*.srsl`. Тест `SRSLTest`
-([SRSLTest.h](../Engine/inc/Engine/Tests/SRSLTest.h)) генерирует для каждого файла GLSL и WGSL, пишет результат в
+([SRSLTest.h](https://github.com/SpaRcle-Studio/SREngine/blob/dev/Engine/inc/Engine/Tests/SRSLTest.h)) генерирует для каждого файла GLSL и WGSL, пишет результат в
 `<Cache>/Tests/SRSL/Result/` и сравнивает с `Engine/ModuleTests/SRSL/Expected/`. Эти файлы — хорошие минимальные примеры
 отдельных возможностей языка (массивы, SSBO, циклы, workgroup-память и т.д.). Кроме того тест:
 

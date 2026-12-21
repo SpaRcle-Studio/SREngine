@@ -1,6 +1,6 @@
 # Шейдеры SRSL: подводные камни
 
-Синтаксис — [Documentation/SRSL.md](../../Documentation/SRSL.md). G-buffer, блендинг и проходы — [Render.md](Render.md), небо и форма мира — [Sky.md](Sky.md).
+Синтаксис — [Documentation/src/content/docs/ru/reference/srsl.md](../../Documentation/src/content/docs/ru/reference/srsl.md). G-buffer, блендинг и проходы — [Render.md](Render.md), небо и форма мира — [Sky.md](Sky.md).
 
 ## Транслятор
 

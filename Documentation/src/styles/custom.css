@@ -1,0 +1,38 @@
+:root {
+	--sl-font: 'IBM Plex Sans', system-ui, sans-serif;
+	--sl-font-system-mono: 'JetBrains Mono', ui-monospace, monospace;
+	--sl-color-accent-low: #00313d;
+	--sl-color-accent: #00a8cc;
+	--sl-color-accent-high: #a8f0ff;
+}
+
+:root[data-theme='dark'] {
+	--sl-color-black: #05050a;
+	--sl-color-gray-6: #0e0e16;
+	--sl-color-gray-5: #1b1b28;
+	--sl-color-bg-nav: #0b0b12;
+	--sl-color-bg-sidebar: #0b0b12;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #c6f4ff;
+	--sl-color-accent: #007a99;
+	--sl-color-accent-high: #00384a;
+}
+
+.site-title,
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+h1#_top,
+.hero h1 {
+	font-family: 'Oxanium', 'IBM Plex Sans', sans-serif;
+	letter-spacing: -0.01em;
+}
+
+.hero h1 {
+	background: linear-gradient(90deg, #00d1ff, #ffb020);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
