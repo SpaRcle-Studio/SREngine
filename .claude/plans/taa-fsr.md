@@ -81,7 +81,22 @@
    - WebGPU — хотя бы валидатором;
    - цена в Tracy (`/tracy-record`, Debug): проход TAA и с выключенной настройкой ноль.
 
-## Этап 4. FSR (после TAA)
+## Этап 4. FSR (после TAA) — в работе
+
+Решения (22.12.2026):
+- **Поставка.** Движок — один exe/elf, а DLL апскейлера AMD весит 36 МБ (gzip — 32 МБ, сам Release-exe — 26,5 МБ), поэтому DLL не встраиваются. `FidelityFXLibrary` при первом включении скачивает `amd_fidelityfx_loader_vk.dll` и `amd_fidelityfx_upscaler_vk.dll` из репозитория AMD по коммиту тега `v2.4.0`, проверяет размер и SHA-256 и кладёт в `AppCache/FidelityFX/2.4.0`. Лоадер грузится по полному пути, DLL эффекта он находит в своей папке. Сами мы DLL AMD не распространяем, подпись и подмена версии драйвером AMD сохраняются.
+- **Сборка.** Опция `SR_RENDER_USE_FIDELITYFX` (Graphics, по умолчанию ON, действует только на Windows с Vulkan) — только заголовки ffx-api (MIT) в `Engine/libs/Graphics/libs/FidelityFX`, без линковки.
+- **Режим.** `AntiAliasing::FSR`; разрешение рендера — существующий `renderScale`, вывод — разрешение окна. Пока DLL не загружены, при MSAA > 1, без интеграции векторов движения и на других платформах вместо FSR работает TAA; после загрузки техники пересобираются (`RenderContext::Update`).
+- **Командные буферы.** FSR пишет константы и дескрипторы кадра при записи, поэтому его вызов не кешируется: `Pipeline::DispatchUpscaler` во время построения делит закешированный буфер кадра на части, а `VulkanPipeline::AppendFrameCommandBuffers` при отправке каждый кадр пишет между ними вызов FSR (`VulkanFSRUpscaler`). Проход `UpscalerPass` (общий для апскейлеров, FSR — только реализация `VulkanFSRUpscaler`) без GPU-зоны группы (`BasePass::HasGpuZone`), своя Tracy-зона «FSR» — в покадровом буфере.
+- **Входы.** Цвет `SceneColor`, глубина `Offscreen` (при FSR — `depthShaderRead`, на время вызова переводится в `SHADER_READ_ONLY`), `MotionVectors` с масштабом `renderSize` (uv), выход `UpscalerOutput` (RGBA16F, `colorStorage`). Экспозиция — авто-экспозиция FSR, reactive mask не передаётся. Джиттер — свой Halton с числом фаз `ceil(8 / renderScale²)`, в FSR уходит без смены знака в пикселях `SceneColor` (из NDC).
+
+Проверено (Debug, RX с FSR 4.1.2, `EngineDevelopment.scene`): DLL скачиваются и берутся из кеша; знак джиттера (4K, renderScale 0.75, пауза, разница соседних кадров левой/правой половины): «+/+» 0.13–0.20 и самые резкие линии; с минусом по x правая половина дрожит (до 2.4), с минусом по y мягче горизонтальные линии; ранний замер «с минусом лучше» на 1280×676 был неверен (камера не на паузе, размеры вьюпорта и буфера расходились); ресайз окна и смена `renderScale` пересоздают контекст без зависаний; переключения FSR/TAA/FXAA без утечки контекстов; под `--validation` своих ошибок нет (остались внутри шейдеров AMD); юнит-тесты 29/29.
+
+Осталось: цена в Tracy (FSR против TAA), движение камеры и частицы на глаз, NVIDIA/Intel (ожидается FSR 3.1 из той же DLL), окно сцены редактора, reactive mask из `transparentMap.a` (нужен проход в R8), отрицательный LOD bias текстур при апскейле.
+
+Отложено — **FSR на Linux.** У AMD нет `.so`. Кандидат — [ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux) (загрузчик Windows-DLL в процессе), проверен 22.12.2026: экспериментальный (12 коммитов, одна проверенная видеокарта RX 7900 XTX + RADV), при неподдержанном импорте или исключении в DLL AMD вызывает `abort()` всего процесса, переписывает SPIR-V AMD при запуске, собран на дизассемблировании DLL AMD (лицензия SDK это запрещает), собирается как `.so` с OpenSSL, SPIRV-Tools и libdrm_amdgpu. Если брать — только отдельной опцией CMake, выключенной по умолчанию, с явным согласием в настройках; интеграция (`VulkanFSRUpscaler`) общая, меняется только загрузка DLL.
+
+Исходный план этапа:
 
 Точка подключения: `RenderTechniquePresetIntegrationMainView::Integrate` — при TAA за `SceneColor` создаются `TAAResolve`/`TAAHistory`, а post-process читает `postProcessSourceName`. FSR встаёт на место этой пары; `IsSceneColorSeparate` и `IsProjectionJitterEnabled` нужно расширить на апскейлер.
 
