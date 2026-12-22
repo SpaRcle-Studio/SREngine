@@ -13,6 +13,7 @@
 #include <Engine/Settings/ProjectSettings.h>
 
 #include <Graphics/GUI/WidgetManager.h>
+#include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Window/Window.h>
 
@@ -624,6 +625,18 @@ namespace SR_CORE_NS {
 
     bool Engine::SaveGraphicsSettings() const {
         return SR_GRAPH_NS::RenderContext::SaveGraphicsSettings(GetGraphicsSettings());
+    }
+
+    SR_GRAPH_NS::UpscalerState Engine::GetUpscalerState() const {
+        return SR_GRAPH_NS::FidelityFXLibrary::Instance().GetUpscalerState();
+    }
+
+    SR_UTILS_NS::String Engine::GetActiveUpscalerVersion() const {
+        auto&& library = SR_GRAPH_NS::FidelityFXLibrary::Instance();
+        if (!m_renderContext || !library.IsActive(m_renderContext->GetActiveGraphicsSettings(), nullptr)) {
+            return SR_UTILS_NS::String();
+        }
+        return library.GetActiveVersionName();
     }
 
     void Engine::ApplyPendingGraphicsSettings() {

@@ -72,7 +72,8 @@ namespace SR_CORE_NS {
         auto&& resourceManager = SR_UTILS_NS::ResourceManager::Instance();
         resourceManager.PullWatchers();
 
-        if (pEngine->IsNeedReloadResources() && resourceManager.HasDirtyResources()) {
+        const bool isReloadAllowed = pEngine->IsNeedReloadResources() || resourceManager.HasRequestedReload();
+        if (isReloadAllowed && resourceManager.HasDirtyResources()) {
             if (auto&& pRenderContext = pEngine->GetRenderContext()) {
                 if (auto&& pPipeline = pRenderContext->GetPipeline()) {
                     pPipeline->WaitDeviceIdle();

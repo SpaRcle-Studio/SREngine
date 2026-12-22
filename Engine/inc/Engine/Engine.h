@@ -139,6 +139,11 @@ namespace SR_CORE_NS {
         /// Сохраняет GetGraphicsSettings в данные пользователя, при запуске они загружаются до создания шейдеров
         /// @method
         bool SaveGraphicsSettings() const;
+        /// @method @evaluate
+        SR_NODISCARD SR_GRAPH_NS::UpscalerState GetUpscalerState() const;
+        /// Версия апскейлера, который рисует кадр; пусто - апскейлер не работает
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::String GetActiveUpscalerVersion() const;
         void ApplyPendingGraphicsSettings();
         SR_NODISCARD bool HasPendingGraphicsSettings() const { return m_pendingGraphicsSettings.has_value(); }
 
