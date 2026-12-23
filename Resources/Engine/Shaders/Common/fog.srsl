@@ -5,7 +5,7 @@
 [[uniform(SHARED)]] vec4 fogDensityParams;  // density, baseHeight, heightFalloff, maxDistance
 [[uniform(SHARED)]] vec4 fogColorParams;    // albedo.rgb, ambientStrength
 [[uniform(SHARED)]] vec4 fogLightParams;    // anisotropy, lightShaftsIntensity, shadows, skyColorInfluence
-[[uniform(SHARED)]] vec4 fogNoiseParams;    // noiseStrength, noiseScale, -, startDistance
+[[uniform(SHARED)]] vec4 fogNoiseParams;    // noiseStrength, noiseScale, stepDistribution, startDistance
 [[uniform(SHARED)]] vec4 fogWindParams;     // xyz - на сколько метров туман снесло ветром, steps
 [[uniform(SHARED)]] vec4 fogAerialParams;   // airDensity (0 - выкл), heightScale, -, -
 
@@ -161,7 +161,8 @@ vec4 renderFog(vec3 rayDir, float geometryDistance, float jitter) {
 
     int steps = int(fogWindParams.w);
     float marchLength = sceneDistance - startDistance;
-    float stepSize = marchLength / float(steps);
+    float stepDistribution = max(fogNoiseParams.z, 1.0);
+    float stepEnd = startDistance;
 
     vec3 windOffset = -fogWindParams.xyz;
     float noiseStrength = clamp(fogNoiseParams.x, 0.0, 1.0);
@@ -176,7 +177,11 @@ vec4 renderFog(vec3 rayDir, float geometryDistance, float jitter) {
             break;
         }
 
-        float t = startDistance + (float(i) + jitter) * stepSize;
+        float stepStart = stepEnd;
+        stepEnd = startDistance + marchLength * pow(float(i + 1) / float(steps), stepDistribution);
+        float stepSize = stepEnd - stepStart;
+
+        float t = stepStart + jitter * stepSize;
         vec3 p = rayOrigin + rayDir * t;
 
         float density = fogDensityAt(rayDir * t);

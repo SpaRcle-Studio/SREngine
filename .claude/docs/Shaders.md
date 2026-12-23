@@ -23,6 +23,7 @@
 
 - Незаданная или незагруженная текстура (`!Texture::CanBeUsed()`, включая асинхронную загрузку) в `Shader::SetSampler2D` заменяется `RenderContext::GetNoneTexture()` — PNG 1×1 из base64 в `RenderContext::Init`, обязан быть непрозрачным белым, иначе объекты с `HAS_ALPHA` прозрачны. `GetDefaultTexture()` (`Engine/Textures/default_improved.png`) подставляет `SamplersPassData`.
 - Тип текстуры — `imageType` в `<файл>.meta`; без `.meta` — `Albedo` (sRGB). Нормали — `Normal` (RG8, z восстанавливать), ARM/ORM — `ORM` (линейные). Нормаль, загруженная как sRGB-альбедо, тихо искажает освещение.
+- Крупные квадратные тексели — `Common/pixel-sampling.srsl`: читает мип, ближайший по размеру к нужной сетке, поэтому текстуре нужны мипы и линейная фильтрация, а число текселей округляется до размера мипа. Альфа в `fragment()` и в проходах глубины и теней обязана браться одной и той же выборкой: иначе после предварительного прохода глубины края вырезаются по-разному.
 
 ## Хуки движковых шейдеров
 
@@ -38,6 +39,7 @@
 ## Освещение и тени
 
 - `standard.srsl` — metallic-roughness (glTF 2.0). `metallic`/`roughness` умножаются на текстуры (`ORM`: r AO, g roughness, b metallic; либо `roughnessMap` при `HAS_ROUGHNESS`). `specular` (0.5) → F0 = 0.08 × specular для диэлектриков. Эмиссия = `emissionColor × emissionIntensity` (× `emission` при `HAS_EMISSION`). Все выборки по `tiledUV`. Без `HAS_NORMAL` нормаль в пространстве TBN — `(0, 0, 1)`.
+- `HAS_TRANSLUCENCY` (`translucencyColor`, `translucencyStrength`) — свет сквозь тонкую поверхность в `CalculateShadow`: входит в прямой свет и умножается на тень каскадов, поэтому без каскадов (`SR_DEFINE_USE_CASCADED_SHADOW_MAP`) не работает.
 - Освещение — `CalculateShadow` в `Common/pcf-utils.inl.srsl`: GGX, height-correlated Smith, Шлик; окружение — полусфера небо/земля с `EnvBRDFApprox`. Солнце нормировано: ламбертовская часть = `baseColor × NdotL × SUN`, зеркальная × π. У `hair.srsl` и `terrain-grass.srsl` свои модели блика.
 - Прямой свет считает `EvaluateDirectBRDF` из `Common/local-lights.srsl` (guard `SR_LOCAL_LIGHTS_SRSL`) — и для солнца, и для локальных источников (`EvaluateLocalLights`, вызывается в конце `CalculateShadow` и в упрощенной ветке `standard.srsl` без каскадов). Файл подключается из `pcf-utils.inl.srsl`, а без `SR_DEFINE_USE_CASCADED_SHADOW_MAP` — из `standard-header.srsl`.
 - Трава (`terrain-grass`, `terrain-grass-cards`) получает локальный свет через `EvaluateLocalLightsFoliage` (wrap-диффуз и просвечивание, без блика); затухание, конус и тень — общая `LocalLightAttenuation`. `SR_NO_PCF_FILTER` действует и на локальные тени — одна выборка.

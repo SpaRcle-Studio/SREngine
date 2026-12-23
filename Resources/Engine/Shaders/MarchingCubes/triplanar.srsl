@@ -24,8 +24,11 @@
 [[uniform], [public]] float macroVariation = 0.25;
 [[uniform], [public]] float macroSize = 32.0;
 [[uniform], [public]] float terrainNormalStrength = 1.0;
+/// Крупные квадратные тексели: их число на метр, одинаковое у ближнего и дальнего масштаба. 0 - обычная фильтрация
+[[uniform], [public]] float terrainPixelDensity = 0.0;
 
 #include <Engine/Shaders/Common/world-shape.srsl>
+#include <Engine/Shaders/Common/pixel-sampling.srsl>
 
 /// ------------------------------------------ общие величины фрагмента ------------------------------------------
 /// Глобальных переменных в SRSL нет, поэтому каждый хук standard.srsl считает их сам - это дёшево
@@ -79,30 +82,35 @@ vec4 triplanarHeightBlend(vec4 weights, vec4 heights) {
 
 /// ------------------------------------------ выборки ------------------------------------------
 
-vec4 triplanarSampleScale(sampler2DArray tex, vec3 position, vec3 axis, float scale, float layer) {
+/// Производные позиции по экрану считаются до ветвлений по весам: под ними они не определены
+vec4 triplanarSampleScale(sampler2DArray tex, vec3 position, vec3 pixelX, vec3 pixelY, vec3 axis, float scale, float layer) {
     vec3 p = position * scale;
+    vec3 dx = pixelX * scale;
+    vec3 dy = pixelY * scale;
+    float texels = terrainPixelDensity / max(scale, 0.0001);
+
     vec4 result = vec4(0.0);
     if (axis.x > 0.0) {
-        result = result + texture(tex, vec3(p.zy, layer)) * axis.x;
+        result = result + pixelSamplingArray(tex, p.zy, dx.zy, dy.zy, layer, texels) * axis.x;
     }
     if (axis.y > 0.0) {
-        result = result + texture(tex, vec3(p.xz, layer)) * axis.y;
+        result = result + pixelSamplingArray(tex, p.xz, dx.xz, dy.xz, layer, texels) * axis.y;
     }
     if (axis.z > 0.0) {
-        result = result + texture(tex, vec3(p.xy, layer)) * axis.z;
+        result = result + pixelSamplingArray(tex, p.xy, dx.xy, dy.xy, layer, texels) * axis.z;
     }
     return result;
 }
 
 /// Переход от ближнего масштаба к дальнему: в полосе перехода читаются оба
-vec4 triplanarSample(sampler2DArray tex, vec3 position, vec3 axis, float far, float layer) {
+vec4 triplanarSample(sampler2DArray tex, vec3 position, vec3 pixelX, vec3 pixelY, vec3 axis, float far, float layer) {
     vec4 nearValue = vec4(0.0);
     vec4 farValue = vec4(0.0);
     if (far < 1.0) {
-        nearValue = triplanarSampleScale(tex, position, axis, textureScale, layer);
+        nearValue = triplanarSampleScale(tex, position, pixelX, pixelY, axis, textureScale, layer);
     }
     if (far > 0.0) {
-        farValue = triplanarSampleScale(tex, position, axis, textureScale * farTextureScale, layer);
+        farValue = triplanarSampleScale(tex, position, pixelX, pixelY, axis, textureScale * farTextureScale, layer);
     }
     return mix(nearValue, farValue, far);
 }
@@ -116,23 +124,26 @@ vec3 triplanarUnpackNormal(vec4 encoded) {
 }
 
 /// Нормаль из карты в мировых осях: whiteout-смешивание с нормалью поверхности для каждой проекции, с учётом знака оси
-vec3 triplanarNormalScale(sampler2DArray tex, vec3 position, vec3 axis, float scale, float layer) {
+vec3 triplanarNormalScale(sampler2DArray tex, vec3 position, vec3 pixelX, vec3 pixelY, vec3 axis, float scale, float layer) {
     vec3 n = normalize(NORMAL);
     vec3 p = position * scale;
+    vec3 dx = pixelX * scale;
+    vec3 dy = pixelY * scale;
+    float texels = terrainPixelDensity / max(scale, 0.0001);
     vec3 result = vec3(0.0);
 
     if (axis.x > 0.0) {
-        vec3 tx = triplanarUnpackNormal(texture(tex, vec3(p.zy, layer)));
+        vec3 tx = triplanarUnpackNormal(pixelSamplingArray(tex, p.zy, dx.zy, dy.zy, layer, texels));
         tx = vec3(tx.xy + n.zy, tx.z * n.x);
         result = result + tx.zyx * axis.x;
     }
     if (axis.y > 0.0) {
-        vec3 ty = triplanarUnpackNormal(texture(tex, vec3(p.xz, layer)));
+        vec3 ty = triplanarUnpackNormal(pixelSamplingArray(tex, p.xz, dx.xz, dy.xz, layer, texels));
         ty = vec3(ty.xy + n.xz, ty.z * n.y);
         result = result + ty.xzy * axis.y;
     }
     if (axis.z > 0.0) {
-        vec3 tz = triplanarUnpackNormal(texture(tex, vec3(p.xy, layer)));
+        vec3 tz = triplanarUnpackNormal(pixelSamplingArray(tex, p.xy, dx.xy, dy.xy, layer, texels));
         tz = vec3(tz.xy + n.xy, tz.z * n.z);
         result = result + tz.xyz * axis.z;
     }
@@ -140,14 +151,14 @@ vec3 triplanarNormalScale(sampler2DArray tex, vec3 position, vec3 axis, float sc
     return result;
 }
 
-vec3 triplanarNormal(sampler2DArray tex, vec3 position, vec3 axis, float far, float layer) {
+vec3 triplanarNormal(sampler2DArray tex, vec3 position, vec3 pixelX, vec3 pixelY, vec3 axis, float far, float layer) {
     vec3 nearValue = vec3(0.0);
     vec3 farValue = vec3(0.0);
     if (far < 1.0) {
-        nearValue = triplanarNormalScale(tex, position, axis, textureScale, layer);
+        nearValue = triplanarNormalScale(tex, position, pixelX, pixelY, axis, textureScale, layer);
     }
     if (far > 0.0) {
-        farValue = triplanarNormalScale(tex, position, axis, textureScale * farTextureScale, layer);
+        farValue = triplanarNormalScale(tex, position, pixelX, pixelY, axis, textureScale * farTextureScale, layer);
     }
     return mix(nearValue, farValue, far);
 }
@@ -190,6 +201,9 @@ vec2 fragment_uv() {
 
 vec4 fragment_diffuse(vec2 tiledUV) {
     vec3 position = triplanarPosition();
+    /// по VERTEX, а не по position: завёрнутые координаты рвутся на шве
+    vec3 pixelX = dFdx(VERTEX);
+    vec3 pixelY = dFdy(VERTEX);
     vec3 axis = triplanarAxisWeights();
     float far = triplanarFarFactor();
     vec4 weights = triplanarSlotWeights();
@@ -200,16 +214,16 @@ vec4 fragment_diffuse(vec2 tiledUV) {
     vec4 color2 = vec4(0.0);
     vec4 color3 = vec4(0.0);
     if (weights.x > 0.001) {
-        color0 = triplanarSample(albedoArray, position, axis, far, layers.x);
+        color0 = triplanarSample(albedoArray, position, pixelX, pixelY, axis, far, layers.x);
     }
     if (weights.y > 0.001) {
-        color1 = triplanarSample(albedoArray, position, axis, far, layers.y);
+        color1 = triplanarSample(albedoArray, position, pixelX, pixelY, axis, far, layers.y);
     }
     if (weights.z > 0.001) {
-        color2 = triplanarSample(albedoArray, position, axis, far, layers.z);
+        color2 = triplanarSample(albedoArray, position, pixelX, pixelY, axis, far, layers.z);
     }
     if (weights.w > 0.001) {
-        color3 = triplanarSample(albedoArray, position, axis, far, layers.w);
+        color3 = triplanarSample(albedoArray, position, pixelX, pixelY, axis, far, layers.w);
     }
 
     vec4 heights = vec4(dot(color0.rgb, vec3(0.333)), dot(color1.rgb, vec3(0.333)), dot(color2.rgb, vec3(0.333)), dot(color3.rgb, vec3(0.333)));
@@ -249,18 +263,21 @@ vec3 triplanarMaterialNormal() {
     vec4 b = triplanarHeightBlend(triplanarSlotWeights(), vec4(0.5));
     vec4 layers = triplanarSlotLayers();
 
+    vec3 pixelX = dFdx(VERTEX);
+    vec3 pixelY = dFdy(VERTEX);
+
     vec3 result = vec3(0.0);
     if (b.x > 0.0) {
-        result = result + triplanarNormal(normalArray, position, axis, far, layers.x) * b.x;
+        result = result + triplanarNormal(normalArray, position, pixelX, pixelY, axis, far, layers.x) * b.x;
     }
     if (b.y > 0.0) {
-        result = result + triplanarNormal(normalArray, position, axis, far, layers.y) * b.y;
+        result = result + triplanarNormal(normalArray, position, pixelX, pixelY, axis, far, layers.y) * b.y;
     }
     if (b.z > 0.0) {
-        result = result + triplanarNormal(normalArray, position, axis, far, layers.z) * b.z;
+        result = result + triplanarNormal(normalArray, position, pixelX, pixelY, axis, far, layers.z) * b.z;
     }
     if (b.w > 0.0) {
-        result = result + triplanarNormal(normalArray, position, axis, far, layers.w) * b.w;
+        result = result + triplanarNormal(normalArray, position, pixelX, pixelY, axis, far, layers.w) * b.w;
     }
     if (dot(result, result) < 0.000001) {
         return normalize(NORMAL);
@@ -287,18 +304,21 @@ vec3 triplanarMaterialOrm() {
     vec4 b = triplanarHeightBlend(triplanarSlotWeights(), vec4(0.5));
     vec4 layers = triplanarSlotLayers();
 
+    vec3 pixelX = dFdx(VERTEX);
+    vec3 pixelY = dFdy(VERTEX);
+
     vec3 result = vec3(0.0);
     if (b.x > 0.0) {
-        result = result + triplanarSample(armArray, position, axis, far, layers.x).rgb * b.x;
+        result = result + triplanarSample(armArray, position, pixelX, pixelY, axis, far, layers.x).rgb * b.x;
     }
     if (b.y > 0.0) {
-        result = result + triplanarSample(armArray, position, axis, far, layers.y).rgb * b.y;
+        result = result + triplanarSample(armArray, position, pixelX, pixelY, axis, far, layers.y).rgb * b.y;
     }
     if (b.z > 0.0) {
-        result = result + triplanarSample(armArray, position, axis, far, layers.z).rgb * b.z;
+        result = result + triplanarSample(armArray, position, pixelX, pixelY, axis, far, layers.z).rgb * b.z;
     }
     if (b.w > 0.0) {
-        result = result + triplanarSample(armArray, position, axis, far, layers.w).rgb * b.w;
+        result = result + triplanarSample(armArray, position, pixelX, pixelY, axis, far, layers.w).rgb * b.w;
     }
     return result;
 #else

@@ -33,6 +33,7 @@ BlendEnabled false;
 
 #include <Engine/Shaders/Common/world-shape.srsl>
 #include <Engine/Shaders/Common/wind.srsl>
+#include <Engine/Shaders/Common/pixel-sampling.srsl>
 #include <Engine/Shaders/Common/terrain-grass-common.srsl>
 
 /// ------------------------------------------ параметры, выставляемые из кода ------------------------------------------
@@ -55,6 +56,8 @@ BlendEnabled false;
 [[uniform], [public]] float grassCardCount = 8.0;
 [[uniform], [public]] float flowerCardFirst = 8.0;
 [[uniform], [public]] float flowerCardCount = 8.0;
+/// Крупные квадратные тексели: их число на ширину атласа. 0 - обычная фильтрация
+[[uniform], [public]] float cardAtlasPixels = 0.0;
 
 /// форма: ширина квада = высота * cardWidthScale (ячейки атласа квадратные)
 [[uniform], [public]] float cardHeightMin = 0.35;
@@ -380,14 +383,14 @@ void vertex() {
 
 /// В проходе теней тело fragment() не выполняется - альфа-тест только здесь
 void fragment_depth_buffer_discard() {
-    vec4 shadowTexel = texture(cardsTexture, grassUV);
+    vec4 shadowTexel = pixelSamplingTexture(cardsTexture, grassUV, cardAtlasPixels);
     if (shadowTexel.a < alphaCutoff) {
         discard;
     }
 }
 
 void fragment() {
-    vec4 texel = texture(cardsTexture, grassUV);
+    vec4 texel = pixelSamplingTexture(cardsTexture, grassUV, cardAtlasPixels);
 
     vec3 toView = VIEW_POSITION - grassWorldPos;
     float viewDistance = length(toView);

@@ -1,5 +1,11 @@
 [[uniform]] sampler2DArrayDepth shadowMap;
 
+#ifdef HAS_TRANSLUCENCY
+    // просвечивание тонких поверхностей (листва, ткань): оттенок прошедшего света и его сила
+    [[uniform], [public]] vec3 translucencyColor = vec3(1.0, 1.0, 1.0);
+    [[uniform], [public]] float translucencyStrength = 0.5;
+#endif
+
 [[shared]] vec3 pcf_viewPos;
 [[shared]] vec3 pcf_viewDir;
 
@@ -256,6 +262,12 @@ vec4 CalculateShadow(
     vec3 sss = max(ndotlWrapped, 0.0) * radiance * sssColor * sssIntensity;
 #else
     vec3 sss = vec3(0.0);
+#endif
+
+#ifdef HAS_TRANSLUCENCY
+    // тонкий лист: свет с обратной стороны окрашен альбедо, взгляд против света усиливает его
+    float transmittedLight = max(-dot(N, L), 0.0) * 0.6 + pow(max(-dot(V, L), 0.0), 4.0);
+    direct += diffuseColor * translucencyColor * radiance * (transmittedLight * translucencyStrength);
 #endif
 
     // ---------- окружение (полусфера небо/земля) ----------

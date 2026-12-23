@@ -1,4 +1,5 @@
 #define HAS_WIND
+#define HAS_TRANSLUCENCY
 #define HAS_ALPHA
 #define DISABLE_BLENDING
 

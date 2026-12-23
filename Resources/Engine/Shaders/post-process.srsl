@@ -11,6 +11,13 @@ DepthTest false;
 [[public], [uniform(SHARED)]] float vignetteIntensity = 0.585;
 [[public], [uniform(SHARED)]] float chromaticAberrationIntensity = 1.0;
 
+// цветокоррекция кадра после тонмаппинга (sRGB): множители темных и светлых тонов, насыщенность, контраст.
+// Значения по умолчанию кадр не меняют
+[[public], [uniform(SHARED)]] vec3 gradingShadows = vec3(1.0, 1.0, 1.0);
+[[public], [uniform(SHARED)]] vec3 gradingHighlights = vec3(1.0, 1.0, 1.0);
+[[public], [uniform(SHARED)]] float gradingSaturation = 1.0;
+[[public], [uniform(SHARED)]] float gradingContrast = 1.0;
+
 [[uniform]] sampler2D colorMap;
 
 [[shared]] vec2 uv;
@@ -123,6 +130,14 @@ vec3 applyGlitch(vec3 color, vec2 originalUV) {
 
 #include <Engine/Shaders/Common/color-correction.inl.srsl>
 
+vec3 applyColorGrading(vec3 source) {
+    float luminance = dot(source, vec3(0.2126, 0.7152, 0.0722));
+    vec3 graded = source * mix(gradingShadows, gradingHighlights, smoothstep(0.0, 1.0, luminance));
+    graded = mix(vec3(dot(graded, vec3(0.2126, 0.7152, 0.0722))), graded, gradingSaturation);
+    graded = (graded - vec3(0.5)) * gradingContrast + vec3(0.5);
+    return clamp(graded, vec3(0.0), vec3(1.0));
+}
+
 void fragment() {
 #ifdef SR_LINEARIZE_DEPTH_CASCADES
     if (uv.x < 0.3 && uv.y < 0.3) {
@@ -188,6 +203,7 @@ void fragment() {
     color = ACESFilm(color);
     //color = ACES(color);
     color = pow(color, vec3(1.0 / 2.2));
+    color = applyColorGrading(color);
 #endif
 
     COLOR_INDEX_0 = vec4(color, textureLod(colorMap, uv, 0.0).a);

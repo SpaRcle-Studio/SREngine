@@ -1,0 +1,51 @@
+/// Выборка текстуры крупными квадратными текселями: рисунок сводится к сетке из texels текселей на единицу uv,
+/// границы текселей сглажены на ширину пикселя экрана. Только для фрагментного этапа.
+///
+/// Тексели берутся из мипа, размер которого ближе всего к texels, поэтому сетка всегда кратна размеру текстуры,
+/// а текстуре нужны мипы и линейная фильтрация.
+
+#ifndef SR_PIXEL_SAMPLING_SRSL
+#define SR_PIXEL_SAMPLING_SRSL
+
+/// xy - uv, z - мип. uvDx, uvDy - производные uv по экрану, textureTexels - размер нулевого мипа
+vec3 pixelSamplingCoord(vec2 uv, vec2 uvDx, vec2 uvDy, float texels, vec2 textureTexels) {
+    float gridLevel = max(floor(log2(textureTexels.x / max(texels, 1.0)) + 0.5), 0.0);
+    vec2 grid = max(floor(textureTexels / exp2(gridLevel)), vec2(1.0));
+
+    float lengthX = length(uvDx * textureTexels);
+    float lengthY = length(uvDy * textureTexels);
+    /// textureLod не использует анизотропию: по длинной оси следа пикселя мип считался бы слишком мелким,
+    /// по короткой - мерцал бы
+    float footprint = max(min(lengthX, lengthY), max(lengthX, lengthY) * 0.35);
+    float level = max(gridLevel, log2(max(footprint, 1.0)));
+
+    vec2 position = uv * grid;
+    vec2 width = clamp((abs(uvDx) + abs(uvDy)) * grid, vec2(0.0001), vec2(1.0));
+    vec2 cell = floor(position);
+    vec2 local = position - cell;
+    vec2 snapped = cell + clamp(local / width, vec2(0.0), vec2(0.5)) + clamp((local - vec2(1.0)) / width + vec2(0.5), vec2(0.0), vec2(0.5));
+
+    /// на мипах крупнее сетки её ячейки не совпадают с текселями
+    snapped = mix(snapped, position, clamp(level - gridLevel, 0.0, 1.0));
+    return vec3(snapped / grid, level);
+}
+
+/// texels <= 0 - обычная выборка
+vec4 pixelSamplingTexture(sampler2D tex, vec2 uv, float texels) {
+    if (texels <= 0.0) {
+        return texture(tex, uv);
+    }
+    vec3 coord = pixelSamplingCoord(uv, dFdx(uv), dFdy(uv), texels, vec2(textureSize(tex, 0)));
+    return textureLod(tex, coord.xy, coord.z);
+}
+
+/// uvDx, uvDy передаются отдельно: uv, завёрнутые по периоду, рвут производные на шве
+vec4 pixelSamplingArray(sampler2DArray tex, vec2 uv, vec2 uvDx, vec2 uvDy, float layer, float texels) {
+    if (texels <= 0.0) {
+        return texture(tex, vec3(uv, layer));
+    }
+    vec3 coord = pixelSamplingCoord(uv, uvDx, uvDy, texels, vec2(textureSize(tex, 0).xy));
+    return textureLod(tex, vec3(coord.xy, layer), coord.z);
+}
+
+#endif
