@@ -1,0 +1,24 @@
+sra format
+use tabs: true
+use numeric depth: false
+-r:Root
+	-o:asset
+		-v:type
+			-s:NavigationSettings
+		-o:ptr
+			-a:agentTypes
+				-k:i
+					-o:d
+						-v:name
+							-s:Default
+			-a:areaTypes
+				-k:i
+					-o:d
+						-v:name
+							-s:Ground
+				-k:i
+					-o:d
+						-v:name
+							-s:NotWalkable
+						-v:notWalkable
+							-b:true

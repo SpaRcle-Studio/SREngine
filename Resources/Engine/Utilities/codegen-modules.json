@@ -4,6 +4,7 @@
     "Graphics": "Engine/libs/Graphics/inc",
     "Audio": "Engine/libs/Audio/inc",
     "Physics": "Engine/libs/Physics/inc",
+    "Navigation": "Engine/libs/Navigation/inc",
     "Scripting": "Engine/libs/Scripting/inc",
     "ImmediateGUI": "Engine/libs/ImmediateGUI/inc",
     "Utils": "Engine/libs/Utils/inc"

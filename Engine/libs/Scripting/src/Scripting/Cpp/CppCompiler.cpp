@@ -552,6 +552,7 @@ namespace SR_SCRIPTING_NS {
             "ImmediateGUI",
             "Audio",
             "Physics",
+            "Navigation",
         };
 
         auto&& libDir = SR_PLATFORM_NS::GetApplicationDirectory().GetPrevious().Concat("Lib");

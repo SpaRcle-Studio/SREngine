@@ -43,3 +43,6 @@
 [submodule "Engine/libs/Scripting/libs/angelscript"]
 	path = Engine/libs/Scripting/libs/angelscript
 	url = https://github.com/SpaRcle-Studio/angelscript
+[submodule "Engine/libs/Navigation/libs/recastnavigation"]
+	path = Engine/libs/Navigation/libs/recastnavigation
+	url = https://github.com/SpaRcle-Studio/recastnavigation

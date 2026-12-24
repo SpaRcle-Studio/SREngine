@@ -1,0 +1,8 @@
+{
+    "module_name": "Navigation",
+    "include": [
+        "src/"
+    ],
+    "exclude": [
+    ]
+}

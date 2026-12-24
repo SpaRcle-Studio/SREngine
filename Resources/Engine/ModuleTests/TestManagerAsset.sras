@@ -146,3 +146,8 @@ use tabs: true
 						6-v:type
 							7-s:ModTest
 						6-o:ptr
+				4-k:i
+					5-o:d
+						6-v:type
+							7-s:NavigationTest
+						6-o:ptr

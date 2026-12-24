@@ -51,13 +51,13 @@ include(cmake/EngineCore.cmake)
 include(cmake/Executable.cmake)
 
 if (NOT SR_ENGINE_USE_MODULAR_BUILD)
-    foreach(SR_STATIC_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Graphics Scripting Engine ${SR_EXECUTABLE_NAME})
+    foreach(SR_STATIC_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Navigation Graphics Scripting Engine ${SR_EXECUTABLE_NAME})
         target_compile_definitions(${SR_STATIC_MODULE} PRIVATE SR_ENGINE_CODEGEN_DLL_API_DISABLE)
     endforeach()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SR_ENGINE_EXPLICIT_DLL_EXPORTS)
-    foreach(SR_VISIBILITY_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Graphics Scripting Engine)
+    foreach(SR_VISIBILITY_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Navigation Graphics Scripting Engine)
         set_target_properties(${SR_VISIBILITY_MODULE} PROPERTIES
             C_VISIBILITY_PRESET hidden
             CXX_VISIBILITY_PRESET hidden
@@ -66,7 +66,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SR_ENGINE_EXPLICIT_DLL_EXPORTS)
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SR_ENGINE_USE_MODULAR_BUILD)
-    foreach(SR_LINK_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Graphics Scripting Engine)
+    foreach(SR_LINK_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Navigation Graphics Scripting Engine)
         get_target_property(SR_LINK_MODULE_TYPE ${SR_LINK_MODULE} TYPE)
         if (SR_LINK_MODULE_TYPE STREQUAL "SHARED_LIBRARY")
             target_link_options(${SR_LINK_MODULE} PRIVATE "LINKER:--no-undefined")
@@ -76,7 +76,7 @@ endif()
 
 if (SR_ENGINE_USE_MODULAR_BUILD)
     # Link replacements into every shared engine module on each platform.
-    foreach(SR_MEMORY_MODULE IN ITEMS ImmediateGUI Audio Physics Graphics Scripting Engine)
+    foreach(SR_MEMORY_MODULE IN ITEMS ImmediateGUI Audio Physics Navigation Graphics Scripting Engine)
         if (TARGET ${SR_MEMORY_MODULE})
             get_target_property(SR_MEMORY_MODULE_TYPE ${SR_MEMORY_MODULE} TYPE)
             if (SR_MEMORY_MODULE_TYPE STREQUAL "SHARED_LIBRARY")
@@ -91,7 +91,7 @@ endif()
 option(SR_ENGINE_GENERATE_MAP "Generate MSVC linker MAP files for engine binaries" OFF)
 
 if (MSVC AND SR_ENGINE_GENERATE_MAP)
-    foreach(SR_MAP_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Graphics Scripting Engine ${SR_EXECUTABLE_NAME})
+    foreach(SR_MAP_MODULE IN ITEMS Utils ImmediateGUI Audio Physics Navigation Graphics Scripting Engine ${SR_EXECUTABLE_NAME})
         get_target_property(SR_MAP_MODULE_TYPE ${SR_MAP_MODULE} TYPE)
         if (SR_MAP_MODULE_TYPE STREQUAL "SHARED_LIBRARY" OR SR_MAP_MODULE_TYPE STREQUAL "EXECUTABLE")
             target_link_options(${SR_MAP_MODULE} PRIVATE

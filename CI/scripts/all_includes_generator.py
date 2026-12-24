@@ -99,6 +99,7 @@ def get_engine_include_args(context: codegen_context.CodegenContext):
         f'{engine_root}/libs/Scripting/inc',
         f'{engine_root}/libs/Audio/inc',
         f'{engine_root}/libs/Physics/inc',
+        f'{engine_root}/libs/Navigation/inc',
         f'{engine_root}/libs/Graphics/inc',
     ]
 

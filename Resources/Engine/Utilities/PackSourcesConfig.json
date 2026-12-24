@@ -4,6 +4,7 @@
 		"/Engine/libs/Audio/inc/Audio/",
 		"/Engine/libs/ImmediateGUI/inc/ImmediateGUI/",
 		"/Engine/libs/Physics/inc/Physics/",
+		"/Engine/libs/Navigation/inc/Navigation/",
 		"/Engine/libs/Scripting/inc/Scripting/",
 		"/Engine/libs/Utils/inc/Utils/",
 		"/Engine/libs/Utils/libs/glm/",

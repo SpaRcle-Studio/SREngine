@@ -9,6 +9,7 @@ LIBRARIES = [
     "ImmediateGUI",
     "Utils",
     "Physics",
+    "Navigation",
 ]
 
 LIMIT = 65535

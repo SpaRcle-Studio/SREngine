@@ -520,6 +520,7 @@ namespace SR_SCRIPTING_NS {
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Audio/inc"));
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Graphics/inc"));
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Physics/inc"));
+        m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Navigation/inc"));
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Utils/inc"));
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Utils/libs"));
         m_engineSourcesIncludePaths.emplace_back(m_apiFolder.Concat("Engine/libs/Utils/libs/fmt/include"));

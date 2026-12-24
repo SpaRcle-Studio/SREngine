@@ -45,7 +45,7 @@ def extract_longest_events(trace, top, nolib=False):
         name = e.get("name", "<unknown>")
 
         if nolib:
-            modules = ['Utils', 'Physics', 'Audio', 'Scripting', 'Graphics']
+            modules = ['Utils', 'Physics', 'Navigation', 'Audio', 'Scripting', 'Graphics']
             skip = False
             for module in modules:
                 if module + "/libs" in name:

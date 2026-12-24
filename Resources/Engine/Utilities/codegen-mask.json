@@ -5,6 +5,7 @@
     "Engine/libs/Graphics/inc/Graphics/",
     "Engine/libs/Scripting/inc/Scripting/",
     "Engine/libs/Physics/inc/Physics/",
+    "Engine/libs/Navigation/inc/Navigation/",
     "Engine/libs/Audio/inc/Audio/",
     "Engine/inc/Engine/"
   ],
@@ -14,6 +15,7 @@
     "Engine/libs/Graphics/libs/",
     "Engine/libs/Scripting/libs/",
     "Engine/libs/Physics/libs/",
+    "Engine/libs/Navigation/libs/",
     "Engine/libs/Audio/libs/",
     "Engine/libs/Physics/inc/Physics/Bullet/",
     "Engine/libs/Physics/inc/Physics/PhysX/",

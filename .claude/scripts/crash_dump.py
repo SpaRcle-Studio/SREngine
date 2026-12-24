@@ -45,7 +45,7 @@ EXCEPTION_NAMES = {
     0xC0000602: "UNKNOWN_EXCEPTION / fail-fast",
 }
 
-ENGINE_MODULE_PATTERN = re.compile(r"^(SREngine.*|Utils|Graphics|Engine|Physics|Audio|ImmediateGUI|Scripting)\.(exe|dll)$", re.IGNORECASE)
+ENGINE_MODULE_PATTERN = re.compile(r"^(SREngine.*|Utils|Graphics|Engine|Physics|Navigation|Audio|ImmediateGUI|Scripting)\.(exe|dll)$", re.IGNORECASE)
 
 
 class Dump:
