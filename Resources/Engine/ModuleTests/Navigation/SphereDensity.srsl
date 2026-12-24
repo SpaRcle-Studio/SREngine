@@ -1,0 +1,65 @@
+ShaderType Compute;
+
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+/// Планета радиусом 200 вокселей с центром в начале координат террейна. Поперёк дуги от +Y к +X на 20 градусах - хребет
+/// высотой 10 и толщиной 4 вокселя, через него у поверхности по z = 0 проходит туннель 3 x 3.
+/// Интерфейс шейдера плотности - как у Engine/Shaders/MarchingCubes/Density.srsl
+struct Voxel {
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
+};
+
+[[ssbo(voxels)]] Voxel[] voxels;
+[[ssbo(densityOffsets)]] float[] densityOffsets;
+
+[[const], [uniform]] int densityCountAxis = 0;
+[[const], [uniform]] float isoLevel = 0.2;
+[[const], [uniform]] ivec3 chunkCoord = ivec3(0, 0, 0);
+[[const], [uniform]] float noiseScale = 0.05;
+[[const], [uniform]] int seed = 42;
+[[const], [uniform]] int lodScale = 1;
+[[const], [uniform]] int hasDensityOffsets = 0;
+
+[[THREADS(8, 8, 8)]]
+void compute() {
+    ivec3 voxelPos = ivec3(GLOBAL_INVOCATION_ID.xyz);
+
+    if (any(greaterThanEqual(voxelPos, ivec3(densityCountAxis)))) {
+       return;
+    }
+
+    int index = voxelPos.x
+             + voxelPos.y * densityCountAxis
+             + voxelPos.z * densityCountAxis * densityCountAxis;
+
+    vec3 world = vec3(chunkCoord * (densityCountAxis - 2) + ivec3(1) + (voxelPos - ivec3(1)) * ivec3(lodScale));
+    vec3 position = world - vec3(0.5);
+
+    float height = length(position) - 200.0;
+    float density = -height;
+
+    vec3 ridgeDirection = vec3(0.34202, 0.93969, 0.0);
+    vec3 ridgeNormal = vec3(0.93969, -0.34202, 0.0);
+    float ridge = min(10.0 - height, 2.0 - abs(dot(position, ridgeNormal)));
+    ridge = min(ridge, min(60.0 - abs(position.z), dot(position, ridgeDirection)));
+    density = max(density, ridge);
+
+    float tunnel = min(min(1.5 - abs(position.z), 3.0 - height), height);
+    density = min(density, -tunnel);
+
+    if (hasDensityOffsets != 0) {
+        density += densityOffsets[index];
+    }
+
+    Voxel voxel;
+    voxel.density = density;
+
+    TerrainMaterials materials = terrainMaterials3(vec3(1.0, 0.0, 0.0));
+    voxel.materialIds = terrainPackMaterialIds(materials.ids);
+    voxel.materialWeights = terrainPackMaterialWeights(materials.weights);
+
+    voxels[index] = voxel;
+}

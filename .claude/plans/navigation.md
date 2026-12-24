@@ -8,7 +8,12 @@
   - сделано: сабмодуль (форк `SpaRcle-Studio/recastnavigation`, релиз v1.6.0), модуль, регистрация по таблице, `NavigationSettings` и `Navigation.sras`, `NavMesh`, `NavigationTest`;
   - проверено: собираются Debug (DLL) и release-monolithic, юнит-тесты 30/30;
   - не проверено: `SR_NAVIGATION_USE_RECAST=OFF` (нужна папка сборки с этой опцией), CI Linux/Emscripten/Android, проект с `enableCppScripts`.
-- Этап 2 сделан (24.12.2026), не закоммичен:
+- Этап 3 сделан (24.12.2026), не закоммичен:
+  - сделано: `NavigationSystem` держит активный и строящийся регион (`RegionState`), якорь в координатах террейна с поворотом по `GetLocalUpDirection`, переякоривание по `reanchorAngle` с переключением, когда новый регион покрыл свои тайлы, статистика `m_reanchorsCount`/`m_isReanchoring`; тестовая планета `ModuleTests/Navigation/sphere.scene` (`SphereDensity.srsl`: шар R = 200, хребет с туннелем), сценарий `NavigationSphere`;
+  - проверено: Debug собирается, юнит-тесты 30/30, оба сценария навигации проходят: путь по дуге 10° равен дуге (35.0 при 34.91) на полюсе и после каждого переякоривания, путь у прошлой позиции не рвётся, пока строится новый регион; путь через хребет идёт по туннелю (со сдвигом 10 м вбок — 38.7 вместо 35.0);
+  - не проверено: пики кадра при переякоривании в Tracy (новый регион оседает за ~1.7 с, сборка тайла до 13.5 мс в Debug); планета игры (радиус 20 км);
+  - «вверх» в запросах — через поворот региона: отдельного API нет, его первый потребитель — `NavAgent` (этап 4).
+- Этап 2 сделан (24.12.2026), коммит `18240dbe2`:
   - сделано:
     - террейн: `IsSurfaceReady`, `ForEachSurfaceChunk`, журнал `ForEachSurfaceChangeSince`, `CollectSurfaceTriangles`;
     - физика: журнал `PhysicsScene::ForEachStaticChangeSince`, `CollisionShape::ForEachWorldBox` и реестр активных форм;

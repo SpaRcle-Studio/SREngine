@@ -43,9 +43,15 @@ namespace SR_CORE_NS {
     void NavigationSystem::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
         Super::OnOriginShifted(delta);
 
-        /// С террейном якорь - начало его координат, его берёт UpdateAnchor
-        if (!m_hasTerrain && m_region.IsValid()) {
-            m_region.SetAnchorPosition(m_region.GetAnchorPosition() - delta);
+        /// С террейном якорь отсчитывается от начала его координат, его берёт UpdateAnchor
+        if (m_hasTerrain) {
+            return;
+        }
+
+        for (auto&& pState : { m_pActive, m_pPending }) {
+            if (pState) {
+                pState->region.SetAnchorPosition(pState->region.GetAnchorPosition() - delta);
+            }
         }
     }
 
@@ -63,20 +69,32 @@ namespace SR_CORE_NS {
             return;
         }
 
-        if (!m_region.IsValid() && !Init()) {
+        if (!m_pActive && !Init()) {
             return;
         }
 
         m_time += static_cast<double_t>(dt);
         ++m_frame;
 
-        UpdateAnchor();
-        m_observer = GetObserverLocal();
-        UpdateBand(m_observer);
+        UpdateReanchor();
+
+        for (auto&& pState : { m_pActive, m_pPending }) {
+            if (pState) {
+                UpdateAnchor(*pState);
+                pState->observer = GetObserverLocal(*pState);
+                UpdateBand(*pState);
+            }
+        }
 
         CollectChanges();
         ApplyResults();
-        UpdateTiles(m_observer);
+
+        for (auto&& pState : { m_pActive, m_pPending }) {
+            if (pState) {
+                UpdateTiles(*pState);
+            }
+        }
+
         ScheduleBuilds();
         UpdateDebug();
         UpdateStatistics();
@@ -105,23 +123,17 @@ namespace SR_CORE_NS {
 
         auto&& pTerrain = GetTerrain();
         m_hasTerrain = pTerrain != nullptr;
+        m_isSphere = pTerrain && pTerrain->GetShape() == TerrainShape::Sphere;
 
-        if (pTerrain && pTerrain->GetShape() == TerrainShape::Sphere) {
-            SR_WARN("NavigationSystem::Init() : spherical terrain is not supported yet, the navigation mesh is built with a fixed up axis!");
-        }
-
-        const SR_MATH_NS::FVector3 anchor = pTerrain ? pTerrain->GetTerrainOrigin() : SR_MATH_NS::FVector3::Zero();
-        if (!m_region.Init(m_pSettings->agentTypes, m_pSettings->areaTypes, anchor, SR_MATH_NS::Quaternion::Identity())) {
-            SR_ERROR("NavigationSystem::Init() : failed to create a navigation region!");
+        const SR_MATH_NS::FVector3 anchorTerrain = m_isSphere ? pTerrain->GetObserver().position : SR_MATH_NS::FVector3::Zero();
+        m_pActive = CreateRegion(anchorTerrain);
+        if (!m_pActive) {
             return false;
         }
 
-        ++m_generation;
-        m_tiles.clear();
-        m_tiles.resize(m_region.GetAgentTypeCount());
-        m_isBandValid = false;
         m_lastBuildTimeMs = 0.f;
         m_maxBuildTimeMs = 0.f;
+        m_reanchorsCount = 0;
 
         if (pTerrain && pTerrain->GetChunkGenerator()) {
             m_terrainRevision = pTerrain->GetChunkGenerator()->GetSurfaceRevision();
@@ -131,33 +143,73 @@ namespace SR_CORE_NS {
             m_staticRevision = pPhysicsScene->GetStaticRevision();
         }
 
-        SR_LOG("NavigationSystem::Init() : navigation is initialized, agent types: {}, terrain: {}", m_region.GetAgentTypeCount(), m_hasTerrain);
+        SR_LOG("NavigationSystem::Init() : navigation is initialized, agent types: {}, terrain: {}, sphere: {}",
+            m_pActive->region.GetAgentTypeCount(), m_hasTerrain, m_isSphere
+        );
 
         return true;
     }
 
     void NavigationSystem::Shutdown() {
-        if (!m_region.IsValid() && !m_pSettings) {
+        if (!m_pActive && !m_pPending && !m_pSettings) {
             return;
         }
 
         m_worker.Stop();
         m_results.clear();
 
-        for (auto&& tiles : m_tiles) {
-            for (auto&& [key, tile] : tiles) {
-                RemoveTileDebug(tile);
-            }
-        }
-
-        m_tiles.clear();
-        m_region.Clear();
-        ++m_generation;
+        DestroyRegion(m_pActive);
+        DestroyRegion(m_pPending);
+        m_isReanchoring = false;
 
         if (m_pSettings) {
             m_pSettings->RemoveUsePoint();
             m_pSettings = nullptr;
         }
+    }
+
+    NavigationSystem::RegionState* NavigationSystem::CreateRegion(const SR_MATH_NS::FVector3& anchorTerrain) {
+        SR_TRACY_ZONE;
+
+        auto&& pTerrain = GetTerrain();
+
+        auto&& pState = new RegionState();
+        pState->anchorTerrain = anchorTerrain;
+        pState->up = pTerrain ? pTerrain->GetLocalUpDirection(anchorTerrain) : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+
+        const SR_MATH_NS::FVector3 axisY(0.f, 1.f, 0.f);
+        const SR_MATH_NS::Quaternion rotation = pState->up.Dot(axisY) > 1.f - 1e-6f
+            ? SR_MATH_NS::Quaternion::Identity()
+            : SR_MATH_NS::Quaternion::FromToRotation(axisY, pState->up);
+        pState->inverseRotation = rotation.Inverse();
+
+        const SR_MATH_NS::FVector3 anchorPosition = pTerrain ? pTerrain->GetTerrainOrigin() + anchorTerrain : SR_MATH_NS::FVector3::Zero();
+        if (!pState->region.Init(m_pSettings->agentTypes, m_pSettings->areaTypes, anchorPosition, rotation)) {
+            SR_ERROR("NavigationSystem::CreateRegion() : failed to create a navigation region!");
+            delete pState;
+            return nullptr;
+        }
+
+        pState->generation = ++m_generation;
+        pState->tiles.resize(pState->region.GetAgentTypeCount());
+        pState->debugAnchor = anchorPosition;
+
+        return pState;
+    }
+
+    void NavigationSystem::DestroyRegion(RegionState*& pState) {
+        if (!pState) {
+            return;
+        }
+
+        for (auto&& tiles : pState->tiles) {
+            for (auto&& [key, tile] : tiles) {
+                RemoveTileDebug(tile);
+            }
+        }
+
+        delete pState;
+        pState = nullptr;
     }
 
     Terrain* NavigationSystem::GetTerrain() const {
@@ -168,9 +220,9 @@ namespace SR_CORE_NS {
         return pGameObject->GetComponent<Terrain>().Get();
     }
 
-    SR_MATH_NS::FVector3 NavigationSystem::GetObserverLocal() const {
+    SR_MATH_NS::FVector3 NavigationSystem::GetObserverLocal(const RegionState& state) const {
         if (auto&& pTerrain = GetTerrain()) {
-            return pTerrain->GetObserver().position;
+            return state.inverseRotation * (pTerrain->GetObserver().position - state.anchorTerrain);
         }
 
         auto&& pScene = GetScene();
@@ -183,33 +235,88 @@ namespace SR_CORE_NS {
             }
         }
 
-        return pCamera ? m_region.ToLocal(pCamera->GetPosition()) : m_observer;
+        return pCamera ? state.region.ToLocal(pCamera->GetPosition()) : state.observer;
     }
 
-    void NavigationSystem::UpdateAnchor() {
+    void NavigationSystem::UpdateReanchor() {
+        auto&& pTerrain = GetTerrain();
+        if (!m_isSphere || !pTerrain) {
+            return;
+        }
+
+        const SR_MATH_NS::FVector3 observer = pTerrain->GetObserver().position;
+        const SR_MATH_NS::FVector3 up = pTerrain->GetLocalUpDirection(observer);
+        const float_t minCos = SR_COS(m_reanchorAngle * static_cast<float_t>(SR_MATH_NS::Deg2Rad));
+
+        /// Наблюдатель ушёл и от нового якоря, пока регион строился: его тайлы уже не те, что нужны
+        if (m_pPending && m_pPending->up.Dot(up) < minCos) {
+            DestroyRegion(m_pPending);
+        }
+
+        if (m_pPending && IsRegionCovered(*m_pPending)) {
+            DestroyRegion(m_pActive);
+            m_pActive = m_pPending;
+            m_pPending = nullptr;
+            ++m_reanchorsCount;
+
+            for (auto&& tiles : m_pActive->tiles) {
+                for (auto&& [key, tile] : tiles) {
+                    tile.isDebugDirty = true;
+                }
+            }
+        }
+
+        if (!m_pPending && m_pActive->up.Dot(up) < minCos) {
+            m_pPending = CreateRegion(observer);
+        }
+
+        m_isReanchoring = m_pPending != nullptr;
+    }
+
+    bool NavigationSystem::IsRegionCovered(const RegionState& state) {
+        bool hasBuilt = false;
+
+        for (auto&& tiles : state.tiles) {
+            for (auto&& [key, tile] : tiles) {
+                if (!tile.isWanted) {
+                    continue;
+                }
+
+                if (!tile.isBuilt && !tile.isWaitingTerrain) {
+                    return false;
+                }
+
+                hasBuilt |= tile.isBuilt;
+            }
+        }
+
+        return hasBuilt;
+    }
+
+    void NavigationSystem::UpdateAnchor(RegionState& state) {
         if (m_hasTerrain) {
             if (auto&& pTerrain = GetTerrain()) {
-                m_region.SetAnchorPosition(pTerrain->GetTerrainOrigin());
+                state.region.SetAnchorPosition(pTerrain->GetTerrainOrigin() + state.anchorTerrain);
             }
         }
     }
 
-    void NavigationSystem::UpdateBand(const SR_MATH_NS::FVector3& observer) {
+    void NavigationSystem::UpdateBand(RegionState& state) {
         /// Высота области тайла привязана к шагу, а не к наблюдателю
         const float_t step = SR_MAX(m_verticalRange * 0.5f, 1.f);
-        const float_t bandCenter = std::floor(observer.y / step) * step + step * 0.5f;
+        const float_t bandCenter = std::floor(state.observer.y / step) * step + step * 0.5f;
 
-        if (m_isBandValid && SR_EQUALS(bandCenter, m_bandCenter)) {
+        if (state.isBandValid && SR_EQUALS(bandCenter, state.bandCenter)) {
             return;
         }
 
-        m_bandCenter = bandCenter;
+        state.bandCenter = bandCenter;
 
-        if (m_isBandValid) {
-            MarkAllDirty();
+        if (state.isBandValid) {
+            MarkAllDirty(state);
         }
 
-        m_isBandValid = true;
+        state.isBandValid = true;
     }
 
     void NavigationSystem::CollectChanges() {
@@ -217,13 +324,20 @@ namespace SR_CORE_NS {
 
         if (auto&& pTerrain = GetTerrain()) {
             if (auto&& pGenerator = pTerrain->GetChunkGenerator()) {
-                /// Координаты террейна - локальные координаты региона: якорь в начале террейна без поворота
                 const bool isComplete = pGenerator->ForEachSurfaceChangeSince(m_terrainRevision, [this](const SR_MATH_NS::AABB& bounds) {
-                    MarkDirty(bounds);
+                    for (auto&& pState : { m_pActive, m_pPending }) {
+                        if (pState) {
+                            MarkDirty(*pState, TransformBounds(bounds, pState->anchorTerrain, pState->inverseRotation, SR_MATH_NS::FVector3::Zero()));
+                        }
+                    }
                 });
 
                 if (!isComplete) {
-                    MarkAllDirty();
+                    for (auto&& pState : { m_pActive, m_pPending }) {
+                        if (pState) {
+                            MarkAllDirty(*pState);
+                        }
+                    }
                 }
 
                 m_terrainRevision = pGenerator->GetSurfaceRevision();
@@ -232,20 +346,31 @@ namespace SR_CORE_NS {
 
         if (auto&& pPhysicsScene = dynamic_cast<SR_PHYSICS_NS::PhysicsScene*>(GetScene()->GetModule("Physics"))) {
             const bool isComplete = pPhysicsScene->ForEachStaticChangeSince(m_staticRevision, [this](const SR_MATH_NS::AABB& bounds) {
-                MarkDirty(ToLocalBounds(bounds));
+                for (auto&& pState : { m_pActive, m_pPending }) {
+                    if (pState) {
+                        auto&& region = pState->region;
+                        MarkDirty(*pState, TransformBounds(bounds, region.GetAnchorPosition(), pState->inverseRotation, SR_MATH_NS::FVector3::Zero()));
+                    }
+                }
             });
 
             if (!isComplete) {
-                MarkAllDirty();
+                for (auto&& pState : { m_pActive, m_pPending }) {
+                    if (pState) {
+                        MarkAllDirty(*pState);
+                    }
+                }
             }
 
             m_staticRevision = pPhysicsScene->GetStaticRevision();
         }
     }
 
-    void NavigationSystem::MarkDirty(const SR_MATH_NS::AABB& localBounds) {
-        for (uint32_t agentType = 0; agentType < m_region.GetAgentTypeCount(); ++agentType) {
-            auto&& agent = m_region.GetAgentType(agentType);
+    void NavigationSystem::MarkDirty(RegionState& state, const SR_MATH_NS::AABB& localBounds) {
+        auto&& region = state.region;
+
+        for (uint32_t agentType = 0; agentType < region.GetAgentTypeCount(); ++agentType) {
+            auto&& agent = region.GetAgentType(agentType);
 
             /// Тайл видит геометрию за своим краем на радиус агента и рамку Recast
             const float_t border = agent.radius + agent.cellSize * 4.f;
@@ -254,25 +379,25 @@ namespace SR_CORE_NS {
             int32_t minZ = 0;
             int32_t maxX = 0;
             int32_t maxZ = 0;
-            auto&& navMesh = m_region.GetNavMesh(agentType);
+            auto&& navMesh = region.GetNavMesh(agentType);
             navMesh.GetTileCoord(localBounds.min - SR_MATH_NS::FVector3(border), minX, minZ);
             navMesh.GetTileCoord(localBounds.max + SR_MATH_NS::FVector3(border), maxX, maxZ);
 
-            auto&& tiles = m_tiles[agentType];
+            auto&& tiles = state.tiles[agentType];
             for (int32_t tileX = minX; tileX <= maxX; ++tileX) {
                 for (int32_t tileZ = minZ; tileZ <= maxZ; ++tileZ) {
                     if (tiles.contains(GetTileKey(tileX, tileZ))) {
-                        m_region.MarkTileDirty(agentType, tileX, tileZ);
+                        region.MarkTileDirty(agentType, tileX, tileZ);
                     }
                 }
             }
         }
     }
 
-    void NavigationSystem::MarkAllDirty() {
-        for (uint32_t agentType = 0; agentType < m_tiles.size(); ++agentType) {
-            for (auto&& [key, tile] : m_tiles[agentType]) {
-                m_region.MarkTileDirty(agentType, tile.tileX, tile.tileZ);
+    void NavigationSystem::MarkAllDirty(RegionState& state) {
+        for (uint32_t agentType = 0; agentType < state.tiles.size(); ++agentType) {
+            for (auto&& [key, tile] : state.tiles[agentType]) {
+                state.region.MarkTileDirty(agentType, tile.tileX, tile.tileZ);
             }
         }
     }
@@ -284,11 +409,19 @@ namespace SR_CORE_NS {
         m_worker.TakeResults(m_results, m_maxTileAddsPerFrame);
 
         for (auto&& result : m_results) {
-            if (result.generation != m_generation || result.agentType >= m_tiles.size()) {
+            RegionState* pState = nullptr;
+            if (m_pActive && m_pActive->generation == result.generation) {
+                pState = m_pActive;
+            }
+            else if (m_pPending && m_pPending->generation == result.generation) {
+                pState = m_pPending;
+            }
+
+            if (!pState || result.agentType >= pState->tiles.size()) {
                 continue;
             }
 
-            auto&& tiles = m_tiles[result.agentType];
+            auto&& tiles = pState->tiles[result.agentType];
             auto&& pIt = tiles.find(GetTileKey(result.tileX, result.tileZ));
             if (pIt == tiles.end()) {
                 continue;
@@ -304,7 +437,7 @@ namespace SR_CORE_NS {
                 continue;
             }
 
-            m_region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data));
+            pState->region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data));
             tile.isBuilt = true;
             tile.isDebugDirty = true;
         }
@@ -312,12 +445,15 @@ namespace SR_CORE_NS {
         m_results.clear();
     }
 
-    void NavigationSystem::UpdateTiles(const SR_MATH_NS::FVector3& observer) {
+    void NavigationSystem::UpdateTiles(RegionState& state) {
         SR_TRACY_ZONE;
 
-        for (uint32_t agentType = 0; agentType < m_tiles.size(); ++agentType) {
-            auto&& tiles = m_tiles[agentType];
-            auto&& navMesh = m_region.GetNavMesh(agentType);
+        auto&& region = state.region;
+        const SR_MATH_NS::FVector3 observer = state.observer;
+
+        for (uint32_t agentType = 0; agentType < state.tiles.size(); ++agentType) {
+            auto&& tiles = state.tiles[agentType];
+            auto&& navMesh = region.GetNavMesh(agentType);
             const float_t tileSize = navMesh.GetParams().tileSize;
             const SR_MATH_NS::FVector3 origin = navMesh.GetParams().origin;
 
@@ -349,7 +485,7 @@ namespace SR_CORE_NS {
                         info.tileX = tileX;
                         info.tileZ = tileZ;
                         tiles[key] = info;
-                        m_region.MarkTileDirty(agentType, tileX, tileZ);
+                        region.MarkTileDirty(agentType, tileX, tileZ);
                     }
 
                     auto&& tile = tiles[key];
@@ -377,7 +513,7 @@ namespace SR_CORE_NS {
             for (auto&& key : m_scratchKeys) {
                 auto&& tile = tiles[key];
                 RemoveTileDebug(tile);
-                m_region.RemoveTile(agentType, tile.tileX, tile.tileZ);
+                region.RemoveTile(agentType, tile.tileX, tile.tileZ);
                 tiles.erase(key);
             }
         }
@@ -394,72 +530,93 @@ namespace SR_CORE_NS {
                 break;
             }
 
-            uint32_t bestAgentType = 0;
-            TileInfo* pBest = nullptr;
-            for (uint32_t agentType = 0; agentType < m_tiles.size(); ++agentType) {
-                for (auto&& [key, tile] : m_tiles[agentType]) {
-                    if (!tile.isWanted || tile.isInFlight || tile.lastAttemptFrame == m_frame || (pBest && tile.distance >= pBest->distance)) {
-                        continue;
-                    }
-
-                    if (tile.lastBuildTime >= 0.0 && m_time - tile.lastBuildTime < static_cast<double_t>(m_minRebuildInterval)) {
-                        continue;
-                    }
-
-                    if (!m_region.IsTileDirty(agentType, tile.tileX, tile.tileZ)) {
-                        continue;
-                    }
-
-                    bestAgentType = agentType;
-                    pBest = &tile;
-                }
+            /// Новый регион строится первым: пока он не готов, запросы идут в старый с сильнее наклонёнными тайлами
+            uint32_t agentType = 0;
+            RegionState* pState = m_pPending;
+            TileInfo* pTile = pState ? FindBuildCandidate(*pState, agentType) : nullptr;
+            if (!pTile) {
+                pState = m_pActive;
+                pTile = FindBuildCandidate(*pState, agentType);
             }
 
-            if (!pBest) {
+            if (!pTile) {
                 break;
             }
 
             isFirst = false;
-            pBest->lastAttemptFrame = m_frame;
+            pTile->lastAttemptFrame = m_frame;
 
             /// Террейн в тайле ещё грузится: попытка не считается сборкой и повторится в следующем кадре
             NavigationBuildJob job;
-            if (!CollectTileInput(bestAgentType, pBest->tileX, pBest->tileZ, job.input)) {
+            pTile->isWaitingTerrain = !CollectTileInput(*pState, agentType, pTile->tileX, pTile->tileZ, job.input);
+            if (pTile->isWaitingTerrain) {
                 continue;
             }
 
-            pBest->lastBuildTime = m_time;
+            pTile->lastBuildTime = m_time;
 
-            job.agentType = bestAgentType;
-            job.tileX = pBest->tileX;
-            job.tileZ = pBest->tileZ;
-            job.revision = m_region.GetTileRevision(bestAgentType, pBest->tileX, pBest->tileZ);
-            job.generation = m_generation;
-            job.config = m_region.GetBuildConfig(bestAgentType, pBest->tileX, pBest->tileZ);
+            auto&& region = pState->region;
+            job.agentType = agentType;
+            job.tileX = pTile->tileX;
+            job.tileZ = pTile->tileZ;
+            job.revision = region.GetTileRevision(agentType, pTile->tileX, pTile->tileZ);
+            job.generation = pState->generation;
+            job.config = region.GetBuildConfig(agentType, pTile->tileX, pTile->tileZ);
 
-            pBest->isInFlight = true;
+            pTile->isInFlight = true;
             m_worker.Push(std::move(job));
         }
     }
 
-    bool NavigationSystem::CollectTileInput(uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input) {
+    NavigationSystem::TileInfo* NavigationSystem::FindBuildCandidate(RegionState& state, uint32_t& agentType) {
+        TileInfo* pBest = nullptr;
+
+        for (uint32_t type = 0; type < state.tiles.size(); ++type) {
+            for (auto&& [key, tile] : state.tiles[type]) {
+                if (!tile.isWanted || tile.isInFlight || tile.lastAttemptFrame == m_frame || (pBest && tile.distance >= pBest->distance)) {
+                    continue;
+                }
+
+                if (tile.lastBuildTime >= 0.0 && m_time - tile.lastBuildTime < static_cast<double_t>(m_minRebuildInterval)) {
+                    continue;
+                }
+
+                if (!state.region.IsTileDirty(type, tile.tileX, tile.tileZ)) {
+                    continue;
+                }
+
+                agentType = type;
+                pBest = &tile;
+            }
+        }
+
+        return pBest;
+    }
+
+    bool NavigationSystem::CollectTileInput(RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input) {
         SR_TRACY_ZONE;
 
-        const SR_MATH_NS::AABB bounds = GetTileBounds(agentType, tileX, tileZ);
+        auto&& region = state.region;
+        const SR_MATH_NS::AABB bounds = GetTileBounds(state, agentType, tileX, tileZ);
 
         if (auto&& pTerrain = GetTerrain()) {
             auto&& pGenerator = pTerrain->GetChunkGenerator();
             auto&& pDataGenerator = pTerrain->GetChunkDataGenerator();
             if (pGenerator && pDataGenerator) {
-                if (!pGenerator->IsSurfaceReady(bounds)) {
+                const SR_MATH_NS::AABB terrainBounds = TransformBounds(bounds, SR_MATH_NS::FVector3::Zero(), region.GetAnchorRotation(), state.anchorTerrain);
+                if (!pGenerator->IsSurfaceReady(terrainBounds)) {
                     return false;
                 }
 
                 m_scratchVertices.clear();
                 m_scratchIndices.clear();
-                pGenerator->ForEachSurfaceChunk(bounds, [this, pDataGenerator](const ITerrainChunk& chunk) {
+                pGenerator->ForEachSurfaceChunk(terrainBounds, [this, pDataGenerator](const ITerrainChunk& chunk) {
                     pDataGenerator->CollectSurfaceTriangles(chunk, m_scratchVertices, m_scratchIndices);
                 });
+
+                for (auto&& vertex : m_scratchVertices) {
+                    vertex = state.inverseRotation * (vertex - state.anchorTerrain);
+                }
 
                 input.AddTriangles(
                     std::span<const SR_MATH_NS::FVector3>(m_scratchVertices.data(), m_scratchVertices.size()),
@@ -468,8 +625,6 @@ namespace SR_CORE_NS {
             }
         }
 
-        const SR_MATH_NS::Quaternion inverseRotation = m_region.GetAnchorRotation().Inverse();
-
         for (auto&& pComponent : GetScene()->GetActiveComponents<SR_PTYPES_NS::CollisionShape>()) {
             auto&& pShape = static_cast<SR_PTYPES_NS::CollisionShape*>(pComponent);
             if (!pShape->IsStaticCollision()) {
@@ -477,7 +632,7 @@ namespace SR_CORE_NS {
             }
 
             pShape->ForEachWorldBox([&](const SR_MATH_NS::FVector3& center, const SR_MATH_NS::FVector3& halfExtents, const SR_MATH_NS::Quaternion& rotation) {
-                const SR_MATH_NS::FVector3 localCenter = m_region.ToLocal(center);
+                const SR_MATH_NS::FVector3 localCenter = region.ToLocal(center);
                 const float_t radius = halfExtents.Length();
                 if (localCenter.x + radius < bounds.min.x || localCenter.x - radius > bounds.max.x ||
                     localCenter.y + radius < bounds.min.y || localCenter.y - radius > bounds.max.y ||
@@ -486,7 +641,7 @@ namespace SR_CORE_NS {
                     return;
                 }
 
-                input.AddBox(localCenter, halfExtents, inverseRotation * rotation);
+                input.AddBox(localCenter, halfExtents, state.inverseRotation * rotation);
             });
         }
 
@@ -496,14 +651,21 @@ namespace SR_CORE_NS {
     void NavigationSystem::UpdateDebug() {
         SR_TRACY_ZONE;
 
-        /// Линии в мировых координатах: сдвиг якоря требует перерисовать все
-        const bool isAnchorMoved = (m_debugAnchor - m_region.GetAnchorPosition()).Length() > 1e-3f;
-        m_debugAnchor = m_region.GetAnchorPosition();
+        if (!m_pActive) {
+            return;
+        }
 
-        for (uint32_t agentType = 0; agentType < m_tiles.size(); ++agentType) {
+        auto&& state = *m_pActive;
+        auto&& region = state.region;
+
+        /// Линии в мировых координатах: сдвиг якоря требует перерисовать все
+        const bool isAnchorMoved = (state.debugAnchor - region.GetAnchorPosition()).Length() > 1e-3f;
+        state.debugAnchor = region.GetAnchorPosition();
+
+        for (uint32_t agentType = 0; agentType < state.tiles.size(); ++agentType) {
             const bool isDrawn = m_debugDraw && agentType == m_debugAgentType;
 
-            for (auto&& [key, tile] : m_tiles[agentType]) {
+            for (auto&& [key, tile] : state.tiles[agentType]) {
                 if (!isDrawn) {
                     RemoveTileDebug(tile);
                     continue;
@@ -520,12 +682,13 @@ namespace SR_CORE_NS {
         RemoveTileDebug(tile);
         tile.isDebugDirty = false;
 
-        const SR_MATH_NS::FVector3 lift = m_region.ToWorldDirection(SR_MATH_NS::FVector3(0.f, 0.05f, 0.f));
+        auto&& region = m_pActive->region;
+        const SR_MATH_NS::FVector3 lift = region.ToWorldDirection(SR_MATH_NS::FVector3(0.f, 0.05f, 0.f));
         const SR_MATH_NS::FColor borderColor(1.f, 0.2f, 0.2f, 1.f);
         const SR_MATH_NS::FColor innerColor(0.2f, 1.f, 0.3f, 0.6f);
 
-        m_region.GetNavMesh(agentType).ForEachTileEdge(tile.tileX, tile.tileZ, [&](const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b, bool isBorder) {
-            const uint64_t id = SR_UTILS_NS::DebugDraw::Instance().DrawLine(m_region.ToWorld(a) + lift, m_region.ToWorld(b) + lift,
+        region.GetNavMesh(agentType).ForEachTileEdge(tile.tileX, tile.tileZ, [&](const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b, bool isBorder) {
+            const uint64_t id = SR_UTILS_NS::DebugDraw::Instance().DrawLine(region.ToWorld(a) + lift, region.ToWorld(b) + lift,
                 isBorder ? borderColor : innerColor, SR_FLOAT_MAX
             );
             tile.debugLines.push_back(id);
@@ -543,7 +706,7 @@ namespace SR_CORE_NS {
         m_tilesCount = 0;
         m_dirtyTilesCount = 0;
 
-        for (uint32_t agentType = 0; agentType < m_tiles.size(); ++agentType) {
+        for (uint32_t agentType = 0; m_pActive && agentType < m_pActive->tiles.size(); ++agentType) {
             m_tilesCount += GetTileCount(agentType);
             m_dirtyTilesCount += GetDirtyTileCount(agentType);
         }
@@ -551,9 +714,9 @@ namespace SR_CORE_NS {
         m_pendingBuildsCount = m_worker.GetPendingCount();
     }
 
-    SR_MATH_NS::AABB NavigationSystem::GetTileBounds(uint32_t agentType, int32_t tileX, int32_t tileZ) const {
-        auto&& agent = m_region.GetAgentType(agentType);
-        auto&& params = m_region.GetNavMesh(agentType).GetParams();
+    SR_MATH_NS::AABB NavigationSystem::GetTileBounds(const RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ) const {
+        auto&& agent = state.region.GetAgentType(agentType);
+        auto&& params = state.region.GetNavMesh(agentType).GetParams();
 
         const float_t border = agent.radius + agent.cellSize * 4.f;
         const float_t minX = params.origin.x + static_cast<float_t>(tileX) * params.tileSize - border;
@@ -561,28 +724,30 @@ namespace SR_CORE_NS {
         const float_t size = params.tileSize + border * 2.f;
 
         return SR_MATH_NS::AABB(
-            SR_MATH_NS::FVector3(minX, m_bandCenter - m_verticalRange, minZ),
-            SR_MATH_NS::FVector3(minX + size, m_bandCenter + m_verticalRange, minZ + size)
+            SR_MATH_NS::FVector3(minX, state.bandCenter - m_verticalRange, minZ),
+            SR_MATH_NS::FVector3(minX + size, state.bandCenter + m_verticalRange, minZ + size)
         );
     }
 
-    SR_MATH_NS::AABB NavigationSystem::ToLocalBounds(const SR_MATH_NS::AABB& worldBounds) const {
+    SR_MATH_NS::AABB NavigationSystem::TransformBounds(const SR_MATH_NS::AABB& bounds, const SR_MATH_NS::FVector3& origin,
+        const SR_MATH_NS::Quaternion& rotation, const SR_MATH_NS::FVector3& translation)
+    {
         SR_MATH_NS::AABB result;
 
         for (int32_t i = 0; i < 8; ++i) {
             const SR_MATH_NS::FVector3 corner(
-                (i & 1) ? worldBounds.max.x : worldBounds.min.x,
-                (i & 2) ? worldBounds.max.y : worldBounds.min.y,
-                (i & 4) ? worldBounds.max.z : worldBounds.min.z
+                (i & 1) ? bounds.max.x : bounds.min.x,
+                (i & 2) ? bounds.max.y : bounds.min.y,
+                (i & 4) ? bounds.max.z : bounds.min.z
             );
 
-            const SR_MATH_NS::FVector3 local = m_region.ToLocal(corner);
+            const SR_MATH_NS::FVector3 transformed = rotation * (corner - origin) + translation;
             if (i == 0) {
-                result = SR_MATH_NS::AABB(local, local);
+                result = SR_MATH_NS::AABB(transformed, transformed);
             }
             else {
-                result.min = result.min.Min(local);
-                result.max = result.max.Max(local);
+                result.min = result.min.Min(transformed);
+                result.max = result.max.Max(transformed);
             }
         }
 
@@ -590,31 +755,36 @@ namespace SR_CORE_NS {
     }
 
     int32_t NavigationSystem::FindAgentType(SR_UTILS_NS::StringAtom name) const {
-        return m_region.FindAgentType(name);
+        return m_pActive ? m_pActive->region.FindAgentType(name) : SR_ID_INVALID;
     }
 
     bool NavigationSystem::FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to,
         const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_NAVIGATION_NS::NavPath& path) const
     {
-        return m_region.FindPath(agentType, from, to, filter, path);
+        if (!m_pActive) {
+            path.Clear();
+            return false;
+        }
+
+        return m_pActive->region.FindPath(agentType, from, to, filter, path);
     }
 
     bool NavigationSystem::FindNearestPoint(uint32_t agentType, const SR_MATH_NS::FVector3& point, const SR_NAVIGATION_NS::NavQueryFilter& filter,
         SR_MATH_NS::FVector3& result) const
     {
-        return m_region.FindNearestPoint(agentType, point, filter, result);
+        return m_pActive && m_pActive->region.FindNearestPoint(agentType, point, filter, result);
     }
 
     bool NavigationSystem::Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to,
         const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_NAVIGATION_NS::NavRaycastHit& hit) const
     {
-        return m_region.Raycast(agentType, from, to, filter, hit);
+        return m_pActive && m_pActive->region.Raycast(agentType, from, to, filter, hit);
     }
 
     bool NavigationSystem::FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius,
         const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const
     {
-        return m_region.FindRandomPoint(agentType, center, radius, filter, result);
+        return m_pActive && m_pActive->region.FindRandomPoint(agentType, center, radius, filter, result);
     }
 
     float_t NavigationSystem::GetPathLength(int32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to) const {
@@ -637,31 +807,33 @@ namespace SR_CORE_NS {
     }
 
     bool NavigationSystem::IsTileReadyAt(uint32_t agentType, const SR_MATH_NS::FVector3& position) const {
-        if (agentType >= m_tiles.size()) {
+        if (!m_pActive || agentType >= m_pActive->tiles.size()) {
             return false;
         }
 
+        auto&& region = m_pActive->region;
+
         int32_t tileX = 0;
         int32_t tileZ = 0;
-        m_region.GetTileCoord(agentType, position, tileX, tileZ);
+        region.GetTileCoord(agentType, position, tileX, tileZ);
 
-        auto&& tiles = m_tiles[agentType];
+        auto&& tiles = m_pActive->tiles[agentType];
         auto&& pIt = tiles.find(GetTileKey(tileX, tileZ));
-        return pIt != tiles.end() && pIt->second.isBuilt && !m_region.IsTileDirty(agentType, tileX, tileZ);
+        return pIt != tiles.end() && pIt->second.isBuilt && !region.IsTileDirty(agentType, tileX, tileZ);
     }
 
     uint32_t NavigationSystem::GetTileCount(uint32_t agentType) const {
-        return agentType < m_tiles.size() ? static_cast<uint32_t>(m_tiles[agentType].size()) : 0;
+        return m_pActive && agentType < m_pActive->tiles.size() ? static_cast<uint32_t>(m_pActive->tiles[agentType].size()) : 0;
     }
 
     uint32_t NavigationSystem::GetDirtyTileCount(uint32_t agentType) const {
-        if (agentType >= m_tiles.size()) {
+        if (!m_pActive || agentType >= m_pActive->tiles.size()) {
             return 0;
         }
 
         uint32_t count = 0;
-        for (auto&& [key, tile] : m_tiles[agentType]) {
-            if (m_region.IsTileDirty(agentType, tile.tileX, tile.tileZ)) {
+        for (auto&& [key, tile] : m_pActive->tiles[agentType]) {
+            if (m_pActive->region.IsTileDirty(agentType, tile.tileX, tile.tileZ)) {
                 ++count;
             }
         }

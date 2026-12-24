@@ -22,6 +22,9 @@ namespace SR_CORE_NS {
     /// С террейном координаты сетки - координаты террейна (сдвиг FloatingOrigin их не меняет), без него - мировые
     /// со сдвигом якоря. Наблюдатель - как у Terrain::GetObserver.
     /// Тайл ждёт, пока чанки LOD0 в нём загружены; старая сетка тайла остаётся до готовности новой.
+    /// На сфере плоскость тайлов касается поверхности в якоре. Когда «вверх» наблюдателя отклоняется от «вверх» якоря на
+    /// reanchorAngle, рядом строится регион с якорем у наблюдателя; запросы идут в старый, пока новый не соберёт все тайлы,
+    /// которые может собрать.
     /// В редакторе строится только с editorPreview.
     /// @category(World)
     class NavigationSystem : public SR_UTILS_NS::Component {
@@ -41,10 +44,11 @@ namespace SR_CORE_NS {
         /// Первая включённая система сцены
         SR_NODISCARD static NavigationSystem* Find(const SR_WORLD_NS::Scene* pScene);
 
-        SR_NODISCARD bool IsReady() const noexcept { return m_region.IsValid(); }
+        SR_NODISCARD bool IsReady() const noexcept { return m_pActive != nullptr; }
         /// SR_ID_INVALID - типа агента нет
         SR_NODISCARD int32_t FindAgentType(SR_UTILS_NS::StringAtom name) const;
-        SR_NODISCARD const SR_NAVIGATION_NS::NavigationRegion& GetRegion() const noexcept { return m_region; }
+        /// Регион, который отвечает на запросы; только при IsReady
+        SR_NODISCARD const SR_NAVIGATION_NS::NavigationRegion& GetRegion() const noexcept { return m_pActive->region; }
 
         bool FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to,
             const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_NAVIGATION_NS::NavPath& path) const;
@@ -81,34 +85,56 @@ namespace SR_CORE_NS {
             bool isInFlight = false;
             bool isBuilt = false;
             bool isWanted = false;
+            bool isWaitingTerrain = false;
             bool isDebugDirty = false;
         };
 
         using TileMap = SR_HTYPES_NS::FlatHashMap<uint64_t, TileInfo>;
 
+        struct RegionState : public SR_UTILS_NS::NonCopyable {
+            SR_NAVIGATION_NS::NavigationRegion region;
+            SR_UTILS_NS::Vector<TileMap> tiles;
+            /// Якорь в координатах террейна; без террейна мировой якорь хранит сам регион
+            SR_MATH_NS::FVector3 anchorTerrain;
+            SR_MATH_NS::FVector3 up = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+            SR_MATH_NS::Quaternion inverseRotation = SR_MATH_NS::Quaternion::Identity();
+            SR_MATH_NS::FVector3 observer;
+            SR_MATH_NS::FVector3 debugAnchor;
+            uint64_t generation = 0;
+            float_t bandCenter = 0.f;
+            bool isBandValid = false;
+        };
+
         SR_NODISCARD bool IsWorking() const;
         bool Init();
         void Shutdown();
+        RegionState* CreateRegion(const SR_MATH_NS::FVector3& anchorTerrain);
+        static void DestroyRegion(RegionState*& pState);
 
         SR_NODISCARD Terrain* GetTerrain() const;
-        SR_NODISCARD SR_MATH_NS::FVector3 GetObserverLocal() const;
-        void UpdateAnchor();
-        void UpdateBand(const SR_MATH_NS::FVector3& observer);
+        SR_NODISCARD SR_MATH_NS::FVector3 GetObserverLocal(const RegionState& state) const;
+        void UpdateReanchor();
+        SR_NODISCARD static bool IsRegionCovered(const RegionState& state);
+        void UpdateAnchor(RegionState& state);
+        void UpdateBand(RegionState& state);
 
         void CollectChanges();
-        void MarkDirty(const SR_MATH_NS::AABB& localBounds);
-        void MarkAllDirty();
+        void MarkDirty(RegionState& state, const SR_MATH_NS::AABB& localBounds);
+        static void MarkAllDirty(RegionState& state);
         void ApplyResults();
-        void UpdateTiles(const SR_MATH_NS::FVector3& observer);
+        void UpdateTiles(RegionState& state);
         void ScheduleBuilds();
-        bool CollectTileInput(uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input);
+        TileInfo* FindBuildCandidate(RegionState& state, uint32_t& agentType);
+        bool CollectTileInput(RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input);
         void UpdateDebug();
         void DrawTileDebug(uint32_t agentType, TileInfo& tile);
         static void RemoveTileDebug(TileInfo& tile);
         void UpdateStatistics();
 
-        SR_NODISCARD SR_MATH_NS::AABB GetTileBounds(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
-        SR_NODISCARD SR_MATH_NS::AABB ToLocalBounds(const SR_MATH_NS::AABB& worldBounds) const;
+        SR_NODISCARD SR_MATH_NS::AABB GetTileBounds(const RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ) const;
+        /// rotation * (corner - origin) + translation по восьми углам
+        SR_NODISCARD static SR_MATH_NS::AABB TransformBounds(const SR_MATH_NS::AABB& bounds, const SR_MATH_NS::FVector3& origin,
+            const SR_MATH_NS::Quaternion& rotation, const SR_MATH_NS::FVector3& translation);
         SR_NODISCARD static uint64_t GetTileKey(int32_t tileX, int32_t tileZ) noexcept;
 
         void Register();
@@ -131,6 +157,8 @@ namespace SR_CORE_NS {
         uint32_t m_maxTileAddsPerFrame = 4;
         /// @property @range(0.f, 10.f) @tooltip(Тайл перестраивается не чаще, с)
         float_t m_minRebuildInterval = 0.25f;
+        /// @property @range(0.5f, 30.f) @tooltip(Сфера: угол между «вверх» наблюдателя и якоря сетки, после которого сетка строится заново с якорем у наблюдателя, градусы)
+        float_t m_reanchorAngle = 2.f;
         /// @property @tooltip(Строить сетку в редакторе)
         bool m_editorPreview = false;
         /// @property @tooltip(Рисовать рёбра полигонов: красные - край сетки, зелёные - внутренние)
@@ -148,28 +176,30 @@ namespace SR_CORE_NS {
         float_t m_lastBuildTimeMs = 0.f;
         /// @property @readOnly @dontSave
         float_t m_maxBuildTimeMs = 0.f;
+        /// @property @readOnly @dontSave
+        uint32_t m_reanchorsCount = 0;
+        /// @property @readOnly @dontSave
+        bool m_isReanchoring = false;
 
     private:
         SR_NAVIGATION_NS::NavigationSettings::Ptr m_pSettings;
-        SR_NAVIGATION_NS::NavigationRegion m_region;
+        RegionState* m_pActive = nullptr;
+        /// Регион с новым якорем, строится рядом с активным
+        RegionState* m_pPending = nullptr;
         NavigationBuildWorker m_worker;
-        SR_UTILS_NS::Vector<TileMap> m_tiles;
         SR_UTILS_NS::Vector<NavigationBuildResult> m_results;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_scratchVertices;
         SR_UTILS_NS::Vector<int32_t> m_scratchIndices;
         SR_UTILS_NS::Vector<uint64_t> m_scratchKeys;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
-        SR_MATH_NS::FVector3 m_observer;
         uint64_t m_terrainRevision = 0;
         uint64_t m_staticRevision = 0;
         uint64_t m_generation = 0;
         double_t m_time = 0.0;
         uint64_t m_frame = 0;
-        float_t m_bandCenter = 0.f;
-        bool m_isBandValid = false;
         bool m_hasTerrain = false;
-        SR_MATH_NS::FVector3 m_debugAnchor;
+        bool m_isSphere = false;
 
     };
 }
