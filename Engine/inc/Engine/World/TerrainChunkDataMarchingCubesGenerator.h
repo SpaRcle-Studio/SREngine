@@ -72,6 +72,8 @@ namespace SR_CORE_NS {
 
         /// Коллизия строится лениво из меша ProceduralMesh при первом включении физики
         void SetCollisionSettings(bool allowed, const SR_MATH_NS::FVector3& scale, float_t simplifyRatio, float_t simplifyError, uint64_t indicesCount);
+        /// Индексы меша до юбок
+        SR_NODISCARD uint64_t GetSurfaceIndicesCount() const noexcept { return m_collisionIndicesCount; }
 
     private:
         bool BuildCollision();
@@ -111,6 +113,8 @@ namespace SR_CORE_NS {
         void Shutdown() override;
         void AccumulateMaterials(const ITerrainChunk& chunk, const SR_MATH_NS::FVector3& center, float_t radius,
             std::array<float_t, SR_TERRAIN_MATERIAL_COUNT>& accumulated) const override;
+        void CollectSurfaceTriangles(const ITerrainChunk& chunk, SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& vertices,
+            SR_UTILS_NS::Vector<int32_t>& indices) const override;
 
         /// Константы шейдера плотности для сетки axis^3 точек chunkCoord * (axis - 2) + 1 + (v - 1) * lodScale
         void SetDensityConstants(const Terrain& terrain, SR_GTYPES_NS::Shader& shader, const SR_MATH_NS::IVector3& chunkCoord,

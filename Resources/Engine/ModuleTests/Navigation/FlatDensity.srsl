@@ -1,0 +1,51 @@
+ShaderType Compute;
+
+#include <Engine/Shaders/MarchingCubes/materials.srsl>
+
+/// Ровная земля на высоте 10 вокселей: интерфейс шейдера плотности - как у Engine/Shaders/MarchingCubes/Density.srsl
+struct Voxel {
+    float density;
+    uint materialIds;
+    uint materialWeights;
+    float pad0;
+};
+
+[[ssbo(voxels)]] Voxel[] voxels;
+[[ssbo(densityOffsets)]] float[] densityOffsets;
+
+[[const], [uniform]] int densityCountAxis = 0;
+[[const], [uniform]] float isoLevel = 0.2;
+[[const], [uniform]] ivec3 chunkCoord = ivec3(0, 0, 0);
+[[const], [uniform]] float noiseScale = 0.05;
+[[const], [uniform]] int seed = 42;
+[[const], [uniform]] int lodScale = 1;
+[[const], [uniform]] int hasDensityOffsets = 0;
+
+[[THREADS(8, 8, 8)]]
+void compute() {
+    ivec3 voxelPos = ivec3(GLOBAL_INVOCATION_ID.xyz);
+
+    if (any(greaterThanEqual(voxelPos, ivec3(densityCountAxis)))) {
+       return;
+    }
+
+    int index = voxelPos.x
+             + voxelPos.y * densityCountAxis
+             + voxelPos.z * densityCountAxis * densityCountAxis;
+
+    vec3 world = vec3(chunkCoord * (densityCountAxis - 2) + ivec3(1) + (voxelPos - ivec3(1)) * ivec3(lodScale));
+
+    float density = 10.5 - world.y;
+    if (hasDensityOffsets != 0) {
+        density += densityOffsets[index];
+    }
+
+    Voxel voxel;
+    voxel.density = density;
+
+    TerrainMaterials materials = terrainMaterials3(vec3(1.0, 0.0, 0.0));
+    voxel.materialIds = terrainPackMaterialIds(materials.ids);
+    voxel.materialWeights = terrainPackMaterialWeights(materials.weights);
+
+    voxels[index] = voxel;
+}

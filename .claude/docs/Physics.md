@@ -22,6 +22,8 @@
 
 - `Cylinder3D` — выпуклый меш единичного цилиндра (радиус 1, половина высоты 1), размер и масштаб объекта задаются `PxMeshScale` в `UpdateMatrix`. `PxShape::setGeometry` снимает ссылку со старого меша раньше, чем берёт новый: при передаче того же меша без своей ссылки (`acquireReference`) он освобождается.
 
+- Статическая коллизия для других систем (навигация): `CollisionShape` регистрируется в `Scene::RegisterActiveComponent` и сама пишет в `PhysicsScene::AddStaticChange` старую и новую мировую область, когда статическое тело появляется, исчезает, сдвигается или меняет форму (по `m_isStaticBoundsDirty` в `Update`). Это работает без `Flush`, то есть и в редакторе. `ForEachWorldBox` раскладывает форму на коробки по тем же размерам, что `PhysXCollisionShape::UpdateMatrix`; формы из меша (`TriangleMesh3D`, `Convex3D`) коробок не дают.
+
 ## Триггеры
 
 - PhysX не сообщает о продолжающемся пересечении с триггером: `ContactReportCallback` хранит пары (`PxShape*` триггера и другой формы) и после `fetchResults` рассылает `OnTriggerStay` (`DispatchTriggerStay`). Обе стороны получают одни и те же `OnTrigger*`.

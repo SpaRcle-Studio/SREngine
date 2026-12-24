@@ -164,6 +164,11 @@ namespace SR_CORE_NS {
             SetSurfaceSuppressed(*pChunk, isCovered, isCovered);
         }
 
+        if (pChunk->GetLod() == 0) {
+            const SR_MATH_NS::FVector3 chunkMin = SR_MATH_NS::FVector3(pChunk->GetPosition()) * m_chunkSize;
+            AddSurfaceChange(SR_MATH_NS::AABB(chunkMin - m_chunkScale, chunkMin + m_chunkSize + m_chunkScale));
+        }
+
         m_physicsDirty = true;
     }
 
@@ -849,6 +854,59 @@ namespace SR_CORE_NS {
                 }
             }
         }
+    }
+
+    bool TerrainChunkCubeGenerator::ForEachLeafChunkIn(const SR_MATH_NS::AABB& bounds,
+        const SR_HTYPES_NS::Function<bool(const SR_MATH_NS::OctreeNodeId&, const TerrainChunkCube*)>& callback) const
+    {
+        const SR_MATH_NS::FVector3 minCell = bounds.min / m_chunkSize;
+        const SR_MATH_NS::FVector3 maxCell = bounds.max / m_chunkSize;
+        const SR_MATH_NS::IVector3 from(static_cast<int32_t>(std::floor(minCell.x)), static_cast<int32_t>(std::floor(minCell.y)), static_cast<int32_t>(std::floor(minCell.z)));
+        const SR_MATH_NS::IVector3 to(static_cast<int32_t>(std::floor(maxCell.x)), static_cast<int32_t>(std::floor(maxCell.y)), static_cast<int32_t>(std::floor(maxCell.z)));
+
+        for (int32_t z = from.z; z <= to.z; ++z) {
+            for (int32_t y = from.y; y <= to.y; ++y) {
+                for (int32_t x = from.x; x <= to.x; ++x) {
+                    const SR_MATH_NS::OctreeNodeId* pNode = FindLeafAt(SR_MATH_NS::IVector3(x, y, z));
+                    if (!pNode) {
+                        continue;
+                    }
+
+                    auto&& pIt = m_chunks.find(*pNode);
+                    const TerrainChunkCube* pChunk = pIt != m_chunks.end() ? pIt->second.Get() : nullptr;
+                    if (!callback(*pNode, pChunk)) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    bool TerrainChunkCubeGenerator::IsSurfaceReady(const SR_MATH_NS::AABB& bounds) const {
+        SR_TRACY_ZONE;
+
+        /// Дерево ещё не построено: листьев нет нигде, хотя поверхность будет
+        if (m_chunks.empty()) {
+            return false;
+        }
+
+        /// Ячейка без листа - вне дерева (выше или ниже пределов, вне оболочки сферы): там нет поверхности
+        return ForEachLeafChunkIn(bounds, [](const SR_MATH_NS::OctreeNodeId& node, const TerrainChunkCube* pChunk) {
+            return node.level != 0 || (pChunk && pChunk->GetStatus() == ITerrainChunk::Status::Loaded);
+        });
+    }
+
+    void TerrainChunkCubeGenerator::ForEachSurfaceChunk(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const {
+        SR_TRACY_ZONE;
+
+        ForEachLeafChunkIn(bounds, [&callback](const SR_MATH_NS::OctreeNodeId& node, const TerrainChunkCube* pChunk) {
+            if (node.level == 0 && pChunk && pChunk->GetStatus() == ITerrainChunk::Status::Loaded) {
+                callback(*pChunk);
+            }
+            return true;
+        });
     }
 
     const SR_MATH_NS::OctreeNodeId* TerrainChunkCubeGenerator::FindLeafAt(const SR_MATH_NS::IVector3& position) const {

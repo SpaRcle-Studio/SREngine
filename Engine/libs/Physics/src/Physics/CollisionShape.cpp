@@ -4,9 +4,11 @@
 
 #include <Physics/CollisionShape.h>
 #include <Physics/LibraryImpl.h>
+#include <Physics/PhysicsScene.h>
 #include <Physics/Rigidbody.h>
 
 #include <Utils/ECS/Transform.h>
+#include <Utils/World/Scene.h>
 #include <Utils/DebugDraw.h>
 #include <Utils/FileSystem/PathDataAccessor.h>
 
@@ -34,6 +36,7 @@ namespace SR_PTYPES_NS {
         }
 
         m_isShapeDirty = true;
+        m_isStaticBoundsDirty = true;
         Super::OnMatrixDirty();
     }
 
@@ -165,6 +168,9 @@ namespace SR_PTYPES_NS {
     }
 
     void CollisionShape::OnDisable() {
+        ClearStaticBounds();
+        UnregisterActive();
+
         if (m_currentRigidbody) {
             m_currentRigidbody->DetachShape(this);
         }
@@ -173,7 +179,143 @@ namespace SR_PTYPES_NS {
 
     void CollisionShape::OnEnable() {
         ReInitRigidbody();
+        RegisterActive();
+        m_isStaticBoundsDirty = true;
         Super::OnEnable();
+    }
+
+    void CollisionShape::OnDestroy() {
+        ClearStaticBounds();
+        UnregisterActive();
+        Super::OnDestroy();
+    }
+
+    bool CollisionShape::IsStaticCollision() const {
+        return IsActive() && m_currentRigidbody && m_currentRigidbody->IsActive() && m_currentRigidbody->IsStatic();
+    }
+
+    bool CollisionShape::ForEachWorldBox(const SR_HTYPES_NS::Function<void(const SR_MATH_NS::FVector3&, const SR_MATH_NS::FVector3&, const SR_MATH_NS::Quaternion&)>& callback) const {
+        const SR_MATH_NS::FVector3 center = m_translation + GetCenterDirection();
+
+        /// Размеры как у PhysXCollisionShape::UpdateMatrix: полуразмеры коробки, половина высоты цилиндрической части капсулы
+        switch (m_type) {
+            case ShapeType::Box3D:
+                callback(center, m_scale * GetSize(), m_rotation);
+                return true;
+            case ShapeType::Plane3D:
+                callback(center, SR_MATH_NS::FVector3(GetSize().x * m_scale.x, 0.01f, GetSize().z * m_scale.z), m_rotation);
+                return true;
+            case ShapeType::Sphere3D: {
+                const float_t radius = GetRadius() * m_scale.Max();
+                callback(center, SR_MATH_NS::FVector3(radius), m_rotation);
+                return true;
+            }
+            case ShapeType::Capsule3D: {
+                const float_t radius = GetRadius() * SR_MAX(m_scale.x, m_scale.z);
+                callback(center, SR_MATH_NS::FVector3(radius, GetHeight() * m_scale.y + radius, radius), m_rotation);
+                return true;
+            }
+            case ShapeType::Cylinder3D:
+                callback(center, SR_MATH_NS::FVector3(GetRadius() * m_scale.x, GetHeight() * m_scale.y, GetRadius() * m_scale.z), m_rotation);
+                return true;
+            case ShapeType::Boxes3D:
+                /// Коробки в осях объекта, масштаб объекта к ним не применяется
+                for (auto&& box : m_boxes) {
+                    callback(center + m_rotation * box.GetCenter(), box.GetExtends(), m_rotation);
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void CollisionShape::UpdateStaticBounds() {
+        m_isStaticBoundsDirty = false;
+
+        bool hasBounds = false;
+        SR_MATH_NS::AABB bounds;
+
+        if (IsStaticCollision()) {
+            ForEachWorldBox([&hasBounds, &bounds](const SR_MATH_NS::FVector3& center, const SR_MATH_NS::FVector3& halfExtents, const SR_MATH_NS::Quaternion& rotation) {
+                for (int32_t i = 0; i < 8; ++i) {
+                    const SR_MATH_NS::FVector3 corner = center + rotation * SR_MATH_NS::FVector3(
+                        (i & 1) ? halfExtents.x : -halfExtents.x,
+                        (i & 2) ? halfExtents.y : -halfExtents.y,
+                        (i & 4) ? halfExtents.z : -halfExtents.z
+                    );
+
+                    if (!hasBounds) {
+                        bounds = SR_MATH_NS::AABB(corner, corner);
+                        hasBounds = true;
+                    }
+                    else {
+                        bounds.min = bounds.min.Min(corner);
+                        bounds.max = bounds.max.Max(corner);
+                    }
+                }
+            });
+        }
+
+        if (!hasBounds && !m_hasStaticBounds) {
+            return;
+        }
+
+        auto&& pPhysicsScene = GetScenePhysics();
+        if (!pPhysicsScene) {
+            return;
+        }
+
+        if (m_hasStaticBounds) {
+            pPhysicsScene->AddStaticChange(m_staticBounds);
+        }
+
+        if (hasBounds) {
+            pPhysicsScene->AddStaticChange(bounds);
+        }
+
+        m_staticBounds = bounds;
+        m_hasStaticBounds = hasBounds;
+    }
+
+    void CollisionShape::ClearStaticBounds() {
+        if (!m_hasStaticBounds) {
+            return;
+        }
+
+        if (auto&& pPhysicsScene = GetScenePhysics()) {
+            pPhysicsScene->AddStaticChange(m_staticBounds);
+        }
+
+        m_hasStaticBounds = false;
+        m_isStaticBoundsDirty = true;
+    }
+
+    CollisionShape::PhysicsScenePtr CollisionShape::GetScenePhysics() const {
+        auto&& pScene = TryGetScene();
+        if (!pScene) {
+            return PhysicsScenePtr();
+        }
+
+        return PhysicsScenePtr(dynamic_cast<PhysicsScene*>(pScene->GetModule("Physics")));
+    }
+
+    void CollisionShape::RegisterActive() {
+        auto&& pScene = TryGetScene();
+        if (m_pRegisteredScene || !pScene) {
+            return;
+        }
+
+        pScene->RegisterActiveComponent(this);
+        m_pRegisteredScene = pScene;
+    }
+
+    void CollisionShape::UnregisterActive() {
+        if (!m_pRegisteredScene) {
+            return;
+        }
+
+        m_pRegisteredScene->UnregisterActiveComponent(this);
+        m_pRegisteredScene = nullptr;
     }
 
     void CollisionShape::OnDetached() {
@@ -212,6 +354,7 @@ namespace SR_PTYPES_NS {
             m_currentRigidbody->SetShapeDirty(true);
         }
         m_isShapeDirty = true;
+        m_isStaticBoundsDirty = true;
     }
 
     void CollisionShape::ReInitRigidbody() {
@@ -341,6 +484,10 @@ namespace SR_PTYPES_NS {
     void CollisionShape::Update(float_t dt) {
         if (m_impl) {
             m_impl->Update(dt);
+        }
+
+        if (m_isStaticBoundsDirty) {
+            UpdateStaticBounds();
         }
 
         auto&& pRigidbody = GetRigidbody();

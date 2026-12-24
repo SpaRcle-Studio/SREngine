@@ -888,6 +888,58 @@ namespace SR_CORE_NS {
         }
     }
 
+    void TerrainChunkDataMarchingCubesGenerator::CollectSurfaceTriangles(const ITerrainChunk& chunk, SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& vertices,
+        SR_UTILS_NS::Vector<int32_t>& indices) const
+    {
+        SR_TRACY_ZONE;
+
+        auto&& pChunkObject = chunk.GetObject();
+        auto&& pChunkData = chunk.GetData().DynamicCast<TerrainMarchingCubesChunkData>();
+        if (!pChunkObject || !pChunkData) {
+            return;
+        }
+
+        auto&& pGameObject = pChunkObject.DynamicCast<SR_UTILS_NS::GameObject>();
+        auto&& pProceduralMesh = pChunkObject->GetComponent<SR_GTYPES_NS::ProceduralMesh>();
+        if (!pGameObject || !pGameObject->GetTransform() || !pProceduralMesh) {
+            return;
+        }
+
+        auto&& meshVertices = pProceduralMesh->GetVertices();
+        auto&& meshIndices = pProceduralMesh->GetIndices();
+        if (meshVertices.GetLayout().GetStride() != sizeof(TerrainMeshVertex)) {
+            return;
+        }
+
+        /// Юбки - в конце индексного буфера, на них не ходят
+        const uint64_t indicesCount = std::min<uint64_t>(pChunkData->GetSurfaceIndicesCount(), meshIndices.size()) / 3 * 3;
+        const uint64_t verticesCount = meshVertices.GetVertexCount();
+        if (indicesCount == 0 || verticesCount == 0) {
+            return;
+        }
+
+        /// Объект чанка - ребёнок пула без поворота: его перенос и масштаб переводят вершины в координаты террейна
+        const SR_MATH_NS::FVector3 origin = pGameObject->GetTransform()->GetTranslation();
+        const SR_MATH_NS::FVector3 scale = pGameObject->GetTransform()->GetScale();
+        const auto firstVertex = static_cast<int32_t>(vertices.size());
+
+        auto&& pVertices = static_cast<const TerrainMeshVertex*>(meshVertices.GetRawData());
+        vertices.reserve(vertices.size() + verticesCount);
+        for (uint64_t i = 0; i < verticesCount; ++i) {
+            vertices.push_back(origin + pVertices[i].position * scale);
+        }
+
+        indices.reserve(indices.size() + indicesCount);
+        for (uint64_t i = 0; i < indicesCount; ++i) {
+            if (meshIndices[i] >= verticesCount) {
+                SR_ERROR("TerrainChunkDataMarchingCubesGenerator::CollectSurfaceTriangles() : index {} is out of range, vertices: {}!", meshIndices[i], verticesCount);
+                indices.resize(indices.size() - i % 3);
+                return;
+            }
+            indices.push_back(firstVertex + static_cast<int32_t>(meshIndices[i]));
+        }
+    }
+
     SR_HTYPES_NS::Ref<TerrainGrassSourceMeshData> TerrainChunkDataMarchingCubesGenerator::AcquireSurfaceMesh() {
         SR_TRACY_ZONE;
 

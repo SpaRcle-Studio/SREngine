@@ -124,6 +124,10 @@ namespace SR_CORE_NS {
         virtual void AccumulateMaterials(const ITerrainChunk& chunk, const SR_MATH_NS::FVector3& center, float_t radius,
             std::array<float_t, SR_TERRAIN_MATERIAL_COUNT>& accumulated) const { }
 
+        /// Дописывает треугольники поверхности чанка без юбок в координатах террейна: индексы - от начала vertices
+        virtual void CollectSurfaceTriangles(const ITerrainChunk& chunk, SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& vertices,
+            SR_UTILS_NS::Vector<int32_t>& indices) const { }
+
     };
 
     /// @abstract
@@ -148,6 +152,18 @@ namespace SR_CORE_NS {
         /// Загруженные чанки, пересекающие область (координаты террейна), каждый один раз
         virtual void ForEachChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const { }
 
+        /// Поверхность самого детального уровня в области (координаты террейна) готова: все листья LOD0 в ней загружены.
+        /// Листья грубее LOD0 не учитываются: став LOD0 и загрузившись, они пишут изменение поверхности.
+        /// Пока чанк LOD0 перегенерируется после правки, область не готова
+        SR_NODISCARD virtual bool IsSurfaceReady(const SR_MATH_NS::AABB& bounds) const { return false; }
+        /// Загруженные чанки LOD0, пересекающие область; размер области не ограничен
+        virtual void ForEachSurfaceChunk(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const { }
+
+        /// Растёт, когда загружается чанк LOD0 (новый или перегенерированный)
+        SR_NODISCARD uint64_t GetSurfaceRevision() const noexcept { return m_surfaceRevision; }
+        /// Области загруженных после revision чанков LOD0. false - часть истории потеряна: изменилось что угодно
+        bool ForEachSurfaceChangeSince(uint64_t revision, const SR_HTYPES_NS::Function<void(const SR_MATH_NS::AABB&)>& callback) const;
+
         /// Объект сцены выдаётся только чанкам с непустой геометрией. Объекты переиспользуются через пул.
         SR_UTILS_NS::SceneObject::Ptr AcquireChunkObject(ITerrainChunk& chunk);
         void ReleaseChunkObject(ITerrainChunk& chunk);
@@ -160,6 +176,7 @@ namespace SR_CORE_NS {
         /// Раз в кадр уничтожает один свободный объект сверх maxFreeObjects. При перестройке дерева объекты освобождаются
         /// пачкой и через несколько кадров снова нужны - сразу уничтоженные пришлось бы клонировать заново
         void TrimFreeObjects();
+        void AddSurfaceChange(const SR_MATH_NS::AABB& bounds);
 
     protected:
         /// @property
@@ -170,7 +187,16 @@ namespace SR_CORE_NS {
         uint32_t m_maxFreeObjects = 32;
 
     private:
+        struct SurfaceChange {
+            uint64_t revision = 0;
+            SR_MATH_NS::AABB bounds;
+        };
+
+        static constexpr uint32_t SR_TERRAIN_SURFACE_CHANGES_HISTORY = 256;
+
         SR_UTILS_NS::Vector<SR_UTILS_NS::SceneObject::Ptr> m_freeObjects;
+        uint64_t m_surfaceRevision = 0;
+        SR_UTILS_NS::Vector<SurfaceChange> m_surfaceChanges;
 
     };
 

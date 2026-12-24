@@ -9,6 +9,7 @@
 
 #include <Utils/Common/NonCopyable.h>
 #include <Utils/Math/Vector3.h>
+#include <Utils/Types/Function.h>
 
 namespace SR_NAVIGATION_NS {
     class NavTileData;
@@ -47,6 +48,9 @@ namespace SR_NAVIGATION_NS {
         SR_NODISCARD const NavMeshParams& GetParams() const noexcept { return m_params; }
 
         void GetTileCoord(const SR_MATH_NS::FVector3& position, int32_t& tileX, int32_t& tileZ) const;
+        /// Рёбра полигонов тайла (для отладки); isBorder - за ребром нет полигона
+        void ForEachTileEdge(int32_t tileX, int32_t tileZ,
+            const SR_HTYPES_NS::Function<void(const SR_MATH_NS::FVector3&, const SR_MATH_NS::FVector3&, bool isBorder)>& callback) const;
 
     private:
         Impl* m_pImpl = nullptr;

@@ -49,6 +49,8 @@ namespace SR_NAVIGATION_NS {
         /// Новая ревизия тайла, её передают в ApplyTile вместе с результатом сборки
         uint64_t MarkTileDirty(uint32_t agentType, int32_t tileX, int32_t tileZ);
         SR_NODISCARD bool IsTileDirty(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
+        /// Ревизия, с которой начинают сборку: результат с ней делает тайл чистым, если тайл не пометили снова
+        SR_NODISCARD uint64_t GetTileRevision(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
         /// false - пока шла сборка, тайл снова пометили грязным (или пришёл результат старше применённого)
         bool ApplyTile(uint32_t agentType, int32_t tileX, int32_t tileZ, uint64_t revision, NavTileData&& data);
         void RemoveTile(uint32_t agentType, int32_t tileX, int32_t tileZ);

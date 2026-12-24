@@ -24,6 +24,7 @@
 - `RebuildTree` создаёт новые листья после освобождения ушедших, чтобы они брались из пула, и заменяемые не освобождает (они ждут `replaceDelayFrames`). Пул C++-чанков не меньше числа активных.
 - Объекты сцены (`ITerrainChunkGenerator::AcquireChunkObject`) получают только чанки с геометрией, из пула; сверх `maxFreeObjects` уничтожаются по одному за кадр (`TrimFreeObjects`): клонирование прототипа дорогое, а объекты освобождаются и снова нужны пачками. Пул помечен `SceneObject::SetChildrenTransient`.
 - Очередь `m_chunksToLoad` чистится лениво: `ReleaseChunk` записи не удаляет, `SelectNearestChunks` (раз за кадр выбирает до `chunksPerFrame` ближайших) выбрасывает записи не в статусе `Created`, а `loaderFn`, вернув true, всегда уводит чанк из `Created`. Добавлять только через `QueueChunkLoad` (флаг `TerrainChunkCube::IsInLoadQueue`): чанк из пула может ещё лежать в очереди старой записью.
+- Поверхность LOD0 для других систем (навигация): `IsSurfaceReady(bounds)` ложно, пока лист LOD0 в области не загружен (в том числе при перегенерации после правки) и пока дерево не построено; листья грубее LOD0 не учитываются. `ForEachSurfaceChangeSince` пишет `OnChunkLoaded` каждого чанка LOD0 — новый, перегенерированный или ставший LOD0. Треугольники без юбок в координатах террейна — `ITerrainChunkDataGenerator::CollectSurfaceTriangles`.
 - Меш на месте не обновлять: `ProceduralMesh::SwapIndices/SetIndexedVertices` перерегистрирует меш, и он пропадает на кадр. Перегенерация — всегда в новый чанк.
 
 ## Генерация (marching cubes)

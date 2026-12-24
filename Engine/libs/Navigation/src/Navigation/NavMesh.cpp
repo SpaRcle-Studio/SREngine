@@ -163,6 +163,42 @@ namespace SR_NAVIGATION_NS {
         return 0;
     }
 
+    void NavMesh::ForEachTileEdge(int32_t tileX, int32_t tileZ,
+        const SR_HTYPES_NS::Function<void(const SR_MATH_NS::FVector3&, const SR_MATH_NS::FVector3&, bool isBorder)>& callback) const
+    {
+    #ifdef SR_NAVIGATION_USE_RECAST
+        if (!m_pImpl) {
+            return;
+        }
+
+        auto&& pTile = m_pImpl->pNavMesh->getTileAt(tileX, tileZ, 0);
+        if (!pTile || !pTile->header) {
+            return;
+        }
+
+        for (int32_t polyIndex = 0; polyIndex < pTile->header->polyCount; ++polyIndex) {
+            auto&& poly = pTile->polys[polyIndex];
+            if (poly.getType() != DT_POLYTYPE_GROUND) {
+                continue;
+            }
+
+            for (uint8_t i = 0; i < poly.vertCount; ++i) {
+                auto&& pA = &pTile->verts[poly.verts[i] * 3];
+                auto&& pB = &pTile->verts[poly.verts[(i + 1) % poly.vertCount] * 3];
+
+                // общее ребро двух полигонов тайла отдаётся один раз
+                const uint16_t neighbour = poly.neis[i];
+                const bool isInner = neighbour != 0 && (neighbour & DT_EXT_LINK) == 0;
+                if (isInner && neighbour - 1 < polyIndex) {
+                    continue;
+                }
+
+                callback(SR_MATH_NS::FVector3(pA[0], pA[1], pA[2]), SR_MATH_NS::FVector3(pB[0], pB[1], pB[2]), neighbour == 0);
+            }
+        }
+    #endif
+    }
+
     void NavMesh::GetTileCoord(const SR_MATH_NS::FVector3& position, int32_t& tileX, int32_t& tileZ) const {
         tileX = static_cast<int32_t>(std::floor((position.x - m_params.origin.x) / m_params.tileSize));
         tileZ = static_cast<int32_t>(std::floor((position.z - m_params.origin.z) / m_params.tileSize));

@@ -77,6 +77,7 @@ namespace SR_PTYPES_NS {
 
         void OnDisable() override;
         void OnEnable() override;
+        void OnDestroy() override;
 
         void OnRigidbodyDetached();
 
@@ -126,6 +127,14 @@ namespace SR_PTYPES_NS {
         SR_NODISCARD const CustomTriangleMeshData& GetCustomTriangleMeshData() const noexcept { return m_customTriangleMeshData; }
         SR_NODISCARD CustomTriangleMeshData& GetCustomTriangleMeshData() noexcept { return m_customTriangleMeshData; }
 
+        /// Форма коробками в мировых координатах (центр, полуразмеры, поворот): сфера, капсула и цилиндр - описанной
+        /// коробкой. false - форма из меша или неизвестная, коробок нет
+        bool ForEachWorldBox(const SR_HTYPES_NS::Function<void(const SR_MATH_NS::FVector3&, const SR_MATH_NS::FVector3&, const SR_MATH_NS::Quaternion&)>& callback) const;
+        /// Форма включена и тело статическое (не isKinematic, не динамическое)
+        SR_NODISCARD bool IsStaticCollision() const;
+        /// Перезаписать в PhysicsScene область статической коллизии (тело стало или перестало быть статическим)
+        void SetStaticBoundsDirty() noexcept { m_isStaticBoundsDirty = true; }
+
         SR_NODISCARD bool HasGeometry() const noexcept;
         SR_NODISCARD bool IsShapeValid() const noexcept;
         SR_NODISCARD ShapeType GetType() const noexcept;
@@ -137,6 +146,11 @@ namespace SR_PTYPES_NS {
         void ReInitRigidbody();
         void OnShapeDirty();
         void SetMaterial(const SR_UTILS_NS::Path& path);
+        void UpdateStaticBounds();
+        void ClearStaticBounds();
+        SR_NODISCARD PhysicsScenePtr GetScenePhysics() const;
+        void RegisterActive();
+        void UnregisterActive();
 
     protected:
         Rigidbody* m_currentRigidbody = nullptr;
@@ -153,6 +167,12 @@ namespace SR_PTYPES_NS {
         SR_HTYPES_NS::FastMemoryArray<SR_MATH_NS::AABB> m_boxes;
 
         CustomTriangleMeshData m_customTriangleMeshData;
+
+        /// Область, последней записанная в PhysicsScene как статическая коллизия: её снимают при изменении формы
+        SR_MATH_NS::AABB m_staticBounds;
+        bool m_hasStaticBounds = false;
+        bool m_isStaticBoundsDirty = true;
+        SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
 
     protected:
         /// @property @onChanged(ReInitRigidbody)

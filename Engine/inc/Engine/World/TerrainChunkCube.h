@@ -69,6 +69,8 @@ namespace SR_CORE_NS {
         void InvalidateRegion(const SR_MATH_NS::AABB& bounds) override;
         SR_NODISCARD SR_MATH_NS::FVector3 GetVoxelSize() const override { return m_chunkScale; }
         void ForEachChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const override;
+        SR_NODISCARD bool IsSurfaceReady(const SR_MATH_NS::AABB& bounds) const override;
+        void ForEachSurfaceChunk(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<void(const ITerrainChunk&)>& callback) const override;
 
         SR_NODISCARD const SR_MATH_NS::FVector3& GetChunkSize() const noexcept { return m_chunkSize; }
         SR_NODISCARD const SR_MATH_NS::FVector3& GetChunkScale() const noexcept { return m_chunkScale; }
@@ -122,6 +124,8 @@ namespace SR_CORE_NS {
         SR_NODISCARD bool IsPhysicsSimulating() const;
         SR_NODISCARD uint8_t CalculateLodBorders(const SR_MATH_NS::OctreeNodeId& node) const;
         SR_NODISCARD const SR_MATH_NS::OctreeNodeId* FindLeafAt(const SR_MATH_NS::IVector3& position) const;
+        /// Чанки листьев в ячейках LOD0 области; false из callback прекращает обход и возвращается
+        bool ForEachLeafChunkIn(const SR_MATH_NS::AABB& bounds, const SR_HTYPES_NS::Function<bool(const SR_MATH_NS::OctreeNodeId&, const TerrainChunkCube*)>& callback) const;
 
     private:
         /// @property @notNull

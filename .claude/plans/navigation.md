@@ -8,7 +8,15 @@
   - сделано: сабмодуль (форк `SpaRcle-Studio/recastnavigation`, релиз v1.6.0), модуль, регистрация по таблице, `NavigationSettings` и `Navigation.sras`, `NavMesh`, `NavigationTest`;
   - проверено: собираются Debug (DLL) и release-monolithic, юнит-тесты 30/30;
   - не проверено: `SR_NAVIGATION_USE_RECAST=OFF` (нужна папка сборки с этой опцией), CI Linux/Emscripten/Android, проект с `enableCppScripts`.
-- Этап 1 сделан (24.12.2026), не закоммичен:
+- Этап 2 сделан (24.12.2026), не закоммичен:
+  - сделано:
+    - террейн: `IsSurfaceReady`, `ForEachSurfaceChunk`, журнал `ForEachSurfaceChangeSince`, `CollectSurfaceTriangles`;
+    - физика: журнал `PhysicsScene::ForEachStaticChangeSince`, `CollisionShape::ForEachWorldBox` и реестр активных форм;
+    - `NavigationSystem`: регион вокруг наблюдателя, сборка в потоке «Navigation builder», выгрузка, `FloatingOrigin`, отладочные рёбра, статистика в инспекторе, `@method` `GetPathLength`/`IsPathComplete`;
+    - тестовая сцена `ModuleTests/Navigation`, сценарий `NavigationDynamicTerrain`;
+  - проверено: Debug собирается, юнит-тесты 30/30, сценарий проходит (путь 30 м по ровной земле, обход стены и рва, перестройка после правок);
+  - отличия от плана: окно «Navigation» заменено статистикой в инспекторе; `INavigationBackend` перенесён в этап 4 (первый потребитель — режимы `NavAgent`); формы из меша (`TriangleMesh3D`, `Convex3D`) в сетку пока не попадают; отладочные линии в игровом режиме на снимках не видны — не проверены; замер в Tracy не делался (сборка тайла — 6–12 мс в Debug по статистике).
+- Этап 1 сделан (24.12.2026), коммит `9e7088126`:
   - сделано: `NavTypes`, `NavTileInput`, `NavTileBuilder`, тайлы в `NavMesh`, `NavMeshQuery`, `NavigationRegion` (якорь, типы агентов, ревизии), тесты из приёмки этапа в `NavigationTest`, заметки [.claude/docs/Navigation.md](../docs/Navigation.md);
   - проверено: Debug собирается, юнит-тесты 30/30;
   - перенесено в этап 2: `INavigationBackend` (первый потребитель — `NavigationSystem`) и очередь сборки в рабочих потоках (`NavTileBuilder` уже потокобезопасен).

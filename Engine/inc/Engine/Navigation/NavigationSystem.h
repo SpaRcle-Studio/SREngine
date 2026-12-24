@@ -1,0 +1,177 @@
+//
+// Created by Monika on 24.12.2026.
+//
+
+#ifndef SR_ENGINE_NAVIGATION_NAVIGATION_SYSTEM_H
+#define SR_ENGINE_NAVIGATION_NAVIGATION_SYSTEM_H
+
+#include <Engine/Navigation/NavigationBuildWorker.h>
+
+#include <Navigation/NavigationRegion.h>
+#include <Navigation/NavigationSettings.h>
+
+#include <Utils/ECS/Component.h>
+#include <Utils/FileSystem/PathDataAccessor.h>
+#include <Utils/Types/FlatHashMap.h>
+
+namespace SR_CORE_NS {
+    class Terrain;
+
+    /// Навигационная сетка вокруг наблюдателя, строится в игре тайлами и перестраивается по месту изменений.
+    /// Геометрия - поверхность LOD0 террейна на том же объекте (если он есть) и статические CollisionShape сцены.
+    /// С террейном координаты сетки - координаты террейна (сдвиг FloatingOrigin их не меняет), без него - мировые
+    /// со сдвигом якоря. Наблюдатель - как у Terrain::GetObserver.
+    /// Тайл ждёт, пока чанки LOD0 в нём загружены; старая сетка тайла остаётся до готовности новой.
+    /// В редакторе строится только с editorPreview.
+    /// @category(World)
+    class NavigationSystem : public SR_UTILS_NS::Component {
+        using Super = SR_UTILS_NS::Component;
+        SR_CLASS()
+    public:
+        ~NavigationSystem() override;
+
+        void Update(float_t dt) override;
+        void OnEnable() override;
+        void OnDisable() override;
+        void OnDestroy() override;
+        void OnOriginShifted(const SR_MATH_NS::FVector3& delta) override;
+
+        SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
+
+        /// Первая включённая система сцены
+        SR_NODISCARD static NavigationSystem* Find(const SR_WORLD_NS::Scene* pScene);
+
+        SR_NODISCARD bool IsReady() const noexcept { return m_region.IsValid(); }
+        /// SR_ID_INVALID - типа агента нет
+        SR_NODISCARD int32_t FindAgentType(SR_UTILS_NS::StringAtom name) const;
+        SR_NODISCARD const SR_NAVIGATION_NS::NavigationRegion& GetRegion() const noexcept { return m_region; }
+
+        bool FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to,
+            const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_NAVIGATION_NS::NavPath& path) const;
+        SR_NODISCARD bool FindNearestPoint(uint32_t agentType, const SR_MATH_NS::FVector3& point, const SR_NAVIGATION_NS::NavQueryFilter& filter,
+            SR_MATH_NS::FVector3& result) const;
+        SR_NODISCARD bool Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to,
+            const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_NAVIGATION_NS::NavRaycastHit& hit) const;
+        SR_NODISCARD bool FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius,
+            const SR_NAVIGATION_NS::NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
+
+        /// Длина пути между мировыми точками, частичного - до ближайшей к цели точки; -1 - пути нет
+        /// @method
+        SR_NODISCARD float_t GetPathLength(int32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to) const;
+        /// Путь доходит до цели
+        /// @method
+        SR_NODISCARD bool IsPathComplete(int32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to) const;
+
+        /// Тайл под мировой точкой собран и не ждёт перестройки
+        SR_NODISCARD bool IsTileReadyAt(uint32_t agentType, const SR_MATH_NS::FVector3& position) const;
+        SR_NODISCARD uint32_t GetTileCount(uint32_t agentType) const;
+        SR_NODISCARD uint32_t GetDirtyTileCount(uint32_t agentType) const;
+        SR_NODISCARD uint32_t GetPendingBuildCount() const { return m_worker.GetPendingCount(); }
+        SR_NODISCARD float_t GetLastBuildTimeMs() const noexcept { return m_lastBuildTimeMs; }
+        SR_NODISCARD float_t GetMaxBuildTimeMs() const noexcept { return m_maxBuildTimeMs; }
+
+    private:
+        struct TileInfo {
+            int32_t tileX = 0;
+            int32_t tileZ = 0;
+            float_t distance = 0.f;
+            double_t lastBuildTime = -1.0;
+            uint64_t lastAttemptFrame = 0;
+            SR_UTILS_NS::Vector<uint64_t> debugLines;
+            bool isInFlight = false;
+            bool isBuilt = false;
+            bool isWanted = false;
+            bool isDebugDirty = false;
+        };
+
+        using TileMap = SR_HTYPES_NS::FlatHashMap<uint64_t, TileInfo>;
+
+        SR_NODISCARD bool IsWorking() const;
+        bool Init();
+        void Shutdown();
+
+        SR_NODISCARD Terrain* GetTerrain() const;
+        SR_NODISCARD SR_MATH_NS::FVector3 GetObserverLocal() const;
+        void UpdateAnchor();
+        void UpdateBand(const SR_MATH_NS::FVector3& observer);
+
+        void CollectChanges();
+        void MarkDirty(const SR_MATH_NS::AABB& localBounds);
+        void MarkAllDirty();
+        void ApplyResults();
+        void UpdateTiles(const SR_MATH_NS::FVector3& observer);
+        void ScheduleBuilds();
+        bool CollectTileInput(uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input);
+        void UpdateDebug();
+        void DrawTileDebug(uint32_t agentType, TileInfo& tile);
+        static void RemoveTileDebug(TileInfo& tile);
+        void UpdateStatistics();
+
+        SR_NODISCARD SR_MATH_NS::AABB GetTileBounds(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
+        SR_NODISCARD SR_MATH_NS::AABB ToLocalBounds(const SR_MATH_NS::AABB& worldBounds) const;
+        SR_NODISCARD static uint64_t GetTileKey(int32_t tileX, int32_t tileZ) noexcept;
+
+        void Register();
+        void Unregister();
+
+    private:
+        /// @property
+        SR_UTILS_NS::Path m_settingsPath = "Engine/Configs/Navigation.sras";
+        /// @property @range(8.f, 2048.f) @tooltip(Тайлы строятся в этом радиусе вокруг наблюдателя, м. Больше зоны LOD0 террейна - бессмысленно: там нет его поверхности)
+        float_t m_radius = 64.f;
+        /// @property @range(4.f, 1024.f) @tooltip(Высота области тайлов вверх и вниз от наблюдателя, м)
+        float_t m_verticalRange = 48.f;
+        /// @property @range(0.f, 512.f) @tooltip(Тайл выгружается дальше radius + unloadMargin)
+        float_t m_unloadMargin = 16.f;
+        /// @property @range(1, 32) @tooltip(Тайлов в сборке одновременно)
+        uint32_t m_maxBuildsInFlight = 2;
+        /// @property @range(0.f, 16.f) @tooltip(Бюджет снимка геометрии тайлов за кадр, мс; хотя бы один тайл за кадр)
+        float_t m_snapshotBudgetMs = 2.f;
+        /// @property @range(1, 64) @tooltip(Собранных тайлов, добавляемых в сетку за кадр)
+        uint32_t m_maxTileAddsPerFrame = 4;
+        /// @property @range(0.f, 10.f) @tooltip(Тайл перестраивается не чаще, с)
+        float_t m_minRebuildInterval = 0.25f;
+        /// @property @tooltip(Строить сетку в редакторе)
+        bool m_editorPreview = false;
+        /// @property @tooltip(Рисовать рёбра полигонов: красные - край сетки, зелёные - внутренние)
+        bool m_debugDraw = false;
+        /// @property @tooltip(Тип агента, чья сетка рисуется)
+        uint32_t m_debugAgentType = 0;
+
+        /// @property @readOnly @dontSave
+        uint32_t m_tilesCount = 0;
+        /// @property @readOnly @dontSave
+        uint32_t m_dirtyTilesCount = 0;
+        /// @property @readOnly @dontSave
+        uint32_t m_pendingBuildsCount = 0;
+        /// @property @readOnly @dontSave
+        float_t m_lastBuildTimeMs = 0.f;
+        /// @property @readOnly @dontSave
+        float_t m_maxBuildTimeMs = 0.f;
+
+    private:
+        SR_NAVIGATION_NS::NavigationSettings::Ptr m_pSettings;
+        SR_NAVIGATION_NS::NavigationRegion m_region;
+        NavigationBuildWorker m_worker;
+        SR_UTILS_NS::Vector<TileMap> m_tiles;
+        SR_UTILS_NS::Vector<NavigationBuildResult> m_results;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_scratchVertices;
+        SR_UTILS_NS::Vector<int32_t> m_scratchIndices;
+        SR_UTILS_NS::Vector<uint64_t> m_scratchKeys;
+
+        SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
+        SR_MATH_NS::FVector3 m_observer;
+        uint64_t m_terrainRevision = 0;
+        uint64_t m_staticRevision = 0;
+        uint64_t m_generation = 0;
+        double_t m_time = 0.0;
+        uint64_t m_frame = 0;
+        float_t m_bandCenter = 0.f;
+        bool m_isBandValid = false;
+        bool m_hasTerrain = false;
+        SR_MATH_NS::FVector3 m_debugAnchor;
+
+    };
+}
+
+#endif //SR_ENGINE_NAVIGATION_NAVIGATION_SYSTEM_H

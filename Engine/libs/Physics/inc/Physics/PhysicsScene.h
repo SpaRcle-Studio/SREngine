@@ -7,6 +7,8 @@
 
 #include <Physics/PhysicsLib.h>
 
+#include <Utils/Math/AABB.h>
+#include <Utils/Types/Function.h>
 #include <Utils/Types/RefObject.h>
 #include <Utils/World/ISceneModule.h>
 
@@ -65,6 +67,14 @@ namespace SR_PHYSICS_NS {
         void SetSimulating(bool simulating) noexcept { m_isSimulating = simulating; }
         SR_NODISCARD bool IsSimulating() const noexcept { return m_isSimulating; }
 
+        /// Растёт, когда форма статического тела появляется, исчезает, сдвигается или меняется (CollisionShape).
+        /// Работает и без симуляции
+        SR_NODISCARD uint64_t GetStaticRevision() const noexcept { return m_staticRevision; }
+        /// Мировые области изменений после revision. false - часть истории потеряна: изменилось что угодно.
+        /// Области до сдвига начала координат не сдвигаются
+        bool ForEachStaticChangeSince(uint64_t revision, const SR_HTYPES_NS::Function<void(const SR_MATH_NS::AABB&)>& callback) const;
+        void AddStaticChange(const SR_MATH_NS::AABB& bounds);
+
     private:
         SR_NODISCARD bool IsSceneEmpty() const noexcept;
 
@@ -91,6 +101,16 @@ namespace SR_PHYSICS_NS {
         bool m_debugEnabled = true;
         bool m_isGameMode = false;
         bool m_isSimulating = false;
+
+        struct StaticChange {
+            uint64_t revision = 0;
+            SR_MATH_NS::AABB bounds;
+        };
+
+        static constexpr uint32_t SR_PHYSICS_STATIC_CHANGES_HISTORY = 512;
+
+        uint64_t m_staticRevision = 0;
+        SR_UTILS_NS::Vector<StaticChange> m_staticChanges;
 
     };
 }

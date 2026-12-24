@@ -136,6 +136,7 @@ namespace SR_PTYPES_NS {
 
         for (auto&& pShape : m_shapes) {
             pShape->UpdateDebugShape();
+            pShape->SetStaticBoundsDirty();
         }
 
         Super::OnEnable();
@@ -151,6 +152,7 @@ namespace SR_PTYPES_NS {
 
         for (auto&& pShape : m_shapes) {
             pShape->RemoveDebugShape();
+            pShape->SetStaticBoundsDirty();
         }
 
         Super::OnDisable();
@@ -186,6 +188,10 @@ namespace SR_PTYPES_NS {
     void Rigidbody::SetIsStatic(bool value) {
         m_isStatic = value;
         m_isBodyDirty = true;
+
+        for (auto&& pShape : m_shapes) {
+            pShape->SetStaticBoundsDirty();
+        }
     }
 
     void Rigidbody::SetIsKinematic(bool value) {
@@ -194,6 +200,10 @@ namespace SR_PTYPES_NS {
         }
 
         m_isKinematic = value;
+
+        for (auto&& pShape : m_shapes) {
+            pShape->SetStaticBoundsDirty();
+        }
 
         if (m_impl) {
             m_impl->UpdateKinematic();

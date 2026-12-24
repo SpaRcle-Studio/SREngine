@@ -172,6 +172,16 @@ namespace SR_NAVIGATION_NS {
         return pIt != tiles.end() && pIt->second.appliedRevision < pIt->second.revision;
     }
 
+    uint64_t NavigationRegion::GetTileRevision(uint32_t agentType, int32_t tileX, int32_t tileZ) const {
+        if (!IsValidAgentType(agentType)) {
+            return 0;
+        }
+
+        auto&& tiles = m_agents[agentType]->tiles;
+        auto&& pIt = tiles.find(GetTileKey(tileX, tileZ));
+        return pIt != tiles.end() ? pIt->second.revision : 0;
+    }
+
     bool NavigationRegion::ApplyTile(uint32_t agentType, int32_t tileX, int32_t tileZ, uint64_t revision, NavTileData&& data) {
         SR_TRACY_ZONE;
 

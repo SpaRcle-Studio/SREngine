@@ -81,6 +81,34 @@ namespace SR_PHYSICS_NS {
         return m_debugEnabled && !m_isGameMode;
     }
 
+    void PhysicsScene::AddStaticChange(const SR_MATH_NS::AABB& bounds) {
+        ++m_staticRevision;
+
+        if (m_staticChanges.size() >= SR_PHYSICS_STATIC_CHANGES_HISTORY) {
+            m_staticChanges.erase(m_staticChanges.begin());
+        }
+
+        StaticChange& change = m_staticChanges.emplace_back();
+        change.revision = m_staticRevision;
+        change.bounds = bounds;
+    }
+
+    bool PhysicsScene::ForEachStaticChangeSince(uint64_t revision, const SR_HTYPES_NS::Function<void(const SR_MATH_NS::AABB&)>& callback) const {
+        if (revision >= m_staticRevision) {
+            return true;
+        }
+
+        const bool isComplete = !m_staticChanges.empty() && m_staticChanges.front().revision <= revision + 1;
+
+        for (auto&& change : m_staticChanges) {
+            if (change.revision > revision) {
+                callback(change.bounds);
+            }
+        }
+
+        return isComplete;
+    }
+
     bool PhysicsScene::Flush() {
         SR_TRACY_ZONE;
 

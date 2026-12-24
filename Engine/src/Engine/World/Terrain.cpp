@@ -107,6 +107,34 @@ namespace SR_CORE_NS {
         m_freeObjects.pop_back();
     }
 
+    void ITerrainChunkGenerator::AddSurfaceChange(const SR_MATH_NS::AABB& bounds) {
+        ++m_surfaceRevision;
+
+        if (m_surfaceChanges.size() >= SR_TERRAIN_SURFACE_CHANGES_HISTORY) {
+            m_surfaceChanges.erase(m_surfaceChanges.begin());
+        }
+
+        SurfaceChange& change = m_surfaceChanges.emplace_back();
+        change.revision = m_surfaceRevision;
+        change.bounds = bounds;
+    }
+
+    bool ITerrainChunkGenerator::ForEachSurfaceChangeSince(uint64_t revision, const SR_HTYPES_NS::Function<void(const SR_MATH_NS::AABB&)>& callback) const {
+        if (revision >= m_surfaceRevision) {
+            return true;
+        }
+
+        const bool isComplete = !m_surfaceChanges.empty() && m_surfaceChanges.front().revision <= revision + 1;
+
+        for (auto&& change : m_surfaceChanges) {
+            if (change.revision > revision) {
+                callback(change.bounds);
+            }
+        }
+
+        return isComplete;
+    }
+
     ITerrainChunkGenerator::ITerrainChunkGenerator() { }
 
     ITerrainChunkDataGenerator::ITerrainChunkDataGenerator() { }
