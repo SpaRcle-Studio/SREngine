@@ -200,8 +200,22 @@ namespace SR_NAVIGATION_NS {
             return;
         }
 
+        /// Луч заменяет коридор до последнего общего с ним полигона (dtMergeCorridorStartShortcut)
+        int32_t replacedCount = corridor.getPathCount();
+        for (int32_t i = corridor.getPathCount() - 1; i >= 0; --i) {
+            bool isCommon = false;
+            for (int32_t j = 0; j < hit.pathCount && !isCommon; ++j) {
+                isCommon = rayPolys[j] == corridor.getPath()[i];
+            }
+
+            if (isCommon) {
+                replacedCount = i + 1;
+                break;
+            }
+        }
+
         float_t maxCorridorCost = 0.f;
-        for (int32_t i = 0; i < corridor.getPathCount(); ++i) {
+        for (int32_t i = 0; i < replacedCount; ++i) {
             uint8_t area = 0;
             if (dtStatusSucceed(navMesh.getPolyArea(corridor.getPath()[i], &area))) {
                 maxCorridorCost = SR_MAX(maxCorridorCost, queryFilter.getAreaCost(area));

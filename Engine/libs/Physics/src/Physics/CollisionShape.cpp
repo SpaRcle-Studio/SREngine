@@ -229,8 +229,21 @@ namespace SR_PTYPES_NS {
         }
     }
 
+    void CollisionShape::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
+        Super::OnOriginShifted(delta);
+
+        if (m_hasStaticBounds) {
+            m_staticBounds.min -= delta;
+            m_staticBounds.max -= delta;
+            m_isOriginShifted = true;
+        }
+    }
+
     void CollisionShape::UpdateStaticBounds() {
         m_isStaticBoundsDirty = false;
+
+        const bool isOriginShifted = m_isOriginShifted;
+        m_isOriginShifted = false;
 
         bool hasBounds = false;
         SR_MATH_NS::AABB bounds;
@@ -257,6 +270,15 @@ namespace SR_PTYPES_NS {
         }
 
         if (!hasBounds && !m_hasStaticBounds) {
+            return;
+        }
+
+        if (isOriginShifted && hasBounds && m_hasStaticBounds &&
+            SR_EQUALS_T(bounds.min.x, m_staticBounds.min.x, 1e-3f) && SR_EQUALS_T(bounds.min.y, m_staticBounds.min.y, 1e-3f) &&
+            SR_EQUALS_T(bounds.min.z, m_staticBounds.min.z, 1e-3f) && SR_EQUALS_T(bounds.max.x, m_staticBounds.max.x, 1e-3f) &&
+            SR_EQUALS_T(bounds.max.y, m_staticBounds.max.y, 1e-3f) && SR_EQUALS_T(bounds.max.z, m_staticBounds.max.z, 1e-3f))
+        {
+            m_staticBounds = bounds;
             return;
         }
 

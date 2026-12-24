@@ -48,8 +48,14 @@ namespace SR_CORE_NS {
 
         m_controllerPositions.clear();
 
-        /// С террейном якорь отсчитывается от начала его координат, его берёт UpdateAnchor
+        /// С террейном якорь отсчитывается от начала его координат: трансформы уже сдвинуты, запросы до следующего
+        /// Update должны видеть новый якорь
         if (m_hasTerrain) {
+            for (auto&& pState : { m_pActive, m_pPending }) {
+                if (pState) {
+                    UpdateAnchor(*pState);
+                }
+            }
             return;
         }
 
@@ -190,7 +196,21 @@ namespace SR_CORE_NS {
         pState->inverseRotation = rotation.Inverse();
 
         const SR_MATH_NS::FVector3 anchorPosition = pTerrain ? pTerrain->GetTerrainOrigin() + anchorTerrain : SR_MATH_NS::FVector3::Zero();
-        if (!pState->region.Init(m_pSettings->agentTypes, m_pSettings->areaTypes, anchorPosition, rotation)) {
+
+        /// Слоты тайлов - на квадрат зоны с запасом выгрузки: биты ссылки, не занятые тайлами, идут на полигоны тайла
+        float_t minTileSize = SR_FLOAT_MAX;
+        for (auto&& agentType : m_pSettings->agentTypes) {
+            minTileSize = SR_MIN(minTileSize, SR_NAVIGATION_NS::NavTileBuilder::GetTileWorldSize(agentType));
+        }
+        const auto tilesPerSide = static_cast<uint32_t>(std::ceil(2.f * (m_radius + m_unloadMargin) / SR_MAX(minTileSize, 1.f))) + 2;
+        const uint32_t maxTiles = SR_MAX(tilesPerSide * tilesPerSide, 64u);
+        if (maxTiles > 4096) {
+            SR_WARN("NavigationSystem::CreateRegion() : radius {} needs {} tiles of {} m, polygons per tile are limited by {}: decrease the radius or increase tileSize",
+                m_radius, maxTiles, minTileSize, maxTiles > (1u << 20) ? 0u : (1u << 22) / maxTiles
+            );
+        }
+
+        if (!pState->region.Init(m_pSettings->agentTypes, m_pSettings->areaTypes, anchorPosition, rotation, maxTiles)) {
             SR_ERROR("NavigationSystem::CreateRegion() : failed to create a navigation region!");
             delete pState;
             return nullptr;
@@ -253,9 +273,11 @@ namespace SR_CORE_NS {
         const SR_MATH_NS::FVector3 observer = pTerrain->GetObserver().position;
         const SR_MATH_NS::FVector3 up = pTerrain->GetLocalUpDirection(observer);
         const float_t minCos = SR_COS(m_reanchorAngle * static_cast<float_t>(SR_MATH_NS::Deg2Rad));
+        const float_t pendingMinCos = SR_COS(2.f * m_reanchorAngle * static_cast<float_t>(SR_MATH_NS::Deg2Rad));
 
-        /// Наблюдатель ушёл и от нового якоря, пока регион строился: его тайлы уже не те, что нужны
-        if (m_pPending && m_pPending->up.Dot(up) < minCos) {
+        /// Наблюдатель ушёл и от нового якоря, пока регион строился: его тайлы уже не те, что нужны.
+        /// Порог вдвое больше порога активного региона
+        if (m_pPending && m_pPending->up.Dot(up) < pendingMinCos) {
             DestroyRegion(m_pPending);
         }
 
@@ -288,7 +310,7 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                if (!tile.isBuilt && !tile.isWaitingTerrain) {
+                if (!tile.isBuilt && !tile.isWaitingTerrain && tile.failures == 0) {
                     return false;
                 }
 
@@ -308,10 +330,14 @@ namespace SR_CORE_NS {
     }
 
     void NavigationSystem::UpdateBand(RegionState& state) {
-        /// Высота области тайла привязана к шагу, а не к наблюдателю
+        /// Высота области тайла привязана к шагу, а не к наблюдателю. Полоса меняется, только когда наблюдатель ушёл
+        /// от её середины дальше шага
         const float_t step = SR_MAX(m_verticalRange * 0.5f, 1.f);
-        const float_t bandCenter = std::floor(state.observer.y / step) * step + step * 0.5f;
+        if (state.isBandValid && SR_ABS(state.observer.y - state.bandCenter) <= step) {
+            return;
+        }
 
+        const float_t bandCenter = std::floor(state.observer.y / step) * step + step * 0.5f;
         if (state.isBandValid && SR_EQUALS(bandCenter, state.bandCenter)) {
             return;
         }
@@ -374,6 +400,12 @@ namespace SR_CORE_NS {
         CollectSourceChanges();
     }
 
+    void NavigationSystem::ReleaseAgent(NavAgent& agent) {
+        if (m_pActive) {
+            agent.CancelRequest(m_pActive->region, m_pActive->generation);
+        }
+    }
+
     void NavigationSystem::MarkWorldDirty(const SR_MATH_NS::AABB& worldBounds) {
         for (auto&& pState : { m_pActive, m_pPending }) {
             if (pState) {
@@ -385,11 +417,29 @@ namespace SR_CORE_NS {
     void NavigationSystem::CollectSourceChanges() {
         auto&& pScene = GetScene();
 
+        /// Сдвиг FloatingOrigin двигает и объект, и его применённую геометрию: совпавшая геометрия сетку не перестраивает
+        auto&& isSamePoint = [](const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b) {
+            return SR_EQUALS_T(a.x, b.x, 1e-3f) && SR_EQUALS_T(a.y, b.y, 1e-3f) && SR_EQUALS_T(a.z, b.z, 1e-3f);
+        };
+
         for (auto&& pComponent : pScene->GetActiveComponents<NavModifierVolume>()) {
             auto&& pVolume = static_cast<NavModifierVolume*>(pComponent);
-            if (pVolume->m_isDirty) {
+            if (pVolume->m_isDirty || pVolume->m_isPropertiesDirty) {
+                std::array<SR_MATH_NS::FVector3, 8> corners;
+                pVolume->GetWorldCorners(corners);
+
+                bool isChanged = pVolume->m_isPropertiesDirty || !pVolume->m_hasAppliedBounds;
+                for (SR_UTILS_NS::SizeType i = 0; i < corners.size() && !isChanged; ++i) {
+                    isChanged = !isSamePoint(corners[i], pVolume->m_appliedCorners[i]);
+                }
+
+                if (isChanged) {
+                    pVolume->m_appliedCorners = corners;
+                    MarkSourceBounds(pVolume->GetWorldBounds(), pVolume->m_appliedBounds, pVolume->m_hasAppliedBounds);
+                }
+
                 pVolume->m_isDirty = false;
-                MarkSourceBounds(pVolume->GetWorldBounds(), pVolume->m_appliedBounds, pVolume->m_hasAppliedBounds);
+                pVolume->m_isPropertiesDirty = false;
             }
 
             if (!pVolume->m_isPassableDirty) {
@@ -399,30 +449,45 @@ namespace SR_CORE_NS {
 
             for (auto&& pState : { m_pActive, m_pPending }) {
                 SR_NAVIGATION_NS::NavConvexVolume volume;
-                if (pState && GetLocalVolume(*pState, *pVolume, volume)) {
-                    pState->region.SetVolumePassable(volume, pVolume->m_isPassable);
+                if (!pState || !GetLocalVolume(*pState, *pVolume, volume)) {
+                    continue;
                 }
+
+                /// Полигоны области по умолчанию Recast не режет по границе объёма: закрылось бы больше объёма
+                if (!pVolume->m_isPassable && volume.area == pState->region.GetDefaultArea() && !pVolume->m_isDefaultAreaWarned) {
+                    SR_WARN("NavigationSystem::CollectSourceChanges() : volume '{}' is closed with the default area type '{}', give it an area type of its own",
+                        pVolume->GetGameObject() ? pVolume->GetGameObject()->GetName().c_str() : "", pVolume->m_areaType.c_str()
+                    );
+                    pVolume->m_isDefaultAreaWarned = true;
+                }
+
+                pState->region.SetVolumePassable(volume, pVolume->m_isPassable);
             }
         }
 
         for (auto&& pComponent : pScene->GetActiveComponents<NavLink>()) {
             auto&& pLink = static_cast<NavLink*>(pComponent);
-            if (pLink->m_isDirty) {
-                pLink->m_isDirty = false;
+            if (!pLink->m_isDirty && !pLink->m_isPropertiesDirty) {
+                continue;
+            }
+
+            const SR_MATH_NS::FVector3 start = pLink->GetWorldStart();
+            const SR_MATH_NS::FVector3 end = pLink->GetWorldEnd();
+            const bool isChanged = pLink->m_isPropertiesDirty || !pLink->m_hasAppliedBounds ||
+                !isSamePoint(start, pLink->m_appliedStart) || !isSamePoint(end, pLink->m_appliedEnd);
+
+            if (isChanged) {
+                pLink->m_appliedStart = start;
+                pLink->m_appliedEnd = end;
                 MarkSourceBounds(pLink->GetWorldBounds(), pLink->m_appliedBounds, pLink->m_hasAppliedBounds);
             }
+
+            pLink->m_isDirty = false;
+            pLink->m_isPropertiesDirty = false;
         }
     }
 
     void NavigationSystem::MarkSourceBounds(const SR_MATH_NS::AABB& bounds, SR_MATH_NS::AABB& appliedBounds, bool& hasAppliedBounds) {
-        /// Сдвиг FloatingOrigin двигает и объект, и его применённые границы: сетку перестраивать незачем
-        if (hasAppliedBounds && SR_EQUALS_T(bounds.min.x, appliedBounds.min.x, 1e-3f) && SR_EQUALS_T(bounds.min.y, appliedBounds.min.y, 1e-3f) &&
-            SR_EQUALS_T(bounds.min.z, appliedBounds.min.z, 1e-3f) && SR_EQUALS_T(bounds.max.x, appliedBounds.max.x, 1e-3f) &&
-            SR_EQUALS_T(bounds.max.y, appliedBounds.max.y, 1e-3f) && SR_EQUALS_T(bounds.max.z, appliedBounds.max.z, 1e-3f))
-        {
-            return;
-        }
-
         if (hasAppliedBounds) {
             MarkWorldDirty(appliedBounds);
         }
@@ -544,9 +609,12 @@ namespace SR_CORE_NS {
             m_maxBuildTimeMs = SR_MAX(m_maxBuildTimeMs, result.buildTimeMs);
 
             if (!result.isSuccess) {
+                ++tile.failures;
+                tile.retryTime = m_time + SR_MIN(0.5 * std::pow(2.0, static_cast<double_t>(tile.failures - 1)), 30.0);
                 continue;
             }
 
+            tile.failures = 0;
             pState->region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data));
             ApplyClosedVolumes(*pState, result.agentType, result.tileX, result.tileZ);
             tile.isBuilt = true;
@@ -641,10 +709,28 @@ namespace SR_CORE_NS {
                 break;
             }
 
-            /// Новый регион строится первым: пока он не готов, запросы идут в старый с сильнее наклонёнными тайлами
+            /// Новый регион строится первым: пока он не готов, запросы идут в старый с сильнее наклонёнными тайлами.
+            /// Каждая вторая сборка - перестройка уже собранного тайла старого региона
             uint32_t agentType = 0;
-            RegionState* pState = m_pPending;
-            TileInfo* pTile = pState ? FindBuildCandidate(*pState, agentType) : nullptr;
+            RegionState* pState = nullptr;
+            TileInfo* pTile = nullptr;
+
+            m_isActiveTurn = !m_isActiveTurn;
+            if (m_pPending && m_isActiveTurn) {
+                uint32_t activeType = 0;
+                TileInfo* pActiveTile = FindBuildCandidate(*m_pActive, activeType);
+                if (pActiveTile && pActiveTile->isBuilt) {
+                    pState = m_pActive;
+                    pTile = pActiveTile;
+                    agentType = activeType;
+                }
+            }
+
+            if (!pTile && m_pPending) {
+                pState = m_pPending;
+                pTile = FindBuildCandidate(*pState, agentType);
+            }
+
             if (!pTile) {
                 pState = m_pActive;
                 pTile = FindBuildCandidate(*pState, agentType);
@@ -689,6 +775,10 @@ namespace SR_CORE_NS {
                 }
 
                 if (tile.lastBuildTime >= 0.0 && m_time - tile.lastBuildTime < static_cast<double_t>(m_minRebuildInterval)) {
+                    continue;
+                }
+
+                if (tile.failures > 0 && m_time < tile.retryTime) {
                     continue;
                 }
 
@@ -797,6 +887,20 @@ namespace SR_CORE_NS {
                 continue;
             }
 
+            /// Detour соединяет конец связи только в тайле начала и восьми соседних
+            int32_t startX = 0;
+            int32_t startZ = 0;
+            int32_t endX = 0;
+            int32_t endZ = 0;
+            region.GetTileCoord(agentType, link.start, startX, startZ);
+            region.GetTileCoord(agentType, link.end, endX, endZ);
+            if ((SR_ABS(endX - startX) > 1 || SR_ABS(endZ - startZ) > 1) && !pLink->m_isTooLongWarned) {
+                SR_WARN("NavigationSystem::CollectTileInput() : link '{}' ends farther than the next tile of agent type '{}', it is not connected",
+                    pLink->GetGameObject() ? pLink->GetGameObject()->GetName().c_str() : "", region.GetAgentType(agentType).name.c_str()
+                );
+                pLink->m_isTooLongWarned = true;
+            }
+
             input.AddLink(link);
         }
 
@@ -823,7 +927,7 @@ namespace SR_CORE_NS {
         m_scratchAgents.clear();
         for (auto&& pComponent : pScene->GetActiveComponents<NavAgent>()) {
             auto&& pAgent = static_cast<NavAgent*>(pComponent);
-            if (pAgent->UpdateSimulation(region)) {
+            if (pAgent->UpdateSimulation(region, m_pActive->generation)) {
                 m_scratchAgents.push_back(pAgent);
             }
         }
@@ -831,6 +935,16 @@ namespace SR_CORE_NS {
 
         for (auto&& pAgent : m_scratchAgents) {
             pAgent->UpdatePath(*this, region, m_pActive->generation, dt);
+        }
+
+        /// Обработчик события агента мог выключить его или другого агента
+        for (SR_UTILS_NS::SizeType i = 0; i < m_scratchAgents.size();) {
+            if (m_scratchAgents[i]->IsActive()) {
+                ++i;
+            }
+            else {
+                m_scratchAgents.erase(m_scratchAgents.begin() + static_cast<int64_t>(i));
+            }
         }
 
         m_neighbors.clear();
@@ -849,7 +963,7 @@ namespace SR_CORE_NS {
             }
 
             auto&& pAgent = pGameObject->GetComponent<NavAgent>();
-            if (pAgent && pAgent->m_isSimulated) {
+            if (pAgent && pAgent->IsActive() && pAgent->m_isSimulated) {
                 continue;
             }
 

@@ -107,6 +107,15 @@ namespace SR_NAVIGATION_NS {
             return true;
         }
 
+        /// Высота клетки Recast - 13 бит: выше сетка обрезается и наверху появляется ложная поверхность
+        static constexpr float_t SR_NAV_MAX_SPAN_HEIGHT = 8000.f;
+        if ((boundsMax[1] - boundsMin[1]) / cellHeight > SR_NAV_MAX_SPAN_HEIGHT) {
+            SR_WARN("NavTileBuilder::Build() : tile ({}, {}) input is {} m high, more than {} cells of {} m: the top is cut off",
+                config.tileX, config.tileZ, boundsMax[1] - boundsMin[1], SR_NAV_MAX_SPAN_HEIGHT, cellHeight
+            );
+            boundsMax[1] = boundsMin[1] + SR_NAV_MAX_SPAN_HEIGHT * cellHeight;
+        }
+
         struct RecastData {
             ~RecastData() {
                 rcFreeHeightField(pHeightfield);
@@ -163,18 +172,16 @@ namespace SR_NAVIGATION_NS {
         rcFreeHeightField(data.pHeightfield);
         data.pHeightfield = nullptr;
 
-        if (walkableRadius > 0 && !rcErodeWalkableArea(&context, walkableRadius, *data.pCompact)) {
-            SR_ERROR("NavTileBuilder::Build() : failed to erode walkable area for tile ({}, {})!", config.tileX, config.tileZ);
-            return false;
-        }
-
-        {
-            SR_TRACY_ZONE_N("Areas");
-
-            SR_UTILS_NS::Vector<float_t> volumePoints;
+        SR_UTILS_NS::Vector<float_t> volumePoints;
+        auto&& markVolumes = [&](bool isNotWalkablePass) {
             for (auto&& volume : input.GetVolumes()) {
                 if (volume.area >= SR_NAV_MAX_AREA_TYPES) {
                     SR_ERROR("NavTileBuilder::Build() : volume area {} is out of range!", volume.area);
+                    continue;
+                }
+
+                const bool isNotWalkable = (config.notWalkableAreaMask & (1u << volume.area)) != 0;
+                if (isNotWalkable != isNotWalkablePass) {
                     continue;
                 }
 
@@ -185,10 +192,23 @@ namespace SR_NAVIGATION_NS {
                     volumePoints.push_back(point.z);
                 }
 
-                const bool isNotWalkable = (config.notWalkableAreaMask & (1u << volume.area)) != 0;
                 const auto areaId = static_cast<uint8_t>(isNotWalkable ? RC_NULL_AREA : volume.area + 1);
                 rcMarkConvexPolyArea(&context, volumePoints.data(), static_cast<int32_t>(volume.points.size()), volume.minY, volume.maxY, areaId, *data.pCompact);
             }
+        };
+
+        /// Непроходимое вырезается до эрозии: край сетки отступает от него на радиус агента
+        markVolumes(true);
+
+        if (walkableRadius > 0 && !rcErodeWalkableArea(&context, walkableRadius, *data.pCompact)) {
+            SR_ERROR("NavTileBuilder::Build() : failed to erode walkable area for tile ({}, {})!", config.tileX, config.tileZ);
+            return false;
+        }
+
+        {
+            SR_TRACY_ZONE_N("Areas");
+
+            markVolumes(false);
 
             // Recast помечает проходимое RC_WALKABLE_AREA, в полигоны идёт номер области
             const auto defaultAreaId = static_cast<uint8_t>(config.defaultArea + 1);
@@ -265,6 +285,14 @@ namespace SR_NAVIGATION_NS {
             linkAreas.push_back(static_cast<uint8_t>(link.area + 1));
             linkDirections.push_back(link.isBidirectional ? DT_OFFMESH_CON_BIDIR : 0);
             linkIds.push_back(static_cast<uint32_t>(i));
+        }
+
+        /// Detour не добавит тайл с полигонами сверх своего предела, а старый тайл к этому времени уже удалён
+        if (config.maxPolys > 0 && static_cast<uint32_t>(polyMesh.npolys) + static_cast<uint32_t>(linkRadii.size()) > config.maxPolys) {
+            SR_ERROR("NavTileBuilder::Build() : tile ({}, {}) has {} polygons and {} links, the limit is {}! Increase cellSize or decrease tileSize of agent type '{}'",
+                config.tileX, config.tileZ, polyMesh.npolys, linkRadii.size(), config.maxPolys, agent.name
+            );
+            return false;
         }
 
         dtNavMeshCreateParams params = { };

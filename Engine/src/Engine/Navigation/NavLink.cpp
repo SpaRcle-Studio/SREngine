@@ -28,7 +28,8 @@ namespace SR_CORE_NS {
     }
 
     void NavLink::OnMatrixDirty() {
-        MarkChanged();
+        m_isDirty = true;
+        m_isTooLongWarned = false;
         Super::OnMatrixDirty();
     }
 
@@ -38,6 +39,8 @@ namespace SR_CORE_NS {
         if (m_hasAppliedBounds) {
             m_appliedBounds.min -= delta;
             m_appliedBounds.max -= delta;
+            m_appliedStart -= delta;
+            m_appliedEnd -= delta;
         }
     }
 
@@ -63,7 +66,8 @@ namespace SR_CORE_NS {
     }
 
     void NavLink::MarkChanged() {
-        m_isDirty = true;
+        m_isPropertiesDirty = true;
+        m_isTooLongWarned = false;
     }
 
     void NavLink::Register() {
@@ -91,6 +95,6 @@ namespace SR_CORE_NS {
 
         m_pRegisteredScene->UnregisterActiveComponent(this);
         m_pRegisteredScene = nullptr;
-        m_isDirty = true;
+        m_isPropertiesDirty = true;
     }
 }

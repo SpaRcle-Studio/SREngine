@@ -320,6 +320,16 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        /// Край сетки отступает от непроходимого объёма на радиус агента
+        const float_t radius = region.GetAgentType(SR_NAV_TEST_SMALL_AGENT).radius;
+        SR_MATH_NS::FVector3 nearest;
+        if (!region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-1.05f, 0.f, 0.f), filter, nearest) ||
+            nearest.x > -1.f - radius + region.GetAgentType(SR_NAV_TEST_SMALL_AGENT).cellSize)
+        {
+            SR_ERROR("NavigationTest::TestAreas() : mesh edge is {} m from the not walkable area, the agent radius is {}", -1.f - nearest.x, radius);
+            return false;
+        }
+
         input.Clear();
         AddPlane(input, 12.f, 0.f);
         input.AddVolume(makeStrip(-1.f, 1.f, 4.f, SR_NAV_TEST_WATER_AREA));
@@ -567,6 +577,21 @@ namespace SR_CORE_NS::Tests {
             path.status != SR_NAVIGATION_NS::NavPathStatus::Complete || GetPathLength(path) < 8.f)
         {
             SR_ERROR("NavigationTest::TestRebuild() : path does not change after the wall is added! Status: {}, length: {}", static_cast<int32_t>(path.status), GetPathLength(path));
+            return false;
+        }
+
+        /// Результат, пришедший после выгрузки тайла, не возвращает его в сетку
+        const uint64_t unloadedRevision = region.MarkTileDirty(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ);
+        SR_NAVIGATION_NS::NavTileData lateData;
+        if (!SR_NAVIGATION_NS::NavTileBuilder::Build(region.GetBuildConfig(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ), input, lateData)) {
+            return false;
+        }
+
+        region.RemoveTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ);
+        if (region.ApplyTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ, unloadedRevision, std::move(lateData)) ||
+            region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).HasTile(tileX, tileZ))
+        {
+            SR_ERROR("NavigationTest::TestRebuild() : a build of an unloaded tile is applied!");
             return false;
         }
 

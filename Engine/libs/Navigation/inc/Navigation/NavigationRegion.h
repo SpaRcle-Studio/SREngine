@@ -100,6 +100,7 @@ namespace SR_NAVIGATION_NS {
         SR_MATH_NS::FVector3 m_anchorPosition;
         SR_MATH_NS::Quaternion m_anchorRotation = SR_MATH_NS::Quaternion::Identity();
         SR_MATH_NS::Quaternion m_anchorInverseRotation = SR_MATH_NS::Quaternion::Identity();
+        uint64_t m_revisionCounter = 0;
         uint16_t m_notWalkableAreaMask = 0;
         uint8_t m_defaultArea = 0;
         float_t m_minAreaCost = 1.f;

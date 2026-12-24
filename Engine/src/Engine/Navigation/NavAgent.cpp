@@ -20,6 +20,7 @@
 namespace SR_CORE_NS {
     static constexpr uint32_t SR_NAV_AGENT_MAX_NEIGHBORS = 6;
     static constexpr float_t SR_NAV_AGENT_RETRY_INTERVAL = 0.5f;
+    static constexpr float_t SR_NAV_AGENT_PARTIAL_RETRY_INTERVAL = 1.f;
 
     NavAgent::~NavAgent() = default;
 
@@ -30,12 +31,20 @@ namespace SR_CORE_NS {
     }
 
     void NavAgent::OnDisable() {
+        if (auto&& pSystem = NavigationSystem::Find(TryGetScene())) {
+            pSystem->ReleaseAgent(*this);
+        }
+
         Unregister();
         ResetNavigation();
         Super::OnDisable();
     }
 
     void NavAgent::OnDestroy() {
+        if (auto&& pSystem = NavigationSystem::Find(TryGetScene())) {
+            pSystem->ReleaseAgent(*this);
+        }
+
         Unregister();
         Super::OnDestroy();
     }
@@ -43,6 +52,9 @@ namespace SR_CORE_NS {
     void NavAgent::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
         Super::OnOriginShifted(delta);
         m_destination -= delta;
+        m_linkStart -= delta;
+        m_linkEnd -= delta;
+        m_linkFrom -= delta;
     }
 
     void NavAgent::Update(float_t dt) {
@@ -60,7 +72,9 @@ namespace SR_CORE_NS {
         m_destination = destination;
         m_hasDestination = true;
         m_isDestinationDirty = true;
+        m_isNewDestination = true;
         m_isFailNotified = false;
+        m_isArrivedNotified = false;
         m_forcedMode = -1;
         UpdateNetworkTarget();
     }
@@ -111,7 +125,7 @@ namespace SR_CORE_NS {
         UpdateNetworkTarget();
     }
 
-    bool NavAgent::UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region) {
+    bool NavAgent::UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation) {
         const bool isSimulated = IsSimulated();
         if (isSimulated == m_isSimulated) {
             return isSimulated;
@@ -123,7 +137,7 @@ namespace SR_CORE_NS {
             ApplyNetworkTarget();
         }
         else {
-            CancelRequest(region);
+            CancelRequest(region, generation);
             m_corridor.ClearPath();
             m_verticalSpeed = 0.f;
         }
@@ -136,12 +150,18 @@ namespace SR_CORE_NS {
     void NavAgent::UpdatePath(NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt) {
         SR_TRACY_ZONE;
 
-        /// Цели без пути перепроверяются: сетка у цели может достроиться или открыться
-        if (m_status == NavAgentStatus::NoPath && m_hasDestination && m_autoRepath) {
+        /// Цели без пути и с частичным путём перепроверяются: сетка у цели может достроиться или открыться
+        const bool isIncomplete = m_status == NavAgentStatus::NoPath || m_status == NavAgentStatus::Partial;
+        if (isIncomplete && m_hasDestination && m_autoRepath && m_requestId == 0 && m_bestRequestId == 0) {
             m_retryTimer -= dt;
             if (m_retryTimer <= 0.f) {
                 m_isDestinationDirty = true;
             }
+        }
+
+        /// Список режимов поменяли (инспектор, скрипт): индексы режимов в запросах устарели
+        if (m_modeAgentTypes.size() != m_modes.size()) {
+            m_generation = 0;
         }
 
         if (!m_isCorridorReady) {
@@ -188,9 +208,13 @@ namespace SR_CORE_NS {
         m_remainingDistance = -1.f;
 
         if (m_currentMode < 0) {
-            CancelRequest(region);
+            CancelRequest(region, generation);
             SetStatus(NavAgentStatus::Unavailable);
             return;
+        }
+
+        if (!m_hasDestination) {
+            CancelRequest(region, generation);
         }
 
         const uint32_t agentType = static_cast<uint32_t>(m_modeAgentTypes[m_currentMode]);
@@ -236,7 +260,6 @@ namespace SR_CORE_NS {
         }
 
         if (!m_hasDestination) {
-            CancelRequest(region);
             m_corridor.ClearPath();
             SetStatus(NavAgentStatus::Idle);
             return;
@@ -255,17 +278,19 @@ namespace SR_CORE_NS {
             ProcessRequest(region);
         }
 
-        if (m_requestId != 0 || m_bestRequestId != 0) {
+        /// Пока ищется новый путь к той же цели, агент идёт по старому коридору
+        const bool isSearching = m_requestId != 0 || m_bestRequestId != 0;
+        if (isSearching && !m_corridor.HasPath()) {
             if (m_status != NavAgentStatus::Moving && m_status != NavAgentStatus::Partial) {
                 SetStatus(NavAgentStatus::Moving);
             }
             return;
         }
 
-        UpdateSteering(region);
+        UpdateSteering(region, isSearching);
     }
 
-    void NavAgent::UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region) {
+    void NavAgent::UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region, bool isSearching) {
         if (!m_corridor.HasPath() || m_currentMode < 0) {
             return;
         }
@@ -286,29 +311,53 @@ namespace SR_CORE_NS {
         }
         m_remainingDistance = remaining;
 
+        /// Углов нет и у недействительного коридора (полигон у конца перестроен): это не прибытие
+        if (m_cornerCount == 0) {
+            SR_MATH_NS::FVector3 toTarget = m_corridor.GetTarget() - position;
+            toTarget.y = 0.f;
+            if (toTarget.Length() > m_stoppingDistance + 0.05f) {
+                m_remainingDistance = -1.f;
+                if (!isSearching) {
+                    m_isOnMesh = false;
+                    m_isDestinationDirty = true;
+                }
+                return;
+            }
+        }
+
         if (m_cornerCount > 0 && m_corners[m_cornerCount - 1].isLink) {
             auto&& link = m_corners[m_cornerCount - 1];
             SR_MATH_NS::FVector3 toLink = link.position - position;
             toLink.y = 0.f;
             if (toLink.Length() <= SR_MAX(radius, m_stoppingDistance)) {
-                BeginLink(region, link);
+                /// Новый путь, найденный от начала связи, стыкуется с коридором до неё
+                if (!isSearching) {
+                    BeginLink(region, link);
+                }
                 return;
             }
         }
 
         const bool isEndVisible = m_cornerCount == 0 || m_corners[m_cornerCount - 1].isEnd;
         if (isEndVisible && remaining <= m_stoppingDistance) {
+            if (isSearching) {
+                return;
+            }
+
             const bool isComplete = m_pathStatus == SR_NAVIGATION_NS::NavPathStatus::Complete;
             SetStatus(isComplete ? NavAgentStatus::Arrived : NavAgentStatus::Partial);
 
-            if (!m_isEndNotified) {
-                m_isEndNotified = true;
-                Notify(isComplete ? &SR_UTILS_NS::Component::OnNavigationArrived : &SR_UTILS_NS::Component::OnNavigationFailed);
+            /// События - один раз на цель: толчок, переякоривание или перепроверка пути их не повторяют
+            if (isComplete && !m_isArrivedNotified) {
+                m_isArrivedNotified = true;
+                Notify(&SR_UTILS_NS::Component::OnNavigationArrived);
+            }
+            else if (!isComplete && !m_isFailNotified) {
+                m_isFailNotified = true;
+                Notify(&SR_UTILS_NS::Component::OnNavigationFailed);
             }
             return;
         }
-
-        m_isEndNotified = false;
 
         m_corridor.OptimizeVisibility(query, filter, m_corners[SR_MIN(1u, m_cornerCount - 1)].position, radius * 30.f);
         m_corridor.UpdateBoundary(query, filter, radius * 12.f);
@@ -530,13 +579,16 @@ namespace SR_CORE_NS {
         m_isDestinationDirty = m_hasDestination;
     }
 
-    void NavAgent::CancelRequest(SR_NAVIGATION_NS::NavigationRegion& region) {
-        if (m_requestId != 0 && IsModeUsable(m_requestMode)) {
-            region.GetPathQueue(static_cast<uint32_t>(m_modeAgentTypes[m_requestMode])).Cancel(m_requestId);
-        }
+    void NavAgent::CancelRequest(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation) {
+        /// Номера запросов в очередях другого поколения региона принадлежат другим агентам
+        if (generation == m_generation) {
+            if (m_requestId != 0 && IsModeUsable(m_requestMode)) {
+                region.GetPathQueue(static_cast<uint32_t>(m_modeAgentTypes[m_requestMode])).Cancel(m_requestId);
+            }
 
-        if (m_bestRequestId != 0 && IsModeUsable(m_bestMode)) {
-            region.GetPathQueue(static_cast<uint32_t>(m_modeAgentTypes[m_bestMode])).Cancel(m_bestRequestId);
+            if (m_bestRequestId != 0 && IsModeUsable(m_bestMode)) {
+                region.GetPathQueue(static_cast<uint32_t>(m_modeAgentTypes[m_bestMode])).Cancel(m_bestRequestId);
+            }
         }
 
         m_requestId = 0;
@@ -545,10 +597,14 @@ namespace SR_CORE_NS {
     }
 
     void NavAgent::StartSelection(SR_NAVIGATION_NS::NavigationRegion& region) {
-        CancelRequest(region);
+        CancelRequest(region, m_generation);
         m_isDestinationDirty = false;
-        m_isEndNotified = false;
-        m_corridor.ClearPath();
+
+        /// Перепроверка пути к прежней цели идёт по старому коридору, пока не найден новый
+        if (m_isNewDestination) {
+            m_isNewDestination = false;
+            m_corridor.ClearPath();
+        }
 
         m_bestMode = -1;
         m_bestCost = 0.f;
@@ -557,7 +613,7 @@ namespace SR_CORE_NS {
         m_candidateIndex = 0;
 
         if (m_forcedMode >= 0) {
-            if (IsModeUsable(m_forcedMode)) {
+            if (IsModeUsable(m_forcedMode) && m_modes[m_forcedMode].speed > 0.f) {
                 m_candidates.push_back(static_cast<uint32_t>(m_forcedMode));
             }
         }
@@ -712,6 +768,7 @@ namespace SR_CORE_NS {
 
         m_pathStatus = m_bestStatus;
         SetStatus(m_pathStatus == SR_NAVIGATION_NS::NavPathStatus::Complete ? NavAgentStatus::Moving : NavAgentStatus::Partial);
+        m_retryTimer = SR_NAV_AGENT_PARTIAL_RETRY_INTERVAL;
     }
 
     void NavAgent::SetStatus(NavAgentStatus status) {
@@ -747,8 +804,11 @@ namespace SR_CORE_NS {
 
         m_forcedMode = m_networkTarget.forcedMode;
         m_hasDestination = m_networkTarget.hasDestination;
-        m_isFailNotified = false;
-        m_isEndNotified = false;
+        m_isNewDestination = true;
+
+        /// Прежний владелец уже разослал события для этой цели: статус приходит репликацией
+        m_isArrivedNotified = m_status == NavAgentStatus::Arrived;
+        m_isFailNotified = m_status == NavAgentStatus::NoPath;
 
         if (!m_hasDestination) {
             return;

@@ -44,10 +44,11 @@ namespace SR_NAVIGATION_NS {
         SR_NODISCARD bool IsValid(const NavMeshQuery& query, const NavQueryFilter& filter, uint32_t lookAhead = 10) const;
 
         /// Ближайшие углы пути от позиции коридора, не больше corners.size(). Углы ближе 1 см отбрасываются,
-        /// поэтому у дошедшего до цели агента углов нет
+        /// поэтому у дошедшего до цели агента углов нет. Углов нет и при недействительном первом или последнем полигоне
+        /// коридора (тайл перестроен): прибытие различается расстоянием до GetTarget
         uint32_t FindCorners(const NavMeshQuery& query, const NavQueryFilter& filter, std::span<NavCorner> corners) const;
         /// Коридор переходит за связь угла-связи: позиция - конец связи, путь продолжается от него. start и end - концы
-        /// связи в направлении движения. false - связи уже нет (тайл перестроен) или агент не у её начала
+        /// связи в направлении движения. false - связи нет в коридоре или её тайл перестроен. Близость к началу проверяет вызывающий
         bool MoveOverLink(const NavMeshQuery& query, const NavCorner& corner, SR_MATH_NS::FVector3& start, SR_MATH_NS::FVector3& end);
         /// Срезает путь напрямую к next, если по сетке до него видно на range
         void OptimizeVisibility(const NavMeshQuery& query, const NavQueryFilter& filter, const SR_MATH_NS::FVector3& next, float_t range);

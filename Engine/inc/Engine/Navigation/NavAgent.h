@@ -152,7 +152,7 @@ namespace SR_CORE_NS {
 
         /// Шаги NavigationSystem: смена владельца (false - агента считает другой участник), путь и желаемая скорость,
         /// скорость с обходом, движение
-        bool UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region);
+        bool UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
         void UpdatePath(NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt);
         void UpdateVelocity(SR_NAVIGATION_NS::NavAvoidance& avoidance, const SR_UTILS_NS::Vector<NeighborInfo>& neighbors, float_t dt);
         void ApplyMovement(const NavigationSystem& system, const SR_NAVIGATION_NS::NavigationRegion& region, float_t dt);
@@ -166,12 +166,13 @@ namespace SR_CORE_NS {
         void ResolveModes(const SR_NAVIGATION_NS::NavigationRegion& region);
         SR_NODISCARD bool IsModeUsable(int32_t mode) const;
         void ResetNavigation();
-        void CancelRequest(SR_NAVIGATION_NS::NavigationRegion& region);
+        void CancelRequest(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
         void StartSelection(SR_NAVIGATION_NS::NavigationRegion& region);
         void StartNextCandidate(SR_NAVIGATION_NS::NavigationRegion& region);
         void ProcessRequest(SR_NAVIGATION_NS::NavigationRegion& region);
         void FinishSelection(SR_NAVIGATION_NS::NavigationRegion& region);
-        void UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region);
+        /// isSearching - ищется новый путь: агент идёт по старому коридору, но не прибывает и не входит на связь
+        void UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region, bool isSearching);
         void BeginLink(const SR_NAVIGATION_NS::NavigationRegion& region, const SR_NAVIGATION_NS::NavCorner& corner);
         void UpdateLink(const NavigationSystem& system, float_t dt);
         void FinishLink();
@@ -257,7 +258,9 @@ namespace SR_CORE_NS {
         bool m_isDestinationDirty = false;
         bool m_isOnMesh = false;
         bool m_isCorridorReady = false;
-        bool m_isEndNotified = false;
+        bool m_isArrivedNotified = false;
+        /// Цель задана заново: старый коридор ведёт не туда
+        bool m_isNewDestination = false;
         bool m_isFailNotified = false;
 
     };

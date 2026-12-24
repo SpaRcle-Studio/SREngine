@@ -8,6 +8,7 @@
 namespace SR_NAVIGATION_NS {
     static constexpr int32_t SR_NAV_MAX_QUEUE_PATH_POLYS = 256;
     static constexpr int32_t SR_NAV_MAX_QUEUE_PATH_POINTS = 128;
+    static constexpr uint32_t SR_NAV_MAX_QUEUE_RESTARTS = 3;
 
     struct NavPathQueue::Impl {
     #ifdef SR_NAVIGATION_USE_RECAST
@@ -19,6 +20,7 @@ namespace SR_NAVIGATION_NS {
             SR_MATH_NS::FVector3 endPosition;
             dtQueryFilter filter;
             NavPathRequestStatus status = NavPathRequestStatus::Pending;
+            uint32_t restarts = 0;
             bool isStarted = false;
             SR_UTILS_NS::Vector<dtPolyRef> polys;
             NavPathResultInfo info;
@@ -50,7 +52,19 @@ namespace SR_NAVIGATION_NS {
             }
             request.polys.resize(polyCount);
 
-            const bool isComplete = request.polys.back() == request.endRef && !dtStatusDetail(status, DT_PARTIAL_RESULT);
+            /// Поиск идёт несколько кадров, закрытые узлы в перестроенных за это время тайлах он не перепроверяет
+            for (auto&& polyRef : request.polys) {
+                if (pNavMesh->isValidPolyRef(polyRef)) {
+                    continue;
+                }
+
+                request.polys.clear();
+                request.isStarted = false;
+                request.status = ++request.restarts > SR_NAV_MAX_QUEUE_RESTARTS ? NavPathRequestStatus::Failed : NavPathRequestStatus::Pending;
+                return;
+            }
+
+            bool isComplete = request.polys.back() == request.endRef && !dtStatusDetail(status, DT_PARTIAL_RESULT);
             request.info.status = isComplete ? NavPathStatus::Complete : NavPathStatus::Partial;
             request.info.end = request.endPosition;
             if (!isComplete) {
@@ -61,9 +75,20 @@ namespace SR_NAVIGATION_NS {
             std::array<uint8_t, SR_NAV_MAX_QUEUE_PATH_POINTS> flags;
             std::array<dtPolyRef, SR_NAV_MAX_QUEUE_PATH_POINTS> pointPolys;
             int32_t pointCount = 0;
-            pQuery->findStraightPath(request.startPosition.coord, request.info.end.coord, request.polys.data(), polyCount,
-                points.data(), flags.data(), pointPolys.data(), &pointCount, SR_NAV_MAX_QUEUE_PATH_POINTS, DT_STRAIGHTPATH_AREA_CROSSINGS
+            const dtStatus straightStatus = pQuery->findStraightPath(request.startPosition.coord, request.info.end.coord, request.polys.data(),
+                polyCount, points.data(), flags.data(), pointPolys.data(), &pointCount, SR_NAV_MAX_QUEUE_PATH_POINTS, DT_STRAIGHTPATH_AREA_CROSSINGS
             );
+
+            if (dtStatusFailed(straightStatus) || pointCount == 0) {
+                request.polys.clear();
+                request.status = NavPathRequestStatus::Failed;
+                return;
+            }
+
+            if (dtStatusDetail(straightStatus, DT_PARTIAL_RESULT)) {
+                isComplete = false;
+                request.info.status = NavPathStatus::Partial;
+            }
 
             request.info.length = 0.f;
             request.info.cost = 0.f;
@@ -83,12 +108,21 @@ namespace SR_NAVIGATION_NS {
                 request.info.cost += length * areaCost;
             }
 
+            /// Точек больше буфера: остаток пути оценивается прямой до конца
+            if (dtStatusDetail(straightStatus, DT_BUFFER_TOO_SMALL)) {
+                const SR_MATH_NS::FVector3 last(points[(pointCount - 1) * 3], points[(pointCount - 1) * 3 + 1], points[(pointCount - 1) * 3 + 2]);
+                const float_t rest = (request.info.end - last).Length();
+                request.info.length += rest;
+                request.info.cost += rest;
+            }
+
             request.status = NavPathRequestStatus::Done;
         }
 
         dtNavMeshQuery* pQuery = nullptr;
         const dtNavMesh* pNavMesh = nullptr;
         SR_UTILS_NS::Vector<Request> requests;
+        SR_UTILS_NS::Vector<dtPolyRef> mergedPath;
     #endif
     };
 
@@ -283,13 +317,29 @@ namespace SR_NAVIGATION_NS {
         }
 
         auto&& pathCorridor = corridor.m_pImpl->corridor;
-        const dtPolyRef firstPoly = pathCorridor.getFirstPoly();
-
-        bool isApplied = false;
         auto&& polys = pRequest->polys;
-        for (SR_UTILS_NS::SizeType i = 0; i < polys.size(); ++i) {
-            if (polys[i] == firstPoly) {
-                pathCorridor.setCorridor(pRequest->info.end.coord, polys.data() + i, static_cast<int32_t>(polys.size() - i));
+        bool isApplied = false;
+
+        /// Пока шёл поиск, агент шёл по старому коридору: новый путь продолжается с общего полигона,
+        /// а пройденная часть старого коридора до него остаётся (как dtMergeCorridorStartMoved)
+        const int32_t corridorCount = pathCorridor.getPathCount();
+        const dtPolyRef* pCorridorPath = pathCorridor.getPath();
+        for (int32_t i = 0; i < corridorCount && !isApplied; ++i) {
+            for (SR_UTILS_NS::SizeType j = 0; j < polys.size(); ++j) {
+                if (polys[j] != pCorridorPath[i]) {
+                    continue;
+                }
+
+                auto&& mergedPath = m_pImpl->mergedPath;
+                mergedPath.clear();
+                for (int32_t k = 0; k < i; ++k) {
+                    mergedPath.push_back(pCorridorPath[k]);
+                }
+                for (SR_UTILS_NS::SizeType k = j; k < polys.size() && mergedPath.size() < static_cast<SR_UTILS_NS::SizeType>(SR_NAV_MAX_QUEUE_PATH_POLYS); ++k) {
+                    mergedPath.push_back(polys[k]);
+                }
+
+                pathCorridor.setCorridor(pRequest->info.end.coord, mergedPath.data(), static_cast<int32_t>(mergedPath.size()));
                 corridor.m_pImpl->hasPath = true;
                 isApplied = true;
                 break;
@@ -301,8 +351,9 @@ namespace SR_NAVIGATION_NS {
         if (!isApplied && !polys.empty()) {
             const SR_MATH_NS::FVector3 position = corridor.GetPosition();
             const float_t dx = position.x - pRequest->startPosition.x;
+            const float_t dy = position.y - pRequest->startPosition.y;
             const float_t dz = position.z - pRequest->startPosition.z;
-            if (dx * dx + dz * dz < 0.25f * 0.25f) {
+            if (dx * dx + dz * dz < 0.25f * 0.25f && SR_ABS(dy) < 0.5f) {
                 pathCorridor.reset(polys[0], pRequest->startPosition.coord);
                 pathCorridor.setCorridor(pRequest->info.end.coord, polys.data(), static_cast<int32_t>(polys.size()));
                 corridor.m_pImpl->hasPath = true;

@@ -72,6 +72,7 @@ namespace SR_CORE_NS {
 
         /// Тайлы, задевающие мировые границы, перестраиваются
         void MarkWorldDirty(const SR_MATH_NS::AABB& worldBounds);
+        void ReleaseAgent(NavAgent& agent);
 
         /// «Вверх» поверхности в мировой точке: у террейна - его GetUpDirection, без него - ось Y региона
         /// @method @evaluate
@@ -91,6 +92,8 @@ namespace SR_CORE_NS {
             int32_t tileZ = 0;
             float_t distance = 0.f;
             double_t lastBuildTime = -1.0;
+            double_t retryTime = 0.0;
+            uint32_t failures = 0;
             uint64_t lastAttemptFrame = 0;
             SR_UTILS_NS::Vector<uint64_t> debugLines;
             bool isInFlight = false;
@@ -225,6 +228,7 @@ namespace SR_CORE_NS {
         /// Типы областей, о которых уже предупредили
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_unknownAreas;
         bool m_isAvoidanceReady = false;
+        bool m_isActiveTurn = false;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
         uint64_t m_terrainRevision = 0;

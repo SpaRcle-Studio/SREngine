@@ -49,6 +49,8 @@ namespace SR_NAVIGATION_NS {
         SR_MATH_NS::FVector3 origin;
         int32_t tileX = 0;
         int32_t tileZ = 0;
+        /// полигонов и связей в тайле не больше (NavMeshParams::maxPolysPerTile); 0 - без ограничения
+        uint32_t maxPolys = 0;
     };
 
     /// Сборка тайла из геометрии. Потокобезопасна: не трогает ничего, кроме аргументов

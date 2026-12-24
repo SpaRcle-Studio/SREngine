@@ -54,9 +54,16 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::StringAtom m_areaType;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
+        /// Мировые концы и границы, по которым сетка собрана; сдвигаются с FloatingOrigin
+        SR_MATH_NS::FVector3 m_appliedStart;
+        SR_MATH_NS::FVector3 m_appliedEnd;
         SR_MATH_NS::AABB m_appliedBounds;
         bool m_hasAppliedBounds = false;
+        /// Трансформ изменился: сетка перестраивается, если сдвинулись концы
         bool m_isDirty = true;
+        /// Свойства изменились: сетка перестраивается всегда
+        bool m_isPropertiesDirty = true;
+        bool m_isTooLongWarned = false;
 
     };
 }

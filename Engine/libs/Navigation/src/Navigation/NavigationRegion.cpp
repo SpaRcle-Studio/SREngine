@@ -177,6 +177,7 @@ namespace SR_NAVIGATION_NS {
             auto&& agent = *m_agents[agentType];
             config.agentType = agent.info;
             config.origin = agent.navMesh.GetParams().origin;
+            config.maxPolys = agent.navMesh.GetParams().maxPolysPerTile;
         }
 
         config.notWalkableAreaMask = m_notWalkableAreaMask;
@@ -192,8 +193,9 @@ namespace SR_NAVIGATION_NS {
             return 0;
         }
 
+        /// Счётчик общий на регион: у тайла, выгруженного и загруженного снова, ревизии не повторяются
         auto&& state = m_agents[agentType]->tiles[GetTileKey(tileX, tileZ)];
-        ++state.revision;
+        state.revision = ++m_revisionCounter;
         return state.revision;
     }
 
@@ -230,7 +232,13 @@ namespace SR_NAVIGATION_NS {
         }
 
         auto&& agent = *m_agents[agentType];
-        auto&& state = agent.tiles[GetTileKey(tileX, tileZ)];
+
+        /// Тайл выгрузили, пока шла сборка: результат не применяется
+        auto&& pIt = agent.tiles.find(GetTileKey(tileX, tileZ));
+        if (pIt == agent.tiles.end()) {
+            return false;
+        }
+        auto&& state = pIt->second;
 
         if (revision < state.appliedRevision) {
             return state.appliedRevision >= state.revision;
@@ -238,6 +246,7 @@ namespace SR_NAVIGATION_NS {
 
         agent.navMesh.RemoveTile(tileX, tileZ);
         if (!data.IsEmpty() && !agent.navMesh.SetTile(std::move(data))) {
+            SR_ERROR("NavigationRegion::ApplyTile() : failed to add tile ({}, {}) of agent type '{}'!", tileX, tileZ, agent.info.name);
             return false;
         }
 

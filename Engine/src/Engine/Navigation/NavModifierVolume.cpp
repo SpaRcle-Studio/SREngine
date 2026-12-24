@@ -28,7 +28,7 @@ namespace SR_CORE_NS {
     }
 
     void NavModifierVolume::OnMatrixDirty() {
-        MarkChanged();
+        m_isDirty = true;
         Super::OnMatrixDirty();
     }
 
@@ -38,6 +38,9 @@ namespace SR_CORE_NS {
         if (m_hasAppliedBounds) {
             m_appliedBounds.min -= delta;
             m_appliedBounds.max -= delta;
+            for (auto&& corner : m_appliedCorners) {
+                corner -= delta;
+            }
         }
     }
 
@@ -79,7 +82,8 @@ namespace SR_CORE_NS {
     }
 
     void NavModifierVolume::MarkChanged() {
-        m_isDirty = true;
+        m_isPropertiesDirty = true;
+        m_isDefaultAreaWarned = false;
     }
 
     void NavModifierVolume::Register() {
@@ -107,6 +111,6 @@ namespace SR_CORE_NS {
 
         m_pRegisteredScene->UnregisterActiveComponent(this);
         m_pRegisteredScene = nullptr;
-        m_isDirty = true;
+        m_isPropertiesDirty = true;
     }
 }

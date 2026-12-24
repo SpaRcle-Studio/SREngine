@@ -55,10 +55,16 @@ namespace SR_CORE_NS {
         bool m_isPassable = true;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
+        /// Мировые углы и границы, по которым сетка собрана; сдвигаются с FloatingOrigin
+        std::array<SR_MATH_NS::FVector3, 8> m_appliedCorners;
         SR_MATH_NS::AABB m_appliedBounds;
         bool m_hasAppliedBounds = false;
+        /// Трансформ изменился: сетка перестраивается, если изменились углы
         bool m_isDirty = true;
+        /// Свойства изменились: сетка перестраивается всегда
+        bool m_isPropertiesDirty = true;
         bool m_isPassableDirty = false;
+        bool m_isDefaultAreaWarned = false;
 
     };
 }

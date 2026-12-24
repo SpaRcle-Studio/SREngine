@@ -74,6 +74,7 @@ namespace SR_PTYPES_NS {
         void Update(float_t dt) override;
         void OnDetached() override;
         void OnMatrixDirty() override;
+        void OnOriginShifted(const SR_MATH_NS::FVector3& delta) override;
 
         void OnDisable() override;
         void OnEnable() override;
@@ -172,6 +173,8 @@ namespace SR_PTYPES_NS {
         SR_MATH_NS::AABB m_staticBounds;
         bool m_hasStaticBounds = false;
         bool m_isStaticBoundsDirty = true;
+        /// Границы сдвинуты вместе с началом координат: совпавшие с ними новые границы в журнал не пишутся
+        bool m_isOriginShifted = false;
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
 
     protected:
