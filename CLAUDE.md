@@ -89,6 +89,7 @@
 - рендер: очередь, буферы, пайплайн, G-buffer, частицы, пост-эффекты — [.claude/docs/Render.md](.claude/docs/Render.md);
 - форма мира, небо, атмосфера, облака, туман, свет, небесные тела — [.claude/docs/Sky.md](.claude/docs/Sky.md);
 - физика — [.claude/docs/Physics.md](.claude/docs/Physics.md);
+- навигация ботов (модуль Navigation, Recast/Detour, тайлы, запросы) — [.claude/docs/Navigation.md](.claude/docs/Navigation.md);
 - анимации: Animator, граф, стейт-машина, клипы, позы, ретаргет — [.claude/docs/Animation.md](.claude/docs/Animation.md);
 - визуальные скрипты Flux: граф, компилятор, рантайм, редактор — [.claude/docs/Flux.md](.claude/docs/Flux.md);
 - игровые проекты (`.srproject`, граница движок/игра, сеть) — [.claude/docs/GameProjects.md](.claude/docs/GameProjects.md), скрипты AngelScript — [.claude/docs/Scripting.md](.claude/docs/Scripting.md);

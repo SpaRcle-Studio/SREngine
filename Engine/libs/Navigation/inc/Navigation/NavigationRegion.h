@@ -1,0 +1,88 @@
+//
+// Created by Monika on 24.12.2026.
+//
+
+#ifndef SR_ENGINE_NAVIGATION_NAVIGATION_REGION_H
+#define SR_ENGINE_NAVIGATION_NAVIGATION_REGION_H
+
+#include <Navigation/NavMesh.h>
+#include <Navigation/NavMeshQuery.h>
+#include <Navigation/NavTileBuilder.h>
+
+#include <Utils/Types/FlatHashMap.h>
+
+namespace SR_NAVIGATION_NS {
+    /// Область навигации со своим якорем: внутри неё всё в локальных координатах якоря (Y - его «вверх»), у каждого типа агента
+    /// своя сетка тайлов. Запросы принимают и возвращают точки в пространстве якоря (мир или террейн).
+    /// Тайл получает ревизию при каждой пометке грязным; результат сборки старой ревизии применяется, но тайл остаётся грязным.
+    /// Тайлы и запросы - только из одного потока; сборка тайла (NavTileBuilder) - в любом
+    class SR_NAVIGATION_DLL_API NavigationRegion final : public SR_UTILS_NS::NonCopyable {
+    public:
+        ~NavigationRegion() override;
+
+    public:
+        /// Типы - как в NavigationSettings: индекс типа агента и области в запросах - индекс в этих списках
+        bool Init(const SR_UTILS_NS::Vector<NavAgentTypeInfo>& agentTypes, const SR_UTILS_NS::Vector<NavAreaTypeInfo>& areaTypes,
+            const SR_MATH_NS::FVector3& anchorPosition, const SR_MATH_NS::Quaternion& anchorRotation, uint32_t maxTiles = 1024);
+        void Clear();
+
+        SR_NODISCARD bool IsValid() const noexcept { return !m_agents.empty(); }
+        SR_NODISCARD uint32_t GetAgentTypeCount() const noexcept { return static_cast<uint32_t>(m_agents.size()); }
+        /// SR_ID_INVALID - типа нет
+        SR_NODISCARD int32_t FindAgentType(SR_UTILS_NS::StringAtom name) const;
+        SR_NODISCARD const NavAgentTypeInfo& GetAgentType(uint32_t agentType) const;
+        SR_NODISCARD const NavMesh& GetNavMesh(uint32_t agentType) const;
+
+        SR_NODISCARD const SR_MATH_NS::FVector3& GetAnchorPosition() const noexcept { return m_anchorPosition; }
+        SR_NODISCARD const SR_MATH_NS::Quaternion& GetAnchorRotation() const noexcept { return m_anchorRotation; }
+        /// Сдвиг пространства якоря (начало координат мира): данные тайлов локальные и не перестраиваются
+        void SetAnchorPosition(const SR_MATH_NS::FVector3& position) noexcept { m_anchorPosition = position; }
+
+        SR_NODISCARD SR_MATH_NS::FVector3 ToLocal(const SR_MATH_NS::FVector3& position) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 ToWorld(const SR_MATH_NS::FVector3& localPosition) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 ToWorldDirection(const SR_MATH_NS::FVector3& localDirection) const;
+
+        void GetTileCoord(uint32_t agentType, const SR_MATH_NS::FVector3& position, int32_t& tileX, int32_t& tileZ) const;
+        /// Конфигурация сборки; вход сборки - в локальных координатах (ToLocal)
+        SR_NODISCARD NavTileBuildConfig GetBuildConfig(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
+
+        /// Новая ревизия тайла, её передают в ApplyTile вместе с результатом сборки
+        uint64_t MarkTileDirty(uint32_t agentType, int32_t tileX, int32_t tileZ);
+        SR_NODISCARD bool IsTileDirty(uint32_t agentType, int32_t tileX, int32_t tileZ) const;
+        /// false - пока шла сборка, тайл снова пометили грязным (или пришёл результат старше применённого)
+        bool ApplyTile(uint32_t agentType, int32_t tileX, int32_t tileZ, uint64_t revision, NavTileData&& data);
+        void RemoveTile(uint32_t agentType, int32_t tileX, int32_t tileZ);
+
+        bool FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavPath& path) const;
+        SR_NODISCARD bool FindNearestPoint(uint32_t agentType, const SR_MATH_NS::FVector3& point, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
+        SR_NODISCARD bool Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavRaycastHit& hit) const;
+        SR_NODISCARD bool FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
+
+    private:
+        struct TileState {
+            uint64_t revision = 0;
+            uint64_t appliedRevision = 0;
+        };
+
+        struct AgentData {
+            NavAgentTypeInfo info;
+            NavMesh navMesh;
+            NavMeshQuery query;
+            SR_HTYPES_NS::FlatHashMap<uint64_t, TileState> tiles;
+        };
+
+        SR_NODISCARD static uint64_t GetTileKey(int32_t tileX, int32_t tileZ) noexcept;
+        SR_NODISCARD bool IsValidAgentType(uint32_t agentType) const;
+
+    private:
+        SR_UTILS_NS::Vector<AgentData*> m_agents;
+        SR_MATH_NS::FVector3 m_anchorPosition;
+        SR_MATH_NS::Quaternion m_anchorRotation = SR_MATH_NS::Quaternion::Identity();
+        SR_MATH_NS::Quaternion m_anchorInverseRotation = SR_MATH_NS::Quaternion::Identity();
+        uint16_t m_notWalkableAreaMask = 0;
+        uint8_t m_defaultArea = 0;
+
+    };
+}
+
+#endif //SR_ENGINE_NAVIGATION_NAVIGATION_REGION_H

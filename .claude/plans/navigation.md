@@ -8,7 +8,10 @@
   - сделано: сабмодуль (форк `SpaRcle-Studio/recastnavigation`, релиз v1.6.0), модуль, регистрация по таблице, `NavigationSettings` и `Navigation.sras`, `NavMesh`, `NavigationTest`;
   - проверено: собираются Debug (DLL) и release-monolithic, юнит-тесты 30/30;
   - не проверено: `SR_NAVIGATION_USE_RECAST=OFF` (нужна папка сборки с этой опцией), CI Linux/Emscripten/Android, проект с `enableCppScripts`.
-- Этап 1 не зависит от террейна и сцены, его можно вести параллельно с подготовкой событий террейна для этапа 2.
+- Этап 1 сделан (24.12.2026), не закоммичен:
+  - сделано: `NavTypes`, `NavTileInput`, `NavTileBuilder`, тайлы в `NavMesh`, `NavMeshQuery`, `NavigationRegion` (якорь, типы агентов, ревизии), тесты из приёмки этапа в `NavigationTest`, заметки [.claude/docs/Navigation.md](../docs/Navigation.md);
+  - проверено: Debug собирается, юнит-тесты 30/30;
+  - перенесено в этап 2: `INavigationBackend` (первый потребитель — `NavigationSystem`) и очередь сборки в рабочих потоках (`NavTileBuilder` уже потокобезопасен).
 - Обновляй этот раздел после каждого этапа: что сделано (коммиты), что проверено, что осталось.
 
 ## Решено (пользователь, 24.12.2026)

@@ -4,8 +4,10 @@
 
 #include <Engine/Tests/NavigationTests.h>
 
+#include <Navigation/NavigationRegion.h>
 #include <Navigation/NavigationSettings.h>
 #include <Navigation/NavMesh.h>
+#include <Navigation/NavTileBuilder.h>
 
 #include <Utils/Debug.h>
 #include <Utils/Resources/ResourceManager.h>
@@ -13,11 +15,27 @@
 #include <Codegen/NavigationTests.generated.hpp>
 
 namespace SR_CORE_NS::Tests {
+    static constexpr uint32_t SR_NAV_TEST_SMALL_AGENT = 0;
+    static constexpr uint32_t SR_NAV_TEST_BIG_AGENT = 1;
+    static constexpr uint8_t SR_NAV_TEST_WATER_AREA = 1;
+    static constexpr uint8_t SR_NAV_TEST_BLOCKED_AREA = 2;
+
     SR_UTILS_NS::TestExecutionResult NavigationTest::Run() {
         SR_TRACY_ZONE;
 
         bool isSuccess = TestSettings();
         isSuccess = TestNavMesh() && isSuccess;
+
+        if (SR_NAVIGATION_NS::NavMesh::IsSupported()) {
+            isSuccess = TestPaths() && isSuccess;
+            isSuccess = TestSlopesAndFloors() && isSuccess;
+            isSuccess = TestAgentSizes() && isSuccess;
+            isSuccess = TestAreas() && isSuccess;
+            isSuccess = TestRebuild() && isSuccess;
+            isSuccess = TestRotatedAnchor() && isSuccess;
+            isSuccess = TestQueries() && isSuccess;
+        }
+
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
     }
 
@@ -43,6 +61,14 @@ namespace SR_CORE_NS::Tests {
 
         if (pSettings->FindAgentType("Missing")) {
             SR_ERROR("NavigationTest::TestSettings() : unknown agent type is found!");
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (SR_NAVIGATION_NS::NavMesh::IsSupported() &&
+            !region.Init(pSettings->agentTypes, pSettings->areaTypes, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity()))
+        {
+            SR_ERROR("NavigationTest::TestSettings() : failed to create a region from the engine settings!");
             return false;
         }
 
@@ -93,5 +119,499 @@ namespace SR_CORE_NS::Tests {
 
         navMesh.Clear();
         return !navMesh.IsValid();
+    }
+
+    bool NavigationTest::TestPaths() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        if (region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).GetTileCount() < 9) {
+            SR_ERROR("NavigationTest::TestPaths() : plane must cover at least 9 tiles, built: {}!", region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).GetTileCount());
+            return false;
+        }
+
+        const SR_MATH_NS::FVector3 start(-10.f, 0.f, -10.f);
+        const SR_MATH_NS::FVector3 target(10.f, 0.f, 10.f);
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Complete ||
+            (path.points.back().position - target).Length() > 0.3f || GetPathLength(path) > (target - start).Length() + 0.5f)
+        {
+            SR_ERROR("NavigationTest::TestPaths() : no straight path across plane tiles! Points: {}, length: {}", path.points.size(), GetPathLength(path));
+            return false;
+        }
+
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.25f, 1.f, 8.f), SR_MATH_NS::Quaternion::Identity());
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-6.f, 0.f, 0.f), SR_MATH_NS::FVector3(6.f, 0.f, 0.f), filter, path) ||
+            path.status != SR_NAVIGATION_NS::NavPathStatus::Complete || GetPathLength(path) < 19.f)
+        {
+            SR_ERROR("NavigationTest::TestPaths() : path does not go around the wall! Status: {}, length: {}", static_cast<int32_t>(path.status), GetPathLength(path));
+            return false;
+        }
+
+        const SR_MATH_NS::FVector3 pitCenter(6.f, 0.f, -6.f);
+        input.AddBox(pitCenter + SR_MATH_NS::FVector3(2.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.25f, 1.f, 2.25f), SR_MATH_NS::Quaternion::Identity());
+        input.AddBox(pitCenter + SR_MATH_NS::FVector3(-2.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.25f, 1.f, 2.25f), SR_MATH_NS::Quaternion::Identity());
+        input.AddBox(pitCenter + SR_MATH_NS::FVector3(0.f, 1.f, 2.f), SR_MATH_NS::FVector3(2.25f, 1.f, 0.25f), SR_MATH_NS::Quaternion::Identity());
+        input.AddBox(pitCenter + SR_MATH_NS::FVector3(0.f, 1.f, -2.f), SR_MATH_NS::FVector3(2.25f, 1.f, 0.25f), SR_MATH_NS::Quaternion::Identity());
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-6.f, 0.f, -6.f), pitCenter, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Partial) {
+            SR_ERROR("NavigationTest::TestPaths() : path into a closed enclosure must be partial! Status: {}", static_cast<int32_t>(path.status));
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestSlopesAndFloors() const {
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+
+        const SR_MATH_NS::FVector3 platformTop(7.f, 2.f, 0.f);
+
+        for (const bool isSteep : { false, true }) {
+            SR_NAVIGATION_NS::NavigationRegion region;
+            if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+                return false;
+            }
+
+            SR_NAVIGATION_NS::NavTileInput input;
+            AddPlane(input, 12.f, 0.f);
+            input.AddBox(SR_MATH_NS::FVector3(7.f, 1.f, 0.f), SR_MATH_NS::FVector3(3.f, 1.f, 3.f), SR_MATH_NS::Quaternion::Identity());
+
+            // пологий пандус - 27 градусов, крутой - 76: Recast проходит склон как ступени, пока подъём на клетку не больше maxClimb
+            const float_t rampStart = isSteep ? 3.5f : 0.f;
+            const std::array<SR_MATH_NS::FVector3, 4> rampVertices = {
+                SR_MATH_NS::FVector3(rampStart, 0.f, -2.f), SR_MATH_NS::FVector3(rampStart, 0.f, 2.f),
+                SR_MATH_NS::FVector3(4.f, 2.f, 2.f), SR_MATH_NS::FVector3(4.f, 2.f, -2.f)
+            };
+            static constexpr std::array<int32_t, 6> rampIndices = { 0, 1, 2, 0, 2, 3 };
+            input.AddTriangles(rampVertices, rampIndices);
+
+            if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+                return false;
+            }
+
+            if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-8.f, 0.f, 0.f), platformTop, filter, path)) {
+                SR_ERROR("NavigationTest::TestSlopesAndFloors() : no path towards the platform!");
+                return false;
+            }
+
+            const auto expectedStatus = isSteep ? SR_NAVIGATION_NS::NavPathStatus::Partial : SR_NAVIGATION_NS::NavPathStatus::Complete;
+            if (path.status != expectedStatus) {
+                SR_ERROR("NavigationTest::TestSlopesAndFloors() : {} ramp gives path status {}!", isSteep ? "steep" : "gentle", static_cast<int32_t>(path.status));
+                return false;
+            }
+        }
+
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 3.f, 0.f), SR_MATH_NS::FVector3(4.f, 0.25f, 4.f), SR_MATH_NS::Quaternion::Identity());
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        SR_MATH_NS::FVector3 lower;
+        SR_MATH_NS::FVector3 upper;
+        if (!region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(1.f, 0.3f, 1.f), filter, lower) ||
+            !region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(1.f, 3.5f, 1.f), filter, upper) ||
+            SR_ABS(lower.y) > 0.3f || SR_ABS(upper.y - 3.25f) > 0.3f)
+        {
+            SR_ERROR("NavigationTest::TestSlopesAndFloors() : floors under and on the slab are not found! Lower: {}, upper: {}", lower.y, upper.y);
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestAgentSizes() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        // стена через всю плоскость с проходом 1.2 м: мелкому агенту (диаметр 0.6 м) хватает, крупному (2 м) - нет
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, -6.6f), SR_MATH_NS::FVector3(0.25f, 1.f, 6.f), SR_MATH_NS::Quaternion::Identity());
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, 6.6f), SR_MATH_NS::FVector3(0.25f, 1.f, 6.f), SR_MATH_NS::Quaternion::Identity());
+
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input) || !BuildTiles(region, SR_NAV_TEST_BIG_AGENT, input)) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+        const SR_MATH_NS::FVector3 start(-6.f, 0.f, 3.f);
+        const SR_MATH_NS::FVector3 target(6.f, 0.f, 3.f);
+
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Complete) {
+            SR_ERROR("NavigationTest::TestAgentSizes() : small agent does not pass the gap! Status: {}", static_cast<int32_t>(path.status));
+            return false;
+        }
+
+        if (!region.FindPath(SR_NAV_TEST_BIG_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Partial) {
+            SR_ERROR("NavigationTest::TestAgentSizes() : big agent passes the gap narrower than itself! Status: {}", static_cast<int32_t>(path.status));
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestAreas() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        auto&& makeStrip = [](float_t minX, float_t maxX, float_t halfDepth, uint8_t area) {
+            SR_NAVIGATION_NS::NavConvexVolume volume;
+            volume.points.emplace_back(minX, 0.f, -halfDepth);
+            volume.points.emplace_back(minX, 0.f, halfDepth);
+            volume.points.emplace_back(maxX, 0.f, halfDepth);
+            volume.points.emplace_back(maxX, 0.f, -halfDepth);
+            volume.minY = -1.f;
+            volume.maxY = 1.f;
+            volume.area = area;
+            return volume;
+        };
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddVolume(makeStrip(-1.f, 1.f, 4.f, SR_NAV_TEST_WATER_AREA));
+        input.AddVolume(makeStrip(-1.f, 1.f, 12.f, SR_NAV_TEST_BLOCKED_AREA));
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        // объём «не ходить» лёг поверх воды: прохода нет нигде
+        SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+        const SR_MATH_NS::FVector3 start(-6.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 target(6.f, 0.f, 0.f);
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Partial) {
+            SR_ERROR("NavigationTest::TestAreas() : path crosses a not walkable area! Status: {}", static_cast<int32_t>(path.status));
+            return false;
+        }
+
+        input.Clear();
+        AddPlane(input, 12.f, 0.f);
+        input.AddVolume(makeStrip(-1.f, 1.f, 4.f, SR_NAV_TEST_WATER_AREA));
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        auto&& hasWater = [](const SR_NAVIGATION_NS::NavPath& navPath) {
+            for (auto&& point : navPath.points) {
+                if (point.area == SR_NAV_TEST_WATER_AREA) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Complete || hasWater(path)) {
+            SR_ERROR("NavigationTest::TestAreas() : path must go around the expensive water! Status: {}, length: {}", static_cast<int32_t>(path.status), GetPathLength(path));
+            return false;
+        }
+
+        filter.areaCosts[SR_NAV_TEST_WATER_AREA] = 0.1f;
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Complete || !hasWater(path)) {
+            SR_ERROR("NavigationTest::TestAreas() : path must cross the cheap water! Status: {}, length: {}", static_cast<int32_t>(path.status), GetPathLength(path));
+            return false;
+        }
+
+        filter.areaCosts[SR_NAV_TEST_WATER_AREA] = 1.f;
+        filter.areaMask = static_cast<uint16_t>(~(1u << SR_NAV_TEST_WATER_AREA));
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || hasWater(path)) {
+            SR_ERROR("NavigationTest::TestAreas() : path crosses water excluded by the filter!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestRebuild() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+        const SR_MATH_NS::FVector3 start(-3.f, 0.f, 1.f);
+        const SR_MATH_NS::FVector3 target(3.f, 0.f, 1.f);
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input) || !region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || GetPathLength(path) > 6.5f) {
+            SR_ERROR("NavigationTest::TestRebuild() : no straight path before the rebuild! Length: {}", GetPathLength(path));
+            return false;
+        }
+
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, 1.f), SR_MATH_NS::FVector3(0.25f, 1.f, 4.f), SR_MATH_NS::Quaternion::Identity());
+
+        int32_t tileX = 0;
+        int32_t tileZ = 0;
+        region.GetTileCoord(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(0.1f, 0.f, 1.f), tileX, tileZ);
+
+        // сборка, начатая до второй правки, применяется, но тайл остаётся грязным
+        const uint64_t firstRevision = region.MarkTileDirty(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ);
+        SR_NAVIGATION_NS::NavTileData firstData;
+        if (!SR_NAVIGATION_NS::NavTileBuilder::Build(region.GetBuildConfig(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ), input, firstData)) {
+            return false;
+        }
+
+        const uint64_t secondRevision = region.MarkTileDirty(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ);
+        if (region.ApplyTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ, firstRevision, std::move(firstData)) || !region.IsTileDirty(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ)) {
+            SR_ERROR("NavigationTest::TestRebuild() : outdated build leaves the tile clean!");
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavTileData secondData;
+        if (!SR_NAVIGATION_NS::NavTileBuilder::Build(region.GetBuildConfig(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ), input, secondData) ||
+            !region.ApplyTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ, secondRevision, std::move(secondData)) ||
+            region.IsTileDirty(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ))
+        {
+            SR_ERROR("NavigationTest::TestRebuild() : current build does not clean the tile!");
+            return false;
+        }
+
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input) || !region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) ||
+            path.status != SR_NAVIGATION_NS::NavPathStatus::Complete || GetPathLength(path) < 8.f)
+        {
+            SR_ERROR("NavigationTest::TestRebuild() : path does not change after the wall is added! Status: {}, length: {}", static_cast<int32_t>(path.status), GetPathLength(path));
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestRotatedAnchor() const {
+        // стена несимметрична: обход с одной стороны короче, иначе погрешность выбирает сторону случайно
+        SR_NAVIGATION_NS::NavTileInput localInput;
+        AddPlane(localInput, 12.f, 0.f);
+        localInput.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, -2.f), SR_MATH_NS::FVector3(0.25f, 1.f, 8.f), SR_MATH_NS::Quaternion::Identity());
+
+        const SR_MATH_NS::FVector3 localStart(-6.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 localTarget(6.f, 0.f, 0.f);
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+
+        SR_NAVIGATION_NS::NavigationRegion flatRegion;
+        SR_NAVIGATION_NS::NavPath flatPath;
+        if (!CreateRegion(flatRegion, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity()) || !BuildTiles(flatRegion, SR_NAV_TEST_SMALL_AGENT, localInput) ||
+            !flatRegion.FindPath(SR_NAV_TEST_SMALL_AGENT, localStart, localTarget, filter, flatPath))
+        {
+            SR_ERROR("NavigationTest::TestRotatedAnchor() : no path in the region without rotation!");
+            return false;
+        }
+
+        // та же геометрия на наклонённой поверхности вдали от начала координат, как касательная плоскость к сфере
+        const SR_MATH_NS::FVector3 anchorPosition(1000.f, 200.f, -500.f);
+        const SR_MATH_NS::Quaternion anchorRotation = SR_MATH_NS::Quaternion::Identity().RotateX(35.f).RotateZ(-20.f);
+
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, anchorPosition, anchorRotation)) {
+            return false;
+        }
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> worldVertices;
+        for (auto&& vertex : localInput.GetVertices()) {
+            worldVertices.push_back(anchorPosition + anchorRotation * vertex);
+        }
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> regionVertices;
+        for (auto&& vertex : worldVertices) {
+            regionVertices.push_back(region.ToLocal(vertex));
+        }
+
+        SR_NAVIGATION_NS::NavTileInput regionInput;
+        regionInput.AddTriangles(
+            std::span<const SR_MATH_NS::FVector3>(regionVertices.data(), regionVertices.size()),
+            std::span<const int32_t>(localInput.GetIndices().data(), localInput.GetIndices().size())
+        );
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, regionInput)) {
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavPath path;
+        if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, anchorPosition + anchorRotation * localStart, anchorPosition + anchorRotation * localTarget, filter, path) ||
+            path.status != flatPath.status || path.points.size() != flatPath.points.size())
+        {
+            SR_ERROR("NavigationTest::TestRotatedAnchor() : rotated region gives another path! Points: {} instead of {}", path.points.size(), flatPath.points.size());
+            return false;
+        }
+
+        for (SR_UTILS_NS::SizeType i = 0; i < path.points.size(); ++i) {
+            const SR_MATH_NS::FVector3 expected = anchorPosition + anchorRotation * flatPath.points[i].position;
+            if ((path.points[i].position - expected).Length() > 0.1f) {
+                SR_ERROR("NavigationTest::TestRotatedAnchor() : point {} differs by {} m!", i, (path.points[i].position - expected).Length());
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestQueries() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.25f, 1.f, 4.f), SR_MATH_NS::Quaternion::Identity());
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavRaycastHit hit;
+
+        if (!region.Raycast(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-5.f, 0.f, 0.f), SR_MATH_NS::FVector3(5.f, 0.f, 0.f), filter, hit) || !hit.isHit || hit.position.x > 0.f) {
+            SR_ERROR("NavigationTest::TestQueries() : ray through the wall does not hit it! Hit: {}, x: {}", hit.isHit, hit.position.x);
+            return false;
+        }
+
+        if (!region.Raycast(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(-5.f, 0.f, 6.f), SR_MATH_NS::FVector3(5.f, 0.f, 6.f), filter, hit) || hit.isHit) {
+            SR_ERROR("NavigationTest::TestQueries() : ray past the wall hits something at x {}!", hit.position.x);
+            return false;
+        }
+
+        const SR_MATH_NS::FVector3 center(-6.f, 0.f, 0.f);
+        for (int32_t i = 0; i < 32; ++i) {
+            SR_MATH_NS::FVector3 point;
+            if (!region.FindRandomPoint(SR_NAV_TEST_SMALL_AGENT, center, 3.f, filter, point)) {
+                SR_ERROR("NavigationTest::TestQueries() : random point is not found!");
+                return false;
+            }
+
+            // Detour не ограничивает точку кругом, круг ограничивает только перебираемые полигоны
+            SR_MATH_NS::FVector3 nearest;
+            if (!region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, point, filter, nearest) || (nearest - point).Length() > 0.1f) {
+                SR_ERROR("NavigationTest::TestQueries() : random point is off the mesh! Distance to the mesh: {}", (nearest - point).Length());
+                return false;
+            }
+        }
+
+        SR_MATH_NS::FVector3 nearest;
+        if (region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(50.f, 0.f, 50.f), filter, nearest)) {
+            SR_ERROR("NavigationTest::TestQueries() : point far outside the mesh has a nearest point!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::CreateRegion(SR_NAVIGATION_NS::NavigationRegion& region, const SR_MATH_NS::FVector3& anchorPosition, const SR_MATH_NS::Quaternion& anchorRotation) {
+        SR_UTILS_NS::Vector<SR_NAVIGATION_NS::NavAgentTypeInfo> agentTypes;
+
+        auto&& small = agentTypes.emplace_back();
+        small.name = "Small";
+        small.radius = 0.3f;
+        small.height = 1.8f;
+        small.maxClimb = 0.4f;
+        small.maxSlope = 45.f;
+        small.cellSize = 0.15f;
+        small.cellHeight = 0.1f;
+        small.tileSize = 8.f;
+
+        auto&& big = agentTypes.emplace_back();
+        big.name = "Big";
+        big.radius = 1.f;
+        big.height = 2.f;
+        big.maxClimb = 0.4f;
+        big.maxSlope = 45.f;
+        big.cellSize = 0.25f;
+        big.cellHeight = 0.1f;
+        big.tileSize = 8.f;
+
+        SR_UTILS_NS::Vector<SR_NAVIGATION_NS::NavAreaTypeInfo> areaTypes;
+        areaTypes.emplace_back().name = "Ground";
+
+        auto&& water = areaTypes.emplace_back();
+        water.name = "Water";
+        water.cost = 10.f;
+
+        auto&& blocked = areaTypes.emplace_back();
+        blocked.name = "NotWalkable";
+        blocked.notWalkable = true;
+
+        if (!region.Init(agentTypes, areaTypes, anchorPosition, anchorRotation)) {
+            SR_ERROR("NavigationTest::CreateRegion() : failed to create a region!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::BuildTiles(SR_NAVIGATION_NS::NavigationRegion& region, uint32_t agentType, const SR_NAVIGATION_NS::NavTileInput& input) {
+        const SR_MATH_NS::AABB bounds = input.GetBounds();
+        auto&& navMesh = region.GetNavMesh(agentType);
+
+        int32_t minX = 0;
+        int32_t minZ = 0;
+        int32_t maxX = 0;
+        int32_t maxZ = 0;
+        navMesh.GetTileCoord(bounds.min, minX, minZ);
+        navMesh.GetTileCoord(bounds.max, maxX, maxZ);
+
+        for (int32_t tileX = minX - 1; tileX <= maxX + 1; ++tileX) {
+            for (int32_t tileZ = minZ - 1; tileZ <= maxZ + 1; ++tileZ) {
+                const uint64_t revision = region.MarkTileDirty(agentType, tileX, tileZ);
+
+                SR_NAVIGATION_NS::NavTileData data;
+                if (!SR_NAVIGATION_NS::NavTileBuilder::Build(region.GetBuildConfig(agentType, tileX, tileZ), input, data)) {
+                    SR_ERROR("NavigationTest::BuildTiles() : failed to build tile ({}, {})!", tileX, tileZ);
+                    return false;
+                }
+
+                if (!region.ApplyTile(agentType, tileX, tileZ, revision, std::move(data))) {
+                    SR_ERROR("NavigationTest::BuildTiles() : failed to apply tile ({}, {})!", tileX, tileZ);
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    void NavigationTest::AddPlane(SR_NAVIGATION_NS::NavTileInput& input, float_t halfSize, float_t height) {
+        const std::array<SR_MATH_NS::FVector3, 4> vertices = {
+            SR_MATH_NS::FVector3(-halfSize, height, -halfSize), SR_MATH_NS::FVector3(-halfSize, height, halfSize),
+            SR_MATH_NS::FVector3(halfSize, height, halfSize), SR_MATH_NS::FVector3(halfSize, height, -halfSize)
+        };
+        static constexpr std::array<int32_t, 6> indices = { 0, 1, 2, 0, 2, 3 };
+        input.AddTriangles(vertices, indices);
+    }
+
+    float_t NavigationTest::GetPathLength(const SR_NAVIGATION_NS::NavPath& path) {
+        float_t length = 0.f;
+        for (SR_UTILS_NS::SizeType i = 1; i < path.points.size(); ++i) {
+            length += (path.points[i].position - path.points[i - 1].position).Length();
+        }
+        return length;
     }
 }

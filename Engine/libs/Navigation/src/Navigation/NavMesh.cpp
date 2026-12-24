@@ -3,19 +3,10 @@
 //
 
 #include <Navigation/NavMesh.h>
-
-#ifdef SR_NAVIGATION_USE_RECAST
-    #include <DetourNavMesh.h>
-    #include <DetourStatus.h>
-#endif
+#include <Navigation/NavTileBuilder.h>
+#include <Navigation/Recast/NavMeshImpl.h>
 
 namespace SR_NAVIGATION_NS {
-    struct NavMesh::Impl {
-    #ifdef SR_NAVIGATION_USE_RECAST
-        dtNavMesh* pNavMesh = nullptr;
-    #endif
-    };
-
     NavMesh::~NavMesh() {
         Clear();
     }
@@ -65,6 +56,7 @@ namespace SR_NAVIGATION_NS {
 
         m_pImpl = new Impl();
         m_pImpl->pNavMesh = pNavMesh;
+        m_params = params;
 
         return true;
     #else
@@ -86,6 +78,81 @@ namespace SR_NAVIGATION_NS {
         m_pImpl = nullptr;
     }
 
+    bool NavMesh::SetTile(NavTileData&& data) {
+        if (!m_pImpl) {
+            return false;
+        }
+
+        if (data.IsEmpty()) {
+            return true;
+        }
+
+    #ifdef SR_NAVIGATION_USE_RECAST
+        RemoveTile(data.GetTileX(), data.GetTileZ());
+
+        dtTileRef tileRef = 0;
+        const dtStatus status = m_pImpl->pNavMesh->addTile(data.m_pData, data.m_size, DT_TILE_FREE_DATA, 0, &tileRef);
+        if (dtStatusFailed(status)) {
+            SR_ERROR("NavMesh::SetTile() : failed to add tile ({}, {})! Status: {}, tiles: {} of {}",
+                data.GetTileX(), data.GetTileZ(), status, GetTileCount(), GetMaxTiles()
+            );
+            return false;
+        }
+
+        data.m_pData = nullptr;
+        data.m_size = 0;
+
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
+    bool NavMesh::RemoveTile(int32_t tileX, int32_t tileZ) {
+    #ifdef SR_NAVIGATION_USE_RECAST
+        if (!m_pImpl) {
+            return false;
+        }
+
+        const dtTileRef tileRef = m_pImpl->pNavMesh->getTileRefAt(tileX, tileZ, 0);
+        if (tileRef == 0) {
+            return false;
+        }
+
+        return dtStatusSucceed(m_pImpl->pNavMesh->removeTile(tileRef, nullptr, nullptr));
+    #else
+        return false;
+    #endif
+    }
+
+    bool NavMesh::HasTile(int32_t tileX, int32_t tileZ) const {
+    #ifdef SR_NAVIGATION_USE_RECAST
+        return m_pImpl && m_pImpl->pNavMesh->getTileAt(tileX, tileZ, 0) != nullptr;
+    #else
+        return false;
+    #endif
+    }
+
+    uint32_t NavMesh::GetTileCount() const {
+        uint32_t count = 0;
+
+    #ifdef SR_NAVIGATION_USE_RECAST
+        if (!m_pImpl) {
+            return 0;
+        }
+
+        const dtNavMesh& navMesh = *m_pImpl->pNavMesh;
+        for (int32_t i = 0; i < navMesh.getMaxTiles(); ++i) {
+            auto&& pTile = navMesh.getTile(i);
+            if (pTile && pTile->header) {
+                ++count;
+            }
+        }
+    #endif
+
+        return count;
+    }
+
     uint32_t NavMesh::GetMaxTiles() const {
     #ifdef SR_NAVIGATION_USE_RECAST
         if (m_pImpl) {
@@ -94,5 +161,10 @@ namespace SR_NAVIGATION_NS {
     #endif
 
         return 0;
+    }
+
+    void NavMesh::GetTileCoord(const SR_MATH_NS::FVector3& position, int32_t& tileX, int32_t& tileZ) const {
+        tileX = static_cast<int32_t>(std::floor((position.x - m_params.origin.x) / m_params.tileSize));
+        tileZ = static_cast<int32_t>(std::floor((position.z - m_params.origin.z) / m_params.tileSize));
     }
 }

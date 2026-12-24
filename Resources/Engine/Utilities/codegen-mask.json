@@ -19,6 +19,7 @@
     "Engine/libs/Audio/libs/",
     "Engine/libs/Physics/inc/Physics/Bullet/",
     "Engine/libs/Physics/inc/Physics/PhysX/",
+    "Engine/libs/Navigation/inc/Navigation/Recast/",
     "Engine/libs/Utils/inc/Utils/Network/Asio/",
     "Engine/libs/Utils/inc/Utils/Web/",
     "Engine/libs/Utils/inc/Utils/CommandManager/",
