@@ -51,12 +51,37 @@ namespace SR_CORE_NS {
         bool isEnabled = true;
     };
 
+    /// Цель агента в системе отсчёта сети (NetworkObject::SceneToFrame): по ней новый владелец продолжает путь
+    struct NavAgentNetworkTarget : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        /// @property
+        SR_UTILS_NS::StringAtom frame;
+        /// @property
+        double_t x = 0.0;
+        /// @property
+        double_t y = 0.0;
+        /// @property
+        double_t z = 0.0;
+        /// @property
+        int32_t forcedMode = -1;
+        /// Бит i - включён режим i, режимы после 32-го не передаются
+        /// @property
+        uint32_t enabledModes = 0xFFFFFFFF;
+        /// @property
+        bool hasDestination = false;
+    };
+
     /// Агент навигации: ищет путь в одном из своих режимов, ведёт объект по коридору и обходит других агентов и
     /// CharacterController сцены. С CharacterController на объекте двигает его сам (с гравитацией по «вверх» навигации),
     /// без него только считает желаемую скорость (GetDesiredVelocity) для скрипта.
     /// Путь ищется в каждом включённом режиме с готовой сеткой, берётся самый дешёвый: время пути по стоимости областей,
     /// умноженное на costMultiplier, плюс transitionCost для смены режима. Полный путь всегда лучше частичного.
-    /// Шаг агентов делает NavigationSystem сцены, только в игре
+    /// Шаг агентов делает NavigationSystem сцены, только в игре.
+    /// С NetworkObject на том же объекте агента считает только владелец (NetworkObject::IsMine), у остальных трансформ
+    /// приходит репликацией, а статус, режим и цель - реплицируемыми свойствами; события получает только владелец.
+    /// Новый владелец ищет путь к полученной цели сам. Цель, режимы и Stop задаёт владелец: у остальных они
+    /// заменятся следующим изменением владельца
     /// @category(World)
     class NavAgent : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
@@ -69,6 +94,7 @@ namespace SR_CORE_NS {
         void OnEnable() override;
         void OnDisable() override;
         void OnDestroy() override;
+        void OnOriginShifted(const SR_MATH_NS::FVector3& delta) override;
 
         /// @method
         void SetDestination(const SR_MATH_NS::FVector3& destination);
@@ -98,6 +124,9 @@ namespace SR_CORE_NS {
         /// Индекс режима в modes; -1 - режима нет
         /// @method @evaluate
         SR_NODISCARD int32_t GetCurrentMode() const noexcept { return m_currentMode; }
+        /// Агента считает этот процесс: на объекте нет NetworkObject или он свой
+        /// @method @evaluate
+        SR_NODISCARD bool IsSimulated() const;
 
     private:
         struct NeighborInfo {
@@ -109,7 +138,9 @@ namespace SR_CORE_NS {
             const void* pOwner = nullptr;
         };
 
-        /// Шаги NavigationSystem: путь и желаемая скорость, скорость с обходом, движение
+        /// Шаги NavigationSystem: смена владельца (false - агента считает другой участник), путь и желаемая скорость,
+        /// скорость с обходом, движение
+        bool UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region);
         void UpdatePath(NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt);
         void UpdateVelocity(SR_NAVIGATION_NS::NavAvoidance& avoidance, const SR_UTILS_NS::Vector<NeighborInfo>& neighbors, float_t dt);
         void ApplyMovement(const NavigationSystem& system, const SR_NAVIGATION_NS::NavigationRegion& region, float_t dt);
@@ -130,6 +161,8 @@ namespace SR_CORE_NS {
         void FinishSelection(SR_NAVIGATION_NS::NavigationRegion& region);
         void UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region);
         void SetStatus(NavAgentStatus status);
+        void UpdateNetworkTarget();
+        void ApplyNetworkTarget();
         /// OnNavigationArrived или OnNavigationFailed компонентам объекта
         void Notify(bool isArrived);
 
@@ -154,12 +187,14 @@ namespace SR_CORE_NS {
         /// @property @range(0.f, 100.f) @tooltip(Ускорение свободного падения для CharacterController, м/с²)
         float_t m_gravity = 9.81f;
 
-        /// @property @readOnly @dontSave
+        /// @property @readOnly @dontSave @replicated
         NavAgentStatus m_status = NavAgentStatus::Idle;
-        /// @property @readOnly @dontSave
+        /// @property @readOnly @dontSave @replicated
         int32_t m_currentMode = -1;
         /// @property @readOnly @dontSave
         float_t m_remainingDistance = -1.f;
+        /// @property @hidden @dontSave @replicated
+        NavAgentNetworkTarget m_networkTarget;
 
     private:
         SR_NAVIGATION_NS::NavCorridor m_corridor;
@@ -193,6 +228,7 @@ namespace SR_CORE_NS {
         SR_NAVIGATION_NS::NavPathStatus m_pathStatus = SR_NAVIGATION_NS::NavPathStatus::NotFound;
 
         bool m_hasDestination = false;
+        bool m_isSimulated = true;
         bool m_isDestinationDirty = false;
         bool m_isOnMesh = false;
         bool m_isCorridorReady = false;

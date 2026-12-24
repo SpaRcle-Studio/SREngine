@@ -1,0 +1,34 @@
+sra format
+use tabs: true
+use numeric depth: false
+-r:Root
+	-v:entityId
+		-i:7731000000000009100
+	-o:logic
+		-v:type
+			-s:ScenePrefabLogic
+		-o:ptr
+	-o:info
+		-v:type
+			-s:GameObject
+	-o:data
+		-v:entityId
+			-i:7731000000000009101
+		-a:components
+			-k:i
+				-o:d
+					-v:type
+						-s:NetworkObject
+					-o:ptr
+						-v:entityId
+							-i:7731000000000009102
+						-v:prefab
+							-s:Engine/ModuleTests/Navigation/Observer.prefab
+						-v:isObserver
+							-b:true
+		-v:name
+			-s:Observer
+		-o:transform
+			-v:type
+				-s:Transform3D
+			-o:ptr

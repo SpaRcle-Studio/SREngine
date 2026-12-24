@@ -332,20 +332,26 @@ namespace SR_CORE_NS {
             pose.angularVelocity = SR_MATH_NS::FVector3();
         }
 
+        /// У опорного тела оси сцены - оси тела: поворот передается как есть
+        SceneToFrame(pScene, position, pose.frame, pose.position);
+
+        return true;
+    }
+
+    void NetworkObject::SceneToFrame(SR_WORLD_NS::Scene* pScene, const SR_MATH_NS::FVector3& position, SR_UTILS_NS::StringAtom& frame,
+        SR_MATH_NS::Vector3<double_t>& point
+    ) {
         auto&& pSystem = SR_UTILS_NS::CelestialSystem::Find(pScene);
         if (auto&& pReference = pSystem ? pSystem->GetReferenceBody() : nullptr) {
             if (auto&& pReferenceObject = pReference->GetGameObject()) {
-                /// У опорного тела оси сцены - оси тела: поворот передается как есть
-                pose.frame = pReferenceObject->GetName();
-                pose.position = pSystem->SceneToBody(pReference, position);
-                return true;
+                frame = pReferenceObject->GetName();
+                point = pSystem->SceneToBody(pReference, position);
+                return;
             }
         }
 
-        pose.frame = SR_UTILS_NS::StringAtom();
-        pose.position = SR_UTILS_NS::FloatingOrigin::FindAbsolute(pScene, position);
-
-        return true;
+        frame = SR_UTILS_NS::StringAtom();
+        point = SR_UTILS_NS::FloatingOrigin::FindAbsolute(pScene, position);
     }
 
     void NetworkObject::ApplyPose(const NetworkPose& pose) {

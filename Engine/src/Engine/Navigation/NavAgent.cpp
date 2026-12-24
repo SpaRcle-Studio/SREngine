@@ -4,6 +4,7 @@
 
 #include <Engine/Navigation/NavAgent.h>
 #include <Engine/Navigation/NavigationSystem.h>
+#include <Engine/Network/NetworkObject.h>
 
 #include <Physics/CharacterController.h>
 
@@ -24,6 +25,7 @@ namespace SR_CORE_NS {
 
     void NavAgent::OnEnable() {
         Register();
+        UpdateNetworkTarget();
         Super::OnEnable();
     }
 
@@ -38,10 +40,15 @@ namespace SR_CORE_NS {
         Super::OnDestroy();
     }
 
+    void NavAgent::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
+        Super::OnOriginShifted(delta);
+        m_destination -= delta;
+    }
+
     void NavAgent::Update(float_t dt) {
         Super::Update(dt);
 
-        if (!NavigationSystem::Find(TryGetScene())) {
+        if (!NavigationSystem::Find(TryGetScene()) && IsSimulated()) {
             m_velocity = SR_MATH_NS::FVector3::Zero();
             m_desiredVelocity = SR_MATH_NS::FVector3::Zero();
             m_worldVelocity = SR_MATH_NS::FVector3::Zero();
@@ -55,17 +62,30 @@ namespace SR_CORE_NS {
         m_isDestinationDirty = true;
         m_isFailNotified = false;
         m_forcedMode = -1;
+        UpdateNetworkTarget();
     }
 
     void NavAgent::SetDestinationWithMode(const SR_MATH_NS::FVector3& destination, int32_t mode) {
         SetDestination(destination);
         m_forcedMode = mode;
+        UpdateNetworkTarget();
     }
 
     void NavAgent::Stop() {
         m_hasDestination = false;
         m_isDestinationDirty = false;
         m_forcedMode = -1;
+        UpdateNetworkTarget();
+    }
+
+    bool NavAgent::IsSimulated() const {
+        auto&& pGameObject = GetGameObject();
+        if (!pGameObject) {
+            return true;
+        }
+
+        auto&& pNetworkObject = pGameObject->GetComponent<NetworkObject>();
+        return !pNetworkObject || pNetworkObject->IsMine();
     }
 
     void NavAgent::Warp(const SR_MATH_NS::FVector3& position) {
@@ -87,6 +107,29 @@ namespace SR_CORE_NS {
 
         m_modes[mode].isEnabled = isEnabled;
         m_isDestinationDirty |= m_hasDestination;
+        UpdateNetworkTarget();
+    }
+
+    bool NavAgent::UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region) {
+        const bool isSimulated = IsSimulated();
+        if (isSimulated == m_isSimulated) {
+            return isSimulated;
+        }
+
+        m_isSimulated = isSimulated;
+
+        if (isSimulated) {
+            ApplyNetworkTarget();
+        }
+        else {
+            CancelRequest(region);
+            m_corridor.ClearPath();
+            m_verticalSpeed = 0.f;
+        }
+
+        ResetNavigation();
+
+        return isSimulated;
     }
 
     void NavAgent::UpdatePath(NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt) {
@@ -647,6 +690,50 @@ namespace SR_CORE_NS {
 
     void NavAgent::SetStatus(NavAgentStatus status) {
         m_status = status;
+    }
+
+    void NavAgent::UpdateNetworkTarget() {
+        m_networkTarget.hasDestination = m_hasDestination;
+        m_networkTarget.forcedMode = m_forcedMode;
+
+        m_networkTarget.enabledModes = 0;
+        for (SR_UTILS_NS::SizeType i = 0; i < m_modes.size() && i < 32; ++i) {
+            if (m_modes[i].isEnabled) {
+                m_networkTarget.enabledModes |= 1u << i;
+            }
+        }
+
+        if (!m_hasDestination) {
+            return;
+        }
+
+        SR_MATH_NS::Vector3<double_t> point;
+        NetworkObject::SceneToFrame(TryGetScene(), m_destination, m_networkTarget.frame, point);
+        m_networkTarget.x = point.x;
+        m_networkTarget.y = point.y;
+        m_networkTarget.z = point.z;
+    }
+
+    void NavAgent::ApplyNetworkTarget() {
+        for (SR_UTILS_NS::SizeType i = 0; i < m_modes.size() && i < 32; ++i) {
+            m_modes[i].isEnabled = (m_networkTarget.enabledModes & (1u << i)) != 0;
+        }
+
+        m_forcedMode = m_networkTarget.forcedMode;
+        m_hasDestination = m_networkTarget.hasDestination;
+        m_isFailNotified = false;
+        m_isEndNotified = false;
+
+        if (!m_hasDestination) {
+            return;
+        }
+
+        SR_MATH_NS::Quaternion rotation;
+        const SR_MATH_NS::Vector3<double_t> point(m_networkTarget.x, m_networkTarget.y, m_networkTarget.z);
+        if (!NetworkObject::FrameToScene(TryGetScene(), m_networkTarget.frame, point, m_destination, rotation)) {
+            SR_WARN("NavAgent::ApplyNetworkTarget() : the destination frame \"{}\" is not in the scene", m_networkTarget.frame.c_str());
+            m_hasDestination = false;
+        }
     }
 
     void NavAgent::Notify(bool isArrived) {

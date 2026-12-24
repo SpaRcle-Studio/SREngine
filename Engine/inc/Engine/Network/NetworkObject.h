@@ -94,6 +94,13 @@ namespace SR_CORE_NS {
         static void WritePose(NetworkMessageWriter& writer, const NetworkPose& pose);
         static bool ReadPose(NetworkMessageReader& reader, NetworkPose& pose);
 
+        /// Точка сцены в системе отсчета состояний (NetworkPose::frame и position), одинаковой у всех участников
+        static void SceneToFrame(SR_WORLD_NS::Scene* pScene, const SR_MATH_NS::FVector3& position, SR_UTILS_NS::StringAtom& frame,
+            SR_MATH_NS::Vector3<double_t>& point);
+        /// Точка системы отсчета состояния в координатах сцены и поворот осей системы в оси сцены
+        static bool FrameToScene(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, const SR_MATH_NS::Vector3<double_t>& point,
+            SR_MATH_NS::FVector3& position, SR_MATH_NS::Quaternion& rotation);
+
     private:
         struct Snapshot {
             double_t time = 0.0;
@@ -137,9 +144,6 @@ namespace SR_CORE_NS {
         static void ApplyPose(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::Transform* pTransform, const NetworkPose& pose);
         /// Поворот из осей системы отсчета состояния в оси сцены, false - такой системы в сцене нет
         static bool GetFrameRotation(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, SR_MATH_NS::Quaternion& rotation);
-        /// Точка системы отсчета состояния в координатах сцены и поворот осей системы в оси сцены
-        static bool FrameToScene(SR_WORLD_NS::Scene* pScene, SR_UTILS_NS::StringAtom frame, const SR_MATH_NS::Vector3<double_t>& point,
-            SR_MATH_NS::FVector3& position, SR_MATH_NS::Quaternion& rotation);
 
         /// Пора ли владельцу отправлять состояние
         bool UpdateSendTimer(float_t dt);

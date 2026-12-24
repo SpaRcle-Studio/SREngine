@@ -1,8 +1,9 @@
 """Navigation mesh on a dynamic terrain (Resources/Engine/ModuleTests/Navigation): tiles around the observer, rebuild after
 a static wall moves and after the terrain is dug; on a planet - regions re-anchored under the moving observer and a path
 through a tunnel; agents walking past a player, around a wall and a trench placed on their way, passing each other in a
-corridor, choosing the mode by path cost and walking on the planet. The terrain is generated on the GPU, so the scenarios
-need rendering."""
+corridor, choosing the mode by path cost and walking on the planet; an agent in a network session of two processes,
+simulated by the owner of its zone and continuing its way after the ownership moves. The terrain is generated on the GPU,
+so the scenarios need rendering."""
 
 import math
 
@@ -325,3 +326,95 @@ def NavigationSphereAgent(session):
     session.Screenshot("main", "agent")
 
     engine.ExpectNoErrors()
+
+
+NETWORK_SCENE = "Engine/ModuleTests/Navigation/network.scene"
+OBSERVER_PREFAB = "Engine/ModuleTests/Navigation/Observer.prefab"
+NETWORK_PORT = 27461
+
+
+def CreateObserver(engine, position):
+    """Player character of this process: the server gives it simulation of the zone cells around it"""
+    observer = engine.CreateObject("Observer", position=position, components=["NetworkObject"])["id"]
+    engine.SetProperty(observer, "m_prefab", OBSERVER_PREFAB, component="NetworkObject")
+    engine.SetProperty(observer, "m_isObserver", True, component="NetworkObject")
+
+
+@scenario(timeout=420, tags=["engine", "navigation", "network"], scene=NETWORK_SCENE)
+def NavigationNetwork(session):
+    host = session.Launch("host")
+    client = session.Launch("client")
+    host.WaitFrames(30)
+    client.WaitFrames(30)
+    hostAgents = Agents(host)
+    clientAgents = Agents(client)
+
+    agentOnHost = hostAgents.Id("Agent")
+    agentOnClient = clientAgents.Id("Agent")
+    start = Vector(-12.0, 10.0, 0.0)
+    target = Vector(14.0, 10.0, 0.0)
+
+    session.Step("tiles are built in both processes")
+    for engine, agents in ((host, hostAgents), (client, clientAgents)):
+        terrain = agents.Id("Terrain")
+        session.Eventually(lambda: engine.Invoke(terrain, "IsPathComplete", [AGENT, start, target], component="NavigationSystem")["value"],
+                           timeout=90, message="no complete path for the agent")
+
+    session.Step("the host starts the session and the client joins, their observers stand on both sides of the agent's way")
+    CreateObserver(host, [-8.0, 10.0, 0.0])
+    CreateObserver(client, [8.0, 10.0, 0.0])
+
+    hostServer = hostAgents.Id("Server")
+    hostClient = hostAgents.Id("Client")
+    remoteClient = clientAgents.Id("Client")
+    session.Expect(host.Invoke(hostServer, "Host", [NETWORK_PORT], component="NetworkSession")["value"], "the host did not start the server")
+    session.Expect(host.Invoke(hostClient, "ConnectLocal", [NETWORK_PORT], component="NetworkSession")["value"], "the host did not join its server")
+    session.Expect(client.Invoke(remoteClient, "Connect", ["127.0.0.1", NETWORK_PORT], component="NetworkSession")["value"], "the client did not connect")
+
+    def Player(engine, sessionObject):
+        if not engine.Invoke(sessionObject, "IsConnected", [], component="NetworkSession")["value"]:
+            return None
+        return engine.Invoke(sessionObject, "GetLocalPlayer", [], component="NetworkSession")["value"] or None
+
+    hostPlayer = session.Eventually(lambda: Player(host, hostClient), timeout=30, message="the host client did not connect")
+    clientPlayer = session.Eventually(lambda: Player(client, remoteClient), timeout=30, message="the client did not connect")
+
+    def Owner(engine, agent):
+        return engine.Invoke(agent, "GetOwner", [], component="NetworkObject")["value"]
+
+    def IsSimulated(engine, agent):
+        return engine.Invoke(agent, "IsSimulated", [], component="NavAgent")["value"]
+
+    session.Eventually(lambda: Owner(host, agentOnHost) == hostPlayer and Owner(client, agentOnClient) == hostPlayer, timeout=30,
+                       message="the agent did not go to the host player")
+    session.Expect(IsSimulated(host, agentOnHost) and not IsSimulated(client, agentOnClient), "the agent is simulated by a wrong process")
+
+    session.Step("the owner walks the agent, the other process follows it by replication")
+    hostAgents.SetDestination(agentOnHost, target)
+    track = {"lag": 0.0, "isMovingOnClient": False}
+
+    def FollowedToMiddle():
+        hostPosition = hostAgents.Position(agentOnHost)
+        clientPosition = clientAgents.Position(agentOnClient)
+        track["lag"] = max(track["lag"], Distance2D(hostPosition, clientPosition))
+        track["isMovingOnClient"] |= clientAgents.Status(agentOnClient) == "Moving"
+        return clientPosition["x"] > 0.0
+
+    session.Eventually(FollowedToMiddle, timeout=30, message="the agent did not move in the other process")
+    session.Expect(track["lag"] < 1.5, f"the replicated agent lags {track['lag']:.2f} m behind the owner")
+    session.Expect(track["isMovingOnClient"], "the replicated status was not Moving")
+
+    session.Step("the agent enters the client's zone, the client takes it over and finishes the way")
+    session.Eventually(lambda: Owner(client, agentOnClient) == clientPlayer, timeout=30, message="the client did not take the agent over")
+    session.Eventually(lambda: IsSimulated(client, agentOnClient) and not IsSimulated(host, agentOnHost), timeout=10,
+                       message="the simulation did not move to the client")
+    session.Eventually(lambda: clientAgents.Status(agentOnClient) == "Arrived", timeout=30, message="the new owner did not finish the way")
+
+    clientPosition = clientAgents.Position(agentOnClient)
+    session.Expect(Distance2D(clientPosition, target) < 0.6, f"the agent stopped at ({clientPosition['x']:.2f}, {clientPosition['z']:.2f})")
+    session.Eventually(lambda: hostAgents.Status(agentOnHost) == "Arrived" and Distance2D(hostAgents.Position(agentOnHost), target) < 0.6,
+                       timeout=10, message="the host does not see the agent arrived")
+    session.Screenshot("client", "arrived")
+
+    host.ExpectNoErrors()
+    client.ExpectNoErrors()

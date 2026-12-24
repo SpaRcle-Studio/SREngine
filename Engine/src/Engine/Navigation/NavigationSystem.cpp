@@ -671,7 +671,10 @@ namespace SR_CORE_NS {
 
         m_scratchAgents.clear();
         for (auto&& pComponent : pScene->GetActiveComponents<NavAgent>()) {
-            m_scratchAgents.push_back(static_cast<NavAgent*>(pComponent));
+            auto&& pAgent = static_cast<NavAgent*>(pComponent);
+            if (pAgent->UpdateSimulation(region)) {
+                m_scratchAgents.push_back(pAgent);
+            }
         }
         m_agentsCount = static_cast<uint32_t>(m_scratchAgents.size());
 
@@ -684,13 +687,18 @@ namespace SR_CORE_NS {
             m_neighbors.push_back(pAgent->GetNeighborInfo());
         }
 
-        /// CharacterController без агента - препятствия, которые агенты всегда обходят
+        /// CharacterController без агента этого процесса - препятствия, которые агенты всегда обходят
         m_scratchControllerPositions.clear();
         for (auto&& pComponent : pScene->GetActiveComponents<SR_PHYSICS_NS::CharacterController>()) {
             auto&& pController = static_cast<SR_PHYSICS_NS::CharacterController*>(pComponent);
             auto&& pGameObject = pController->GetGameObject();
             auto&& pTransform = pController->GetTransform();
-            if (!pGameObject || !pTransform || pGameObject->GetComponent<NavAgent>()) {
+            if (!pGameObject || !pTransform) {
+                continue;
+            }
+
+            auto&& pAgent = pGameObject->GetComponent<NavAgent>();
+            if (pAgent && pAgent->m_isSimulated) {
                 continue;
             }
 
