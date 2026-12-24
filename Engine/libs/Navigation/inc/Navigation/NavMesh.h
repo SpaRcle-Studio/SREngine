@@ -13,6 +13,7 @@
 
 namespace SR_NAVIGATION_NS {
     class NavTileData;
+    struct NavConvexVolume;
 
     struct NavMeshParams {
         /// начало сетки тайлов в координатах региона
@@ -52,6 +53,11 @@ namespace SR_NAVIGATION_NS {
         /// Рёбра полигонов тайла (для отладки); isBorder - за ребром нет полигона
         void ForEachTileEdge(int32_t tileX, int32_t tileZ,
             const SR_HTYPES_NS::Function<void(const SR_MATH_NS::FVector3&, const SR_MATH_NS::FVector3&, bool isBorder)>& callback) const;
+
+        /// Полигоны области объёма, центр которых в объёме, закрываются для запросов (флаги 0) или открываются - без
+        /// перестройки тайлов. Перестроенный тайл снова открыт; связи не меняются. Возвращает число полигонов
+        uint32_t SetVolumePassable(const NavConvexVolume& volume, bool isPassable);
+        uint32_t SetVolumePassable(const NavConvexVolume& volume, bool isPassable, int32_t tileX, int32_t tileZ);
 
     private:
         Impl* m_pImpl = nullptr;

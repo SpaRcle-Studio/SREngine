@@ -35,6 +35,7 @@ namespace SR_NAVIGATION_NS {
         m_minAreaCost = SR_FLOAT_MAX;
         for (uint8_t area = 0; area < areaCount; ++area) {
             areaCosts[area] = areaTypes[area].cost;
+            m_areaNames.push_back(areaTypes[area].name);
 
             if (areaTypes[area].notWalkable) {
                 m_notWalkableAreaMask |= static_cast<uint16_t>(1u << area);
@@ -99,6 +100,33 @@ namespace SR_NAVIGATION_NS {
             delete pAgent;
         }
         m_agents.clear();
+        m_areaNames.clear();
+    }
+
+    int32_t NavigationRegion::FindAreaType(SR_UTILS_NS::StringAtom name) const {
+        for (SR_UTILS_NS::SizeType i = 0; i < m_areaNames.size(); ++i) {
+            if (m_areaNames[i] == name) {
+                return static_cast<int32_t>(i);
+            }
+        }
+
+        return SR_ID_INVALID;
+    }
+
+    uint32_t NavigationRegion::SetVolumePassable(const NavConvexVolume& volume, bool isPassable) {
+        uint32_t count = 0;
+        for (auto&& pAgent : m_agents) {
+            count += pAgent->navMesh.SetVolumePassable(volume, isPassable);
+        }
+        return count;
+    }
+
+    uint32_t NavigationRegion::SetVolumePassable(uint32_t agentType, const NavConvexVolume& volume, bool isPassable, int32_t tileX, int32_t tileZ) {
+        if (!IsValidAgentType(agentType)) {
+            return 0;
+        }
+
+        return m_agents[agentType]->navMesh.SetVolumePassable(volume, isPassable, tileX, tileZ);
     }
 
     int32_t NavigationRegion::FindAgentType(SR_UTILS_NS::StringAtom name) const {

@@ -18,9 +18,11 @@
 
 namespace SR_CORE_NS {
     class Terrain;
+    class NavModifierVolume;
 
     /// Навигационная сетка вокруг наблюдателя, строится в игре тайлами и перестраивается по месту изменений.
-    /// Геометрия - поверхность LOD0 террейна на том же объекте (если он есть) и статические CollisionShape сцены.
+    /// Геометрия - поверхность LOD0 террейна на том же объекте (если он есть) и статические CollisionShape сцены,
+    /// области - NavModifierVolume, связи - NavLink.
     /// С террейном координаты сетки - координаты террейна (сдвиг FloatingOrigin их не меняет), без него - мировые
     /// со сдвигом якоря. Наблюдатель - как у Terrain::GetObserver.
     /// Тайл ждёт, пока чанки LOD0 в нём загружены; старая сетка тайла остаётся до готовности новой.
@@ -67,6 +69,9 @@ namespace SR_CORE_NS {
         /// Путь доходит до цели
         /// @method
         SR_NODISCARD bool IsPathComplete(int32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to) const;
+
+        /// Тайлы, задевающие мировые границы, перестраиваются
+        void MarkWorldDirty(const SR_MATH_NS::AABB& worldBounds);
 
         /// «Вверх» поверхности в мировой точке: у террейна - его GetUpDirection, без него - ось Y региона
         /// @method @evaluate
@@ -138,6 +143,15 @@ namespace SR_CORE_NS {
         static void RemoveTileDebug(TileInfo& tile);
         void UpdateStatistics();
 
+        /// NavModifierVolume и NavLink: границы изменились - старые и новые тайлы перестраиваются; закрытие объёмов
+        void CollectSourceChanges();
+        void MarkSourceBounds(const SR_MATH_NS::AABB& bounds, SR_MATH_NS::AABB& appliedBounds, bool& hasAppliedBounds);
+        /// false - типа области объёма нет или объём пустой
+        bool GetLocalVolume(const RegionState& state, const NavModifierVolume& volume, SR_NAVIGATION_NS::NavConvexVolume& result);
+        /// Перестроенный тайл снова открыт: закрытые объёмы закрываются в нём заново
+        void ApplyClosedVolumes(RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ);
+        SR_NODISCARD int32_t FindAreaType(const SR_NAVIGATION_NS::NavigationRegion& region, SR_UTILS_NS::StringAtom name);
+
         SR_NODISCARD SR_MATH_NS::AABB GetTileBounds(const RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ) const;
         /// rotation * (corner - origin) + translation по восьми углам
         SR_NODISCARD static SR_MATH_NS::AABB TransformBounds(const SR_MATH_NS::AABB& bounds, const SR_MATH_NS::FVector3& origin,
@@ -208,6 +222,8 @@ namespace SR_CORE_NS {
         /// Мировые позиции CharacterController прошлого кадра - для их скорости
         SR_HTYPES_NS::FlatHashMap<const void*, SR_MATH_NS::FVector3> m_controllerPositions;
         SR_HTYPES_NS::FlatHashMap<const void*, SR_MATH_NS::FVector3> m_scratchControllerPositions;
+        /// Типы областей, о которых уже предупредили
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_unknownAreas;
         bool m_isAvoidanceReady = false;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;

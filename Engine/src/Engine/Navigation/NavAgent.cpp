@@ -94,6 +94,7 @@ namespace SR_CORE_NS {
         }
 
         m_isOnMesh = false;
+        m_isOnLink = false;
         m_velocity = SR_MATH_NS::FVector3::Zero();
         m_verticalSpeed = 0.f;
         m_isDestinationDirty = m_hasDestination;
@@ -161,6 +162,15 @@ namespace SR_CORE_NS {
             m_corridorMode = -1;
             m_isDestinationDirty = m_hasDestination;
             ResolveModes(region);
+        }
+
+        /// На связи агента ведёт UpdateLink или скрипт; путь продолжается от её конца
+        if (m_isOnLink) {
+            m_desiredVelocity = SR_MATH_NS::FVector3::Zero();
+            m_velocity = SR_MATH_NS::FVector3::Zero();
+            m_cornerCount = 0;
+            SetStatus(NavAgentStatus::Moving);
+            return;
         }
 
         if (!IsModeUsable(m_currentMode)) {
@@ -276,6 +286,16 @@ namespace SR_CORE_NS {
         }
         m_remainingDistance = remaining;
 
+        if (m_cornerCount > 0 && m_corners[m_cornerCount - 1].isLink) {
+            auto&& link = m_corners[m_cornerCount - 1];
+            SR_MATH_NS::FVector3 toLink = link.position - position;
+            toLink.y = 0.f;
+            if (toLink.Length() <= SR_MAX(radius, m_stoppingDistance)) {
+                BeginLink(region, link);
+                return;
+            }
+        }
+
         const bool isEndVisible = m_cornerCount == 0 || m_corners[m_cornerCount - 1].isEnd;
         if (isEndVisible && remaining <= m_stoppingDistance) {
             const bool isComplete = m_pathStatus == SR_NAVIGATION_NS::NavPathStatus::Complete;
@@ -283,7 +303,7 @@ namespace SR_CORE_NS {
 
             if (!m_isEndNotified) {
                 m_isEndNotified = true;
-                Notify(isComplete);
+                Notify(isComplete ? &SR_UTILS_NS::Component::OnNavigationArrived : &SR_UTILS_NS::Component::OnNavigationFailed);
             }
             return;
         }
@@ -379,6 +399,11 @@ namespace SR_CORE_NS {
 
         auto&& pTransform = GetTransform();
         if (!pTransform) {
+            return;
+        }
+
+        if (m_isOnLink) {
+            UpdateLink(system, dt);
             return;
         }
 
@@ -496,6 +521,7 @@ namespace SR_CORE_NS {
         m_bestRequestId = 0;
         m_candidates.clear();
         m_isOnMesh = false;
+        m_isOnLink = false;
         m_corridorMode = -1;
         m_generation = 0;
         m_velocity = SR_MATH_NS::FVector3::Zero();
@@ -656,7 +682,7 @@ namespace SR_CORE_NS {
 
             if (!m_isFailNotified) {
                 m_isFailNotified = true;
-                Notify(false);
+                Notify(&SR_UTILS_NS::Component::OnNavigationFailed);
             }
             return;
         }
@@ -736,7 +762,7 @@ namespace SR_CORE_NS {
         }
     }
 
-    void NavAgent::Notify(bool isArrived) {
+    void NavAgent::Notify(void (SR_UTILS_NS::Component::*pCallback)()) {
         auto&& pGameObject = GetGameObject();
         if (!pGameObject) {
             return;
@@ -744,18 +770,96 @@ namespace SR_CORE_NS {
 
         /// обработчик может добавить или удалить компонент: RemoveComponent сразу меняет список
         for (SR_UTILS_NS::SizeType i = 0; i < pGameObject->GetComponents().size(); ++i) {
-            const SR_UTILS_NS::Component::Ptr pComponent = pGameObject->GetComponents()[i];
-            if (!pComponent) {
-                continue;
-            }
-
-            if (isArrived) {
-                pComponent->OnNavigationArrived();
-            }
-            else {
-                pComponent->OnNavigationFailed();
+            SR_UTILS_NS::Component::Ptr pComponent = pGameObject->GetComponents()[i];
+            if (SR_UTILS_NS::Component* pRaw = pComponent.Get()) {
+                (pRaw->*pCallback)();
             }
         }
+    }
+
+    void NavAgent::BeginLink(const SR_NAVIGATION_NS::NavigationRegion& region, const SR_NAVIGATION_NS::NavCorner& corner) {
+        auto&& query = region.GetQuery(static_cast<uint32_t>(m_modeAgentTypes[m_currentMode]));
+
+        SR_MATH_NS::FVector3 start;
+        SR_MATH_NS::FVector3 end;
+        if (!m_corridor.MoveOverLink(query, corner, start, end)) {
+            m_isDestinationDirty = true;
+            return;
+        }
+
+        m_isOnLink = true;
+        m_linkStart = region.ToWorld(start);
+        m_linkEnd = region.ToWorld(end);
+        m_linkFrom = region.ToWorld(m_position);
+        m_linkDistance = 0.f;
+        m_desiredVelocity = SR_MATH_NS::FVector3::Zero();
+        m_velocity = SR_MATH_NS::FVector3::Zero();
+        SetStatus(NavAgentStatus::Moving);
+
+        Notify(&SR_UTILS_NS::Component::OnNavigationLinkReached);
+    }
+
+    void NavAgent::UpdateLink(const NavigationSystem& system, float_t dt) {
+        m_worldVelocity = SR_MATH_NS::FVector3::Zero();
+
+        if (!m_autoTraverseLinks) {
+            return;
+        }
+
+        auto&& pTransform = GetTransform();
+        if (!pTransform) {
+            return;
+        }
+
+        const SR_MATH_NS::FVector3 up = system.GetUpDirection(pTransform->GetGlobalTranslation());
+        const float_t length = (m_linkEnd - m_linkFrom).Length();
+        m_linkDistance += SR_MAX(GetSpeed(), 0.1f) * dt;
+
+        if (m_linkDistance >= length) {
+            SetFootPosition(m_linkEnd, up);
+            FinishLink();
+            return;
+        }
+
+        SetFootPosition(SR_MATH_NS::FVector3::Lerp(m_linkFrom, m_linkEnd, m_linkDistance / length), up);
+    }
+
+    void NavAgent::CompleteLink() {
+        if (!m_isOnLink) {
+            return;
+        }
+
+        auto&& pSystem = NavigationSystem::Find(TryGetScene());
+        auto&& pTransform = GetTransform();
+        if (pTransform) {
+            const SR_MATH_NS::FVector3 up = pSystem ? pSystem->GetUpDirection(pTransform->GetGlobalTranslation()) : SR_MATH_NS::FVector3::Up();
+            if ((GetFootPosition(up) - m_linkEnd).Length() > m_radius + 0.5f) {
+                SetFootPosition(m_linkEnd, up);
+            }
+        }
+
+        FinishLink();
+    }
+
+    void NavAgent::FinishLink() {
+        m_isOnLink = false;
+        m_verticalSpeed = 0.f;
+        m_velocity = SR_MATH_NS::FVector3::Zero();
+    }
+
+    void NavAgent::SetFootPosition(const SR_MATH_NS::FVector3& foot, const SR_MATH_NS::FVector3& up) {
+        auto&& pTransform = GetTransform();
+        if (!pTransform) {
+            return;
+        }
+
+        SR_MATH_NS::FVector3 position = foot;
+        if (auto&& pController = GetController()) {
+            auto&& config = pController->GetConfig();
+            position = foot - config.offset + up * (config.height * 0.5f + config.radius);
+        }
+
+        pTransform->SetGlobalTranslation(position);
     }
 
     void NavAgent::Register() {

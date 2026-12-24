@@ -40,6 +40,7 @@ namespace SR_SCRIPTING_NS {
             OnAnimationEvent,
             OnNavigationArrived,
             OnNavigationFailed,
+            OnNavigationLinkReached,
             Count
         };
 
@@ -135,6 +136,10 @@ namespace SR_SCRIPTING_NS {
 
         void OnNavigationFailed() override {
             Invoke(Callback::OnNavigationFailed);
+        }
+
+        void OnNavigationLinkReached() override {
+            Invoke(Callback::OnNavigationLinkReached);
         }
 
     private:

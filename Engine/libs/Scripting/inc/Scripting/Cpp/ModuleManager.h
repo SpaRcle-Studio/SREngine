@@ -203,6 +203,12 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void OnNavigationLinkReached() override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnNavigationLinkReached();
+            }
+        }
+
         void SetSceneObject(const SR_UTILS_NS::SceneObject::Ptr& pSceneObject) override;
 
         SR_NODISCARD bool IsValid() const override {

@@ -173,6 +173,7 @@ namespace SR_SCRIPTING_NS {
             "void OnAnimationEvent(const String &in, const String &in)",
             "void OnNavigationArrived()",
             "void OnNavigationFailed()",
+            "void OnNavigationLinkReached()",
         };
 
         for (uint32_t i = 0; i < static_cast<uint32_t>(Callback::Count); ++i) {

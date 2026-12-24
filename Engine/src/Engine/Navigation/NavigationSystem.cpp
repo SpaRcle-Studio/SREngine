@@ -3,6 +3,8 @@
 //
 
 #include <Engine/Navigation/NavigationSystem.h>
+#include <Engine/Navigation/NavLink.h>
+#include <Engine/Navigation/NavModifierVolume.h>
 #include <Engine/World/Terrain.h>
 
 #include <Graphics/Render/RenderScene.h>
@@ -368,6 +370,110 @@ namespace SR_CORE_NS {
 
             m_staticRevision = pPhysicsScene->GetStaticRevision();
         }
+
+        CollectSourceChanges();
+    }
+
+    void NavigationSystem::MarkWorldDirty(const SR_MATH_NS::AABB& worldBounds) {
+        for (auto&& pState : { m_pActive, m_pPending }) {
+            if (pState) {
+                MarkDirty(*pState, TransformBounds(worldBounds, pState->region.GetAnchorPosition(), pState->inverseRotation, SR_MATH_NS::FVector3::Zero()));
+            }
+        }
+    }
+
+    void NavigationSystem::CollectSourceChanges() {
+        auto&& pScene = GetScene();
+
+        for (auto&& pComponent : pScene->GetActiveComponents<NavModifierVolume>()) {
+            auto&& pVolume = static_cast<NavModifierVolume*>(pComponent);
+            if (pVolume->m_isDirty) {
+                pVolume->m_isDirty = false;
+                MarkSourceBounds(pVolume->GetWorldBounds(), pVolume->m_appliedBounds, pVolume->m_hasAppliedBounds);
+            }
+
+            if (!pVolume->m_isPassableDirty) {
+                continue;
+            }
+            pVolume->m_isPassableDirty = false;
+
+            for (auto&& pState : { m_pActive, m_pPending }) {
+                SR_NAVIGATION_NS::NavConvexVolume volume;
+                if (pState && GetLocalVolume(*pState, *pVolume, volume)) {
+                    pState->region.SetVolumePassable(volume, pVolume->m_isPassable);
+                }
+            }
+        }
+
+        for (auto&& pComponent : pScene->GetActiveComponents<NavLink>()) {
+            auto&& pLink = static_cast<NavLink*>(pComponent);
+            if (pLink->m_isDirty) {
+                pLink->m_isDirty = false;
+                MarkSourceBounds(pLink->GetWorldBounds(), pLink->m_appliedBounds, pLink->m_hasAppliedBounds);
+            }
+        }
+    }
+
+    void NavigationSystem::MarkSourceBounds(const SR_MATH_NS::AABB& bounds, SR_MATH_NS::AABB& appliedBounds, bool& hasAppliedBounds) {
+        /// Сдвиг FloatingOrigin двигает и объект, и его применённые границы: сетку перестраивать незачем
+        if (hasAppliedBounds && SR_EQUALS_T(bounds.min.x, appliedBounds.min.x, 1e-3f) && SR_EQUALS_T(bounds.min.y, appliedBounds.min.y, 1e-3f) &&
+            SR_EQUALS_T(bounds.min.z, appliedBounds.min.z, 1e-3f) && SR_EQUALS_T(bounds.max.x, appliedBounds.max.x, 1e-3f) &&
+            SR_EQUALS_T(bounds.max.y, appliedBounds.max.y, 1e-3f) && SR_EQUALS_T(bounds.max.z, appliedBounds.max.z, 1e-3f))
+        {
+            return;
+        }
+
+        if (hasAppliedBounds) {
+            MarkWorldDirty(appliedBounds);
+        }
+
+        MarkWorldDirty(bounds);
+        appliedBounds = bounds;
+        hasAppliedBounds = true;
+    }
+
+    bool NavigationSystem::GetLocalVolume(const RegionState& state, const NavModifierVolume& volume, SR_NAVIGATION_NS::NavConvexVolume& result) {
+        const int32_t area = FindAreaType(state.region, volume.m_areaType);
+        if (area < 0) {
+            return false;
+        }
+
+        std::array<SR_MATH_NS::FVector3, 8> corners;
+        volume.GetWorldCorners(corners);
+        for (auto&& corner : corners) {
+            corner = state.region.ToLocal(corner);
+        }
+
+        result = SR_NAVIGATION_NS::NavConvexVolume::FromPoints(corners, static_cast<uint8_t>(area));
+        return result.points.size() >= 3 && result.maxY > result.minY;
+    }
+
+    void NavigationSystem::ApplyClosedVolumes(RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ) {
+        for (auto&& pComponent : GetScene()->GetActiveComponents<NavModifierVolume>()) {
+            auto&& pVolume = static_cast<NavModifierVolume*>(pComponent);
+            SR_NAVIGATION_NS::NavConvexVolume volume;
+            if (!pVolume->m_isPassable && GetLocalVolume(state, *pVolume, volume)) {
+                state.region.SetVolumePassable(agentType, volume, false, tileX, tileZ);
+            }
+        }
+    }
+
+    int32_t NavigationSystem::FindAreaType(const SR_NAVIGATION_NS::NavigationRegion& region, SR_UTILS_NS::StringAtom name) {
+        const int32_t area = region.FindAreaType(name);
+        if (area >= 0) {
+            return area;
+        }
+
+        for (auto&& unknown : m_unknownAreas) {
+            if (unknown == name) {
+                return SR_ID_INVALID;
+            }
+        }
+
+        SR_WARN("NavigationSystem::FindAreaType() : area type '{}' is not in the navigation settings '{}'", name.c_str(), m_settingsPath.ToStringRef());
+        m_unknownAreas.push_back(name);
+
+        return SR_ID_INVALID;
     }
 
     void NavigationSystem::MarkDirty(RegionState& state, const SR_MATH_NS::AABB& localBounds) {
@@ -442,6 +548,7 @@ namespace SR_CORE_NS {
             }
 
             pState->region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data));
+            ApplyClosedVolumes(*pState, result.agentType, result.tileX, result.tileZ);
             tile.isBuilt = true;
             tile.isDebugDirty = true;
         }
@@ -647,6 +754,50 @@ namespace SR_CORE_NS {
 
                 input.AddBox(localCenter, halfExtents, state.inverseRotation * rotation);
             });
+        }
+
+        for (auto&& pComponent : GetScene()->GetActiveComponents<NavModifierVolume>()) {
+            SR_NAVIGATION_NS::NavConvexVolume volume;
+            if (!GetLocalVolume(state, *static_cast<NavModifierVolume*>(pComponent), volume)) {
+                continue;
+            }
+
+            SR_MATH_NS::FVector3 min = volume.points[0];
+            SR_MATH_NS::FVector3 max = volume.points[0];
+            for (auto&& point : volume.points) {
+                min = min.Min(point);
+                max = max.Max(point);
+            }
+
+            if (max.x < bounds.min.x || min.x > bounds.max.x || max.z < bounds.min.z || min.z > bounds.max.z ||
+                volume.maxY < bounds.min.y || volume.minY > bounds.max.y)
+            {
+                continue;
+            }
+
+            input.AddVolume(std::move(volume));
+        }
+
+        for (auto&& pComponent : GetScene()->GetActiveComponents<NavLink>()) {
+            auto&& pLink = static_cast<NavLink*>(pComponent);
+            const int32_t area = pLink->m_areaType.empty() ? static_cast<int32_t>(region.GetDefaultArea()) : FindAreaType(region, pLink->m_areaType);
+            if (area < 0) {
+                continue;
+            }
+
+            SR_NAVIGATION_NS::NavLinkInput link;
+            link.start = region.ToLocal(pLink->GetWorldStart());
+            link.end = region.ToLocal(pLink->GetWorldEnd());
+            link.radius = pLink->m_radius;
+            link.area = static_cast<uint8_t>(area);
+            link.isBidirectional = pLink->m_isBidirectional;
+
+            /// Detour сам отбросит связи, начало которых вне тайла
+            if (link.start.x < bounds.min.x || link.start.x > bounds.max.x || link.start.z < bounds.min.z || link.start.z > bounds.max.z) {
+                continue;
+            }
+
+            input.AddLink(link);
         }
 
         return true;

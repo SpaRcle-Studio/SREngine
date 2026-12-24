@@ -5,11 +5,94 @@
 #include <Navigation/NavTileInput.h>
 
 namespace SR_NAVIGATION_NS {
+    NavConvexVolume NavConvexVolume::FromPoints(std::span<const SR_MATH_NS::FVector3> points, uint8_t area) {
+        NavConvexVolume volume;
+        volume.area = area;
+
+        if (points.size() < 3) {
+            return volume;
+        }
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> sorted;
+        sorted.reserve(points.size());
+        for (auto&& point : points) {
+            sorted.push_back(point);
+        }
+
+        std::sort(sorted.begin(), sorted.end(), [](const SR_MATH_NS::FVector3& left, const SR_MATH_NS::FVector3& right) {
+            return left.x < right.x || (!(right.x < left.x) && left.z < right.z);
+        });
+
+        volume.minY = sorted[0].y;
+        volume.maxY = sorted[0].y;
+        for (auto&& point : sorted) {
+            volume.minY = SR_MIN(volume.minY, point.y);
+            volume.maxY = SR_MAX(volume.maxY, point.y);
+        }
+
+        auto&& cross = [](const SR_MATH_NS::FVector3& origin, const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b) {
+            return (a.x - origin.x) * (b.z - origin.z) - (a.z - origin.z) * (b.x - origin.x);
+        };
+
+        /// Монотонная цепь: нижняя и верхняя части оболочки
+        auto&& hull = volume.points;
+        hull.reserve(sorted.size() * 2);
+        for (auto&& point : sorted) {
+            while (hull.size() >= 2 && cross(hull[hull.size() - 2], hull[hull.size() - 1], point) <= 0.f) {
+                hull.pop_back();
+            }
+            hull.push_back(point);
+        }
+
+        const SR_UTILS_NS::SizeType lowerSize = hull.size() + 1;
+        for (SR_UTILS_NS::SizeType i = sorted.size() - 1; i > 0; --i) {
+            auto&& point = sorted[i - 1];
+            while (hull.size() >= lowerSize && cross(hull[hull.size() - 2], hull[hull.size() - 1], point) <= 0.f) {
+                hull.pop_back();
+            }
+            hull.push_back(point);
+        }
+        hull.pop_back();
+
+        if (hull.size() < 3) {
+            hull.clear();
+        }
+
+        return volume;
+    }
+
+    bool NavConvexVolume::Contains(const SR_MATH_NS::FVector3& point) const {
+        if (points.size() < 3 || point.y < minY || point.y > maxY) {
+            return false;
+        }
+
+        bool isInside = false;
+        for (SR_UTILS_NS::SizeType i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+            auto&& a = points[i];
+            auto&& b = points[j];
+            if ((a.z > point.z) != (b.z > point.z) && point.x < (b.x - a.x) * (point.z - a.z) / (b.z - a.z) + a.x) {
+                isInside = !isInside;
+            }
+        }
+
+        return isInside;
+    }
+
     void NavTileInput::Clear() {
         m_vertices.clear();
         m_indices.clear();
         m_volumes.clear();
+        m_links.clear();
         m_bounds = SR_MATH_NS::AABB();
+    }
+
+    void NavTileInput::AddLink(const NavLinkInput& link) {
+        if (link.area >= SR_NAV_MAX_AREA_TYPES) {
+            SR_ERROR("NavTileInput::AddLink() : link area {} is out of range!", link.area);
+            return;
+        }
+
+        m_links.push_back(link);
     }
 
     void NavTileInput::AddTriangles(std::span<const SR_MATH_NS::FVector3> vertices, std::span<const int32_t> indices) {

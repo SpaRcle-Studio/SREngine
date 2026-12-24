@@ -240,7 +240,42 @@ namespace SR_NAVIGATION_NS {
             polyMesh.flags[i] = (areaId > 0 && areaId <= SR_NAV_MAX_AREA_TYPES) ? static_cast<uint16_t>(1u << (areaId - 1)) : 0;
         }
 
+        auto&& links = input.GetLinks();
+        SR_UTILS_NS::Vector<float_t> linkVertices;
+        SR_UTILS_NS::Vector<float_t> linkRadii;
+        SR_UTILS_NS::Vector<uint16_t> linkFlags;
+        SR_UTILS_NS::Vector<uint8_t> linkAreas;
+        SR_UTILS_NS::Vector<uint8_t> linkDirections;
+        SR_UTILS_NS::Vector<uint32_t> linkIds;
+
+        for (SR_UTILS_NS::SizeType i = 0; i < links.size(); ++i) {
+            auto&& link = links[i];
+            if ((config.notWalkableAreaMask & (1u << link.area)) != 0) {
+                continue;
+            }
+
+            for (auto&& point : { link.start, link.end }) {
+                linkVertices.push_back(point.x);
+                linkVertices.push_back(point.y);
+                linkVertices.push_back(point.z);
+            }
+
+            linkRadii.push_back(link.radius);
+            linkFlags.push_back(static_cast<uint16_t>(1u << link.area));
+            linkAreas.push_back(static_cast<uint8_t>(link.area + 1));
+            linkDirections.push_back(link.isBidirectional ? DT_OFFMESH_CON_BIDIR : 0);
+            linkIds.push_back(static_cast<uint32_t>(i));
+        }
+
         dtNavMeshCreateParams params = { };
+        /// Detour оставляет связи, начало которых лежит в этом тайле
+        params.offMeshConVerts = linkVertices.data();
+        params.offMeshConRad = linkRadii.data();
+        params.offMeshConFlags = linkFlags.data();
+        params.offMeshConAreas = linkAreas.data();
+        params.offMeshConDir = linkDirections.data();
+        params.offMeshConUserID = linkIds.data();
+        params.offMeshConCount = static_cast<int32_t>(linkRadii.size());
         params.verts = polyMesh.verts;
         params.vertCount = polyMesh.nverts;
         params.polys = polyMesh.polys;

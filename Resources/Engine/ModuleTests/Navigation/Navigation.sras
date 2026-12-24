@@ -32,3 +32,17 @@ use numeric depth: false
 							-s:NotWalkable
 						-v:notWalkable
 							-b:true
+				-k:i
+					-o:d
+						-v:name
+							-s:Mud
+						-v:cost
+							-f:10
+				-k:i
+					-o:d
+						-v:name
+							-s:Door
+				-k:i
+					-o:d
+						-v:name
+							-s:Jump

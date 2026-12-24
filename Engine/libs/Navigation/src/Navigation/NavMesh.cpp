@@ -4,6 +4,7 @@
 
 #include <Navigation/NavMesh.h>
 #include <Navigation/NavTileBuilder.h>
+#include <Navigation/NavTileInput.h>
 #include <Navigation/Recast/NavMeshImpl.h>
 
 namespace SR_NAVIGATION_NS {
@@ -196,6 +197,79 @@ namespace SR_NAVIGATION_NS {
                 callback(SR_MATH_NS::FVector3(pA[0], pA[1], pA[2]), SR_MATH_NS::FVector3(pB[0], pB[1], pB[2]), neighbour == 0);
             }
         }
+    #endif
+    }
+
+    uint32_t NavMesh::SetVolumePassable(const NavConvexVolume& volume, bool isPassable) {
+        if (volume.points.size() < 3) {
+            return 0;
+        }
+
+        SR_MATH_NS::FVector3 min = volume.points[0];
+        SR_MATH_NS::FVector3 max = volume.points[0];
+        for (auto&& point : volume.points) {
+            min = min.Min(point);
+            max = max.Max(point);
+        }
+
+        int32_t minX = 0;
+        int32_t minZ = 0;
+        int32_t maxX = 0;
+        int32_t maxZ = 0;
+        GetTileCoord(min, minX, minZ);
+        GetTileCoord(max, maxX, maxZ);
+
+        uint32_t count = 0;
+        for (int32_t tileX = minX; tileX <= maxX; ++tileX) {
+            for (int32_t tileZ = minZ; tileZ <= maxZ; ++tileZ) {
+                count += SetVolumePassable(volume, isPassable, tileX, tileZ);
+            }
+        }
+
+        return count;
+    }
+
+    uint32_t NavMesh::SetVolumePassable(const NavConvexVolume& volume, bool isPassable, int32_t tileX, int32_t tileZ) {
+    #ifdef SR_NAVIGATION_USE_RECAST
+        if (!m_pImpl || volume.area >= SR_NAV_MAX_AREA_TYPES) {
+            return 0;
+        }
+
+        auto&& navMesh = *m_pImpl->pNavMesh;
+        auto&& pTile = navMesh.getTileAt(tileX, tileZ, 0);
+        if (!pTile || !pTile->header) {
+            return 0;
+        }
+
+        const auto areaId = static_cast<uint8_t>(volume.area + 1);
+        const auto flags = static_cast<uint16_t>(isPassable ? (1u << volume.area) : 0u);
+        const dtPolyRef base = navMesh.getPolyRefBase(pTile);
+
+        uint32_t count = 0;
+        for (int32_t polyIndex = 0; polyIndex < pTile->header->polyCount; ++polyIndex) {
+            auto&& poly = pTile->polys[polyIndex];
+            if (poly.getType() != DT_POLYTYPE_GROUND || poly.getArea() != areaId || poly.vertCount == 0) {
+                continue;
+            }
+
+            SR_MATH_NS::FVector3 center;
+            for (uint8_t i = 0; i < poly.vertCount; ++i) {
+                auto&& pVertex = &pTile->verts[poly.verts[i] * 3];
+                center += SR_MATH_NS::FVector3(pVertex[0], pVertex[1], pVertex[2]);
+            }
+            center /= static_cast<float_t>(poly.vertCount);
+
+            if (!volume.Contains(center)) {
+                continue;
+            }
+
+            navMesh.setPolyFlags(base | static_cast<dtPolyRef>(polyIndex), flags);
+            ++count;
+        }
+
+        return count;
+    #else
+        return 0;
     #endif
     }
 

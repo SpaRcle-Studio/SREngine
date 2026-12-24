@@ -86,6 +86,7 @@ namespace SR_SCRIPTING_NS {
         void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) override;
         void OnNavigationArrived() override;
         void OnNavigationFailed() override;
+        void OnNavigationLinkReached() override;
         void OnTriggerStay(const SR_UTILS_NS::CollisionData& data) override;
 
     private:

@@ -194,6 +194,13 @@ namespace SR_SCRIPTING_NS {
         Super::OnNavigationFailed();
     }
 
+    void Behaviour::OnNavigationLinkReached() {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnNavigationLinkReached();
+        }
+        Super::OnNavigationLinkReached();
+    }
+
     void Behaviour::OnTriggerStay(const SR_UTILS_NS::CollisionData& data) {
         if (m_behaviourInstance) {
             m_behaviourInstance->OnTriggerStay(data);

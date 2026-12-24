@@ -5,6 +5,10 @@
 #include <Navigation/NavCorridor.h>
 #include <Navigation/Recast/NavCorridorImpl.h>
 
+#ifdef SR_NAVIGATION_USE_RECAST
+    #include <DetourCommon.h>
+#endif
+
 namespace SR_NAVIGATION_NS {
     NavCorridor::NavCorridor() = default;
 
@@ -123,6 +127,7 @@ namespace SR_NAVIGATION_NS {
             corner.position = SR_MATH_NS::FVector3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
             corner.isEnd = (flags[i] & DT_STRAIGHTPATH_END) != 0;
             corner.isLink = (flags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0;
+            corner.polyRef = polys[i];
             /// Полигон угла - тот, в который ведёт угол; отрезок к углу лежит в предыдущем
             corner.area = NavMeshQuery::Impl::GetPolyAreaType(navMesh, i == 0 ? m_pImpl->corridor.getFirstPoly() : polys[i - 1]);
         }
@@ -133,16 +138,84 @@ namespace SR_NAVIGATION_NS {
     #endif
     }
 
+    bool NavCorridor::MoveOverLink(const NavMeshQuery& query, const NavCorner& corner, SR_MATH_NS::FVector3& start, SR_MATH_NS::FVector3& end) {
+    #ifdef SR_NAVIGATION_USE_RECAST
+        if (!m_pImpl || !query.m_pImpl || !IsOnMesh() || !corner.isLink || corner.polyRef == 0) {
+            return false;
+        }
+
+        std::array<dtPolyRef, 2> refs = { };
+        std::array<float_t, 3> startPosition = { };
+        std::array<float_t, 3> endPosition = { };
+        if (!m_pImpl->corridor.moveOverOffmeshConnection(static_cast<dtPolyRef>(corner.polyRef), refs.data(), startPosition.data(),
+            endPosition.data(), query.m_pImpl->pQuery))
+        {
+            return false;
+        }
+
+        start = SR_MATH_NS::FVector3(startPosition[0], startPosition[1], startPosition[2]);
+        end = SR_MATH_NS::FVector3(endPosition[0], endPosition[1], endPosition[2]);
+        m_pImpl->boundary.reset();
+
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     void NavCorridor::OptimizeVisibility(const NavMeshQuery& query, const NavQueryFilter& filter, const SR_MATH_NS::FVector3& next, float_t range) {
     #ifdef SR_NAVIGATION_USE_RECAST
         if (!m_pImpl || !query.m_pImpl || !IsOnMesh()) {
             return;
         }
 
+        static constexpr int32_t SR_NAV_MAX_RAY_POLYS = 64;
+
         dtQueryFilter queryFilter;
         NavMeshQuery::Impl::FillFilter(filter, query.GetAreaCosts(), queryFilter);
 
-        m_pImpl->corridor.optimizePathVisibility(next.coord, range, query.m_pImpl->pQuery, &queryFilter);
+        auto&& corridor = m_pImpl->corridor;
+        auto&& navMesh = *query.m_pImpl->pNavMesh;
+        const float_t* pPosition = corridor.getPos();
+
+        /// Тот же луч, что у optimizePathVisibility: он ограничен range
+        std::array<float_t, 3> goal = { next.x, next.y, next.z };
+        const float_t distance = dtVdist2D(pPosition, goal.data());
+        if (distance < 0.01f) {
+            return;
+        }
+        if (distance > range) {
+            std::array<float_t, 3> delta;
+            dtVsub(delta.data(), goal.data(), pPosition);
+            dtVmad(goal.data(), pPosition, delta.data(), range / distance);
+        }
+
+        /// Луч Detour не знает стоимости областей: срезанный путь не должен заходить в области дороже тех, по которым
+        /// идёт коридор, иначе агент срезает угол через обходимую дорогую область
+        std::array<dtPolyRef, SR_NAV_MAX_RAY_POLYS> rayPolys;
+        dtRaycastHit hit;
+        hit.path = rayPolys.data();
+        hit.maxPath = SR_NAV_MAX_RAY_POLYS;
+        if (dtStatusFailed(query.m_pImpl->pQuery->raycast(corridor.getFirstPoly(), pPosition, goal.data(), &queryFilter, 0, &hit))) {
+            return;
+        }
+
+        float_t maxCorridorCost = 0.f;
+        for (int32_t i = 0; i < corridor.getPathCount(); ++i) {
+            uint8_t area = 0;
+            if (dtStatusSucceed(navMesh.getPolyArea(corridor.getPath()[i], &area))) {
+                maxCorridorCost = SR_MAX(maxCorridorCost, queryFilter.getAreaCost(area));
+            }
+        }
+
+        for (int32_t i = 0; i < hit.pathCount; ++i) {
+            uint8_t area = 0;
+            if (dtStatusSucceed(navMesh.getPolyArea(rayPolys[i], &area)) && queryFilter.getAreaCost(area) > maxCorridorCost + 1e-3f) {
+                return;
+            }
+        }
+
+        corridor.optimizePathVisibility(next.coord, range, query.m_pImpl->pQuery, &queryFilter);
     #endif
     }
 

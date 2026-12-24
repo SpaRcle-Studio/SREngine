@@ -2,8 +2,9 @@
 a static wall moves and after the terrain is dug; on a planet - regions re-anchored under the moving observer and a path
 through a tunnel; agents walking past a player, around a wall and a trench placed on their way, passing each other in a
 corridor, choosing the mode by path cost and walking on the planet; an agent in a network session of two processes,
-simulated by the owner of its zone and continuing its way after the ownership moves. The terrain is generated on the GPU,
-so the scenarios need rendering."""
+simulated by the owner of its zone and continuing its way after the ownership moves; a one-way link down from a platform,
+an expensive area walked around, a not walkable area never entered and a door volume closed and opened. The terrain is
+generated on the GPU, so the scenarios need rendering."""
 
 import math
 
@@ -418,3 +419,96 @@ def NavigationNetwork(session):
 
     host.ExpectNoErrors()
     client.ExpectNoErrors()
+
+
+LINKS_SCENE = "Engine/ModuleTests/Navigation/links.scene"
+
+
+@scenario(timeout=420, tags=["engine", "navigation"], scene=LINKS_SCENE)
+def NavigationLinks(session):
+    engine = session.Launch("main")
+    engine.WaitFrames(30)
+    agents = Agents(engine)
+    terrain = agents.Id("Terrain")
+
+    def PathLength(start, target):
+        return engine.Invoke(terrain, "GetPathLength", [AGENT, start, target], component="NavigationSystem")["value"]
+
+    def IsComplete(start, target):
+        return engine.Invoke(terrain, "IsPathComplete", [AGENT, start, target], component="NavigationSystem")["value"]
+
+    def Walk(agent, target, message, onTick=None, timeout=40):
+        agents.SetDestination(agent, target)
+
+        def Arrived():
+            if onTick:
+                onTick(agents.Position(agent))
+            return agents.Status(agent) == "Arrived"
+
+        session.Eventually(Arrived, timeout=timeout, message=message)
+        position = agents.Position(agent)
+        session.Expect(Distance2D(position, target) < 0.6, f"{message}: agent stopped at ({position['x']:.2f}, {position['z']:.2f})")
+        return position
+
+    session.Step("tiles are built around the observer")
+    session.Eventually(lambda: IsComplete(Vector(-12.0, 10.0, -12.0), Vector(12.0, 10.0, -12.0)), timeout=90, message="no complete path over the ground")
+
+    session.Step("the agent leaves the platform by the one-way link")
+    linkAgent = agents.Id("LinkAgent")
+    platform = Vector(0.0, 13.0, -30.0)
+    below = Vector(9.0, 10.0, -30.0)
+    session.Eventually(lambda: IsComplete(platform, below), timeout=30, message="no path from the platform over the link")
+    session.Expect(not IsComplete(below, platform), "the one-way link is passed backwards")
+
+    track = {"isOnLink": False}
+
+    def WatchLink(position):
+        track["isOnLink"] |= engine.Invoke(linkAgent, "IsOnLink", [], component="NavAgent")["value"]
+
+    position = Walk(linkAgent, below, "agent did not get down from the platform", WatchLink)
+    session.Expect(track["isOnLink"], "agent did not go over the link")
+    session.Expect(position["y"] < 11.0, f"agent is not on the ground below the platform, height {position['y']:.2f}")
+    session.Screenshot("main", "link")
+
+    session.Step("the agent goes around the expensive area")
+    mudAgent = agents.Id("MudAgent")
+    mud = {"deviation": 0.0}
+    Walk(mudAgent, Vector(12.0, 10.0, -12.0), "agent did not cross the field with mud",
+         lambda position: mud.__setitem__("deviation", max(mud["deviation"], abs(position["z"] + 12.0))))
+    session.Expect(mud["deviation"] > 4.5, f"agent walked through the mud, deviation {mud['deviation']:.2f}")
+
+    session.Step("the agent never enters the not walkable area")
+    forbiddenAgent = agents.Id("ForbiddenAgent")
+    forbidden = {"isInside": False}
+
+    def WatchForbidden(position):
+        forbidden["isInside"] |= abs(position["x"]) < 1.9 and abs(position["z"] - 6.0) < 3.9
+
+    Walk(forbiddenAgent, Vector(12.0, 10.0, 6.0), "agent did not cross the field with the forbidden area", WatchForbidden)
+    session.Expect(not forbidden["isInside"], "agent entered the not walkable area")
+
+    session.Step("a closed door makes the way go around the wall, an opened door lets it through")
+    door = agents.Id("Door")
+    doorAgent = agents.Id("DoorAgent")
+    west = Vector(-8.0, 10.0, 25.0)
+    east = Vector(8.0, 10.0, 25.0)
+    session.Expect(PathLength(west, east) < 17.0, f"path through the open door has length {PathLength(west, east):.2f}")
+
+    engine.Invoke(door, "SetPassable", [False], component="NavModifierVolume")
+    session.Eventually(lambda: PathLength(west, east) > 19.0, timeout=10, message="closed door did not block the way")
+
+    detour = {"deviation": 0.0}
+    Walk(doorAgent, east, "agent did not go around the wall",
+         lambda position: detour.__setitem__("deviation", max(detour["deviation"], abs(position["z"] - 25.0))))
+    session.Expect(detour["deviation"] > 5.0, f"agent passed the closed door, deviation {detour['deviation']:.2f}")
+    session.Screenshot("main", "closed_door")
+
+    engine.Invoke(door, "SetPassable", [True], component="NavModifierVolume")
+    session.Eventually(lambda: PathLength(east, west) < 17.0, timeout=10, message="opened door did not free the way")
+
+    straight = {"deviation": 0.0}
+    Walk(doorAgent, west, "agent did not pass the opened door",
+         lambda position: straight.__setitem__("deviation", max(straight["deviation"], abs(position["z"] - 25.0))))
+    session.Expect(straight["deviation"] < 1.5, f"agent did not go through the opened door, deviation {straight['deviation']:.2f}")
+
+    engine.ExpectNoErrors()

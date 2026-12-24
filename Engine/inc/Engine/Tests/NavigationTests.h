@@ -31,6 +31,8 @@ namespace SR_CORE_NS::Tests {
         SR_NODISCARD bool TestQueries() const;
         SR_NODISCARD bool TestPathQueueAndCorridor() const;
         SR_NODISCARD bool TestAvoidance() const;
+        SR_NODISCARD bool TestLinks() const;
+        SR_NODISCARD bool TestPassableVolumes() const;
 
         SR_NODISCARD static bool CreateRegion(SR_NAVIGATION_NS::NavigationRegion& region, const SR_MATH_NS::FVector3& anchorPosition, const SR_MATH_NS::Quaternion& anchorRotation);
         SR_NODISCARD static bool BuildTiles(SR_NAVIGATION_NS::NavigationRegion& region, uint32_t agentType, const SR_NAVIGATION_NS::NavTileInput& input);

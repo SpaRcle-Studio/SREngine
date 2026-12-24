@@ -37,6 +37,8 @@ namespace SR_CORE_NS::Tests {
             isSuccess = TestQueries() && isSuccess;
             isSuccess = TestPathQueueAndCorridor() && isSuccess;
             isSuccess = TestAvoidance() && isSuccess;
+            isSuccess = TestLinks() && isSuccess;
+            isSuccess = TestPassableVolumes() && isSuccess;
         }
 
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
@@ -349,6 +351,166 @@ namespace SR_CORE_NS::Tests {
         filter.areaMask = static_cast<uint16_t>(~(1u << SR_NAV_TEST_WATER_AREA));
         if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || hasWater(path)) {
             SR_ERROR("NavigationTest::TestAreas() : path crosses water excluded by the filter!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestLinks() const {
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+        const SR_MATH_NS::FVector3 platformTop(7.f, 2.f, 0.f);
+        const SR_MATH_NS::FVector3 ground(-6.f, 0.f, 0.f);
+
+        for (const bool hasLink : { false, true }) {
+            SR_NAVIGATION_NS::NavigationRegion region;
+            if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+                return false;
+            }
+
+            SR_NAVIGATION_NS::NavTileInput input;
+            AddPlane(input, 12.f, 0.f);
+            input.AddBox(SR_MATH_NS::FVector3(7.f, 1.f, 0.f), SR_MATH_NS::FVector3(3.f, 1.f, 3.f), SR_MATH_NS::Quaternion::Identity());
+
+            if (hasLink) {
+                SR_NAVIGATION_NS::NavLinkInput link;
+                link.start = SR_MATH_NS::FVector3(4.6f, 2.f, 0.f);
+                link.end = SR_MATH_NS::FVector3(2.5f, 0.f, 0.f);
+                link.isBidirectional = false;
+                input.AddLink(link);
+            }
+
+            if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+                return false;
+            }
+
+            if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, platformTop, ground, filter, path)) {
+                SR_ERROR("NavigationTest::TestLinks() : no path from the platform!");
+                return false;
+            }
+
+            bool isLinkUsed = false;
+            for (auto&& point : path.points) {
+                isLinkUsed |= point.isLink;
+            }
+
+            const auto expectedStatus = hasLink ? SR_NAVIGATION_NS::NavPathStatus::Complete : SR_NAVIGATION_NS::NavPathStatus::Partial;
+            if (path.status != expectedStatus || isLinkUsed != hasLink) {
+                SR_ERROR("NavigationTest::TestLinks() : path from the platform {} a link has status {}, link used: {}",
+                    hasLink ? "with" : "without", static_cast<int32_t>(path.status), isLinkUsed
+                );
+                return false;
+            }
+
+            if (!hasLink) {
+                continue;
+            }
+
+            /// Связь односторонняя: снизу на платформу пути нет
+            if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, ground, platformTop, filter, path) || path.status != SR_NAVIGATION_NS::NavPathStatus::Partial) {
+                SR_ERROR("NavigationTest::TestLinks() : one-way link is passed backwards! Status: {}", static_cast<int32_t>(path.status));
+                return false;
+            }
+
+            auto&& query = region.GetQuery(SR_NAV_TEST_SMALL_AGENT);
+            SR_NAVIGATION_NS::NavCorridor corridor;
+            auto&& queue = region.GetPathQueue(SR_NAV_TEST_SMALL_AGENT);
+            const SR_MATH_NS::FVector3 extents(1.f, 2.f, 1.f);
+            if (!corridor.Init() || !corridor.Reset(query, platformTop, extents, filter)) {
+                SR_ERROR("NavigationTest::TestLinks() : corridor is not on the platform!");
+                return false;
+            }
+
+            const uint32_t requestId = queue.Request(corridor.GetPosition(), ground, filter);
+            queue.Update(100000);
+            if (!queue.ApplyResult(requestId, corridor)) {
+                SR_ERROR("NavigationTest::TestLinks() : path from the platform is not applied to the corridor!");
+                return false;
+            }
+
+            bool isCrossed = false;
+            std::array<SR_NAVIGATION_NS::NavCorner, 4> corners;
+            for (uint32_t step = 0; step < 200 && !isCrossed; ++step) {
+                const uint32_t count = corridor.FindCorners(query, filter, corners);
+                if (count == 0) {
+                    break;
+                }
+
+                auto&& last = corners[count - 1];
+                SR_MATH_NS::FVector3 toLink = last.position - corridor.GetPosition();
+                toLink.y = 0.f;
+                if (last.isLink && toLink.Length() < 0.4f) {
+                    SR_MATH_NS::FVector3 start;
+                    SR_MATH_NS::FVector3 end;
+                    isCrossed = corridor.MoveOverLink(query, last, start, end) && end.y < 0.5f && start.y > 1.5f;
+                    break;
+                }
+
+                SR_MATH_NS::FVector3 direction = corners[0].position - corridor.GetPosition();
+                const float_t distance = direction.Length();
+                corridor.MovePosition(query, corridor.GetPosition() + direction * (SR_MIN(0.25f, distance) / SR_MAX(distance, 1e-4f)), filter);
+            }
+
+            if (!isCrossed || SR_ABS(corridor.GetPosition().y) > 0.3f) {
+                SR_ERROR("NavigationTest::TestLinks() : corridor did not move over the link! Position: ({}, {}, {})",
+                    corridor.GetPosition().x, corridor.GetPosition().y, corridor.GetPosition().z
+                );
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestPassableVolumes() const {
+        std::array<SR_MATH_NS::FVector3, 8> corners;
+        const SR_MATH_NS::Quaternion rotation = SR_MATH_NS::Quaternion::FromEuler(SR_MATH_NS::FVector3(0.f, 30.f, 0.f));
+        for (int32_t i = 0; i < 8; ++i) {
+            corners[i] = rotation * SR_MATH_NS::FVector3((i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 20.f : -20.f);
+        }
+
+        auto&& volume = SR_NAVIGATION_NS::NavConvexVolume::FromPoints(corners, SR_NAV_TEST_WATER_AREA);
+        if (volume.points.size() != 4 || !volume.Contains(SR_MATH_NS::FVector3::Zero()) || volume.Contains(SR_MATH_NS::FVector3(3.f, 0.f, 0.f))) {
+            SR_ERROR("NavigationTest::TestPassableVolumes() : wrong hull of a rotated box, points: {}", volume.points.size());
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddVolume(SR_NAVIGATION_NS::NavConvexVolume(volume));
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        SR_NAVIGATION_NS::NavPath path;
+        const SR_MATH_NS::FVector3 start(-6.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 target(6.f, 0.f, 0.f);
+
+        for (const bool isPassable : { false, true, false }) {
+            if (region.SetVolumePassable(volume, isPassable) == 0) {
+                SR_ERROR("NavigationTest::TestPassableVolumes() : no polygons of the volume area are found!");
+                return false;
+            }
+
+            const auto expectedStatus = isPassable ? SR_NAVIGATION_NS::NavPathStatus::Complete : SR_NAVIGATION_NS::NavPathStatus::Partial;
+            if (!region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) || path.status != expectedStatus) {
+                SR_ERROR("NavigationTest::TestPassableVolumes() : {} volume gives path status {}!", isPassable ? "open" : "closed", static_cast<int32_t>(path.status));
+                return false;
+            }
+        }
+
+        /// Перестроенный тайл снова открыт
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input) || !region.FindPath(SR_NAV_TEST_SMALL_AGENT, start, target, filter, path) ||
+            path.status != SR_NAVIGATION_NS::NavPathStatus::Complete)
+        {
+            SR_ERROR("NavigationTest::TestPassableVolumes() : rebuilt tile stays closed! Status: {}", static_cast<int32_t>(path.status));
             return false;
         }
 

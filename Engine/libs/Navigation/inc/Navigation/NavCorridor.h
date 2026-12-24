@@ -14,7 +14,10 @@ namespace SR_NAVIGATION_NS {
         uint8_t area = SR_NAV_NO_AREA;
         /// последний угол - цель пути
         bool isEnd = false;
+        /// угол - начало связи; углов после него нет
         bool isLink = false;
+        /// полигон, в который ведёт угол (у связи - сама связь)
+        uint64_t polyRef = 0;
     };
 
     /// Коридор агента по одной NavMesh: цепочка полигонов от агента до цели, по ней срезаются углы и ведётся движение.
@@ -43,6 +46,9 @@ namespace SR_NAVIGATION_NS {
         /// Ближайшие углы пути от позиции коридора, не больше corners.size(). Углы ближе 1 см отбрасываются,
         /// поэтому у дошедшего до цели агента углов нет
         uint32_t FindCorners(const NavMeshQuery& query, const NavQueryFilter& filter, std::span<NavCorner> corners) const;
+        /// Коридор переходит за связь угла-связи: позиция - конец связи, путь продолжается от него. start и end - концы
+        /// связи в направлении движения. false - связи уже нет (тайл перестроен) или агент не у её начала
+        bool MoveOverLink(const NavMeshQuery& query, const NavCorner& corner, SR_MATH_NS::FVector3& start, SR_MATH_NS::FVector3& end);
         /// Срезает путь напрямую к next, если по сетке до него видно на range
         void OptimizeVisibility(const NavMeshQuery& query, const NavQueryFilter& filter, const SR_MATH_NS::FVector3& next, float_t range);
 

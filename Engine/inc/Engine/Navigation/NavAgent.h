@@ -128,6 +128,18 @@ namespace SR_CORE_NS {
         /// @method @evaluate
         SR_NODISCARD bool IsSimulated() const;
 
+        /// Агент на связи (NavLink): с autoTraverseLinks проходит её сам, иначе стоит до CompleteLink
+        /// @method @evaluate
+        SR_NODISCARD bool IsOnLink() const noexcept { return m_isOnLink; }
+        /// Концы текущей связи в мировых координатах, по направлению движения
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetLinkStart() const noexcept { return m_linkStart; }
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetLinkEnd() const noexcept { return m_linkEnd; }
+        /// Связь пройдена: агент, которого скрипт не довёл до конца связи, переносится в него
+        /// @method
+        void CompleteLink();
+
     private:
         struct NeighborInfo {
             SR_MATH_NS::FVector3 position;
@@ -160,11 +172,16 @@ namespace SR_CORE_NS {
         void ProcessRequest(SR_NAVIGATION_NS::NavigationRegion& region);
         void FinishSelection(SR_NAVIGATION_NS::NavigationRegion& region);
         void UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region);
+        void BeginLink(const SR_NAVIGATION_NS::NavigationRegion& region, const SR_NAVIGATION_NS::NavCorner& corner);
+        void UpdateLink(const NavigationSystem& system, float_t dt);
+        void FinishLink();
+        /// Трансформ - так, чтобы ноги (GetFootPosition) были в точке
+        void SetFootPosition(const SR_MATH_NS::FVector3& foot, const SR_MATH_NS::FVector3& up);
         void SetStatus(NavAgentStatus status);
         void UpdateNetworkTarget();
         void ApplyNetworkTarget();
-        /// OnNavigationArrived или OnNavigationFailed компонентам объекта
-        void Notify(bool isArrived);
+        /// Событие навигации компонентам объекта
+        void Notify(void (SR_UTILS_NS::Component::*pCallback)());
 
         void Register();
         void Unregister();
@@ -186,6 +203,8 @@ namespace SR_CORE_NS {
         float_t m_snapDistance = 2.f;
         /// @property @range(0.f, 100.f) @tooltip(Ускорение свободного падения для CharacterController, м/с²)
         float_t m_gravity = 9.81f;
+        /// @property @tooltip(Агент проходит связи сам, по прямой со скоростью режима; выключено - ждёт CompleteLink от скрипта)
+        bool m_autoTraverseLinks = true;
 
         /// @property @readOnly @dontSave @replicated
         NavAgentStatus m_status = NavAgentStatus::Idle;
@@ -212,6 +231,11 @@ namespace SR_CORE_NS {
         SR_MATH_NS::FVector3 m_worldVelocity;
         float_t m_verticalSpeed = 0.f;
         float_t m_radius = 0.4f;
+        /// концы связи и положение ног агента в её начале, мировые
+        SR_MATH_NS::FVector3 m_linkStart;
+        SR_MATH_NS::FVector3 m_linkEnd;
+        SR_MATH_NS::FVector3 m_linkFrom;
+        float_t m_linkDistance = 0.f;
         float_t m_retryTimer = 0.f;
 
         uint64_t m_generation = 0;
@@ -229,6 +253,7 @@ namespace SR_CORE_NS {
 
         bool m_hasDestination = false;
         bool m_isSimulated = true;
+        bool m_isOnLink = false;
         bool m_isDestinationDirty = false;
         bool m_isOnMesh = false;
         bool m_isCorridorReady = false;

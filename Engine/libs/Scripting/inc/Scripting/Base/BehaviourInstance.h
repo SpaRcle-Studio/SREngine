@@ -79,6 +79,7 @@ namespace SR_SCRIPTING_NS {
         virtual void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) { }
         virtual void OnNavigationArrived() { }
         virtual void OnNavigationFailed() { }
+        virtual void OnNavigationLinkReached() { }
 
     private:
         SR_HTYPES_NS::Function<void()> m_preReloadCallback;

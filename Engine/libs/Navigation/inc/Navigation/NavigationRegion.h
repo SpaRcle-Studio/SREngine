@@ -32,6 +32,10 @@ namespace SR_NAVIGATION_NS {
         /// SR_ID_INVALID - типа нет
         SR_NODISCARD int32_t FindAgentType(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD const NavAgentTypeInfo& GetAgentType(uint32_t agentType) const;
+        /// SR_ID_INVALID - типа нет
+        SR_NODISCARD int32_t FindAreaType(SR_UTILS_NS::StringAtom name) const;
+        /// Тип области поверхности вне объёмов: первый проходимый
+        SR_NODISCARD uint8_t GetDefaultArea() const noexcept { return m_defaultArea; }
         SR_NODISCARD const NavMesh& GetNavMesh(uint32_t agentType) const;
 
         SR_NODISCARD const SR_MATH_NS::FVector3& GetAnchorPosition() const noexcept { return m_anchorPosition; }
@@ -55,6 +59,11 @@ namespace SR_NAVIGATION_NS {
         /// false - пока шла сборка, тайл снова пометили грязным (или пришёл результат старше применённого)
         bool ApplyTile(uint32_t agentType, int32_t tileX, int32_t tileZ, uint64_t revision, NavTileData&& data);
         void RemoveTile(uint32_t agentType, int32_t tileX, int32_t tileZ);
+
+        /// NavMesh::SetVolumePassable во всех сетках; закрытие не переживает перестройку тайла - его повторяют для
+        /// применённого тайла
+        uint32_t SetVolumePassable(const NavConvexVolume& volume, bool isPassable);
+        uint32_t SetVolumePassable(uint32_t agentType, const NavConvexVolume& volume, bool isPassable, int32_t tileX, int32_t tileZ);
 
         bool FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavPath& path) const;
         SR_NODISCARD bool FindNearestPoint(uint32_t agentType, const SR_MATH_NS::FVector3& point, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
@@ -87,6 +96,7 @@ namespace SR_NAVIGATION_NS {
 
     private:
         SR_UTILS_NS::Vector<AgentData*> m_agents;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_areaNames;
         SR_MATH_NS::FVector3 m_anchorPosition;
         SR_MATH_NS::Quaternion m_anchorRotation = SR_MATH_NS::Quaternion::Identity();
         SR_MATH_NS::Quaternion m_anchorInverseRotation = SR_MATH_NS::Quaternion::Identity();
