@@ -6,6 +6,7 @@
 - `Remove` не ставит дубли: `Flush` освобождает уничтоженное тело (`AutoFree`) на первой записи, вторая стала бы nullptr (ассерт). В редакторе физика на паузе, `Flush` не зовётся до запуска/выгрузки сцены — очереди копятся.
 - `AddRigidbody/RemoveRigidbody` проверяют `pActor->getScene()`: удаление приходит дважды (`OnDisable`, затем `OnDestroy`).
 - `Rigidbody::OnDestroy` сразу обнуляет родителя, а актор уходит из мира PhysX только в `Flush`: запросы к миру между ними (рейкаст из скрипта) видят тело без родителя — фильтр рейкаста такие тела пропускает (`TryGetParent`), `GetSceneObject` у них ассертит.
+- Включённый `CharacterController` есть в реестре активных компонентов сцены (`Scene::GetActiveComponents<CharacterController>()`); снимается до `SetParent(nullptr)` в `OnDestroy`, после него сцены у компонента уже нет.
 - `CharacterController` при выключении удаляется из мира и освобождает impl (`ReleaseController`); уничтожение выключенного снова ставит его в очередь — `RemoveCharacterController` без impl штатен.
 
 - Мир без единого актора не шагает (`PhysXPhysicsWorld::StepSimulation`), отдельной настройки выключения физики нет. После удаления последнего тела выполняется ещё один шаг: в нём PhysX отдаёт события потери контакта удалённых тел.

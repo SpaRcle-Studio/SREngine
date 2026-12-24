@@ -4,6 +4,7 @@
 
 #include <Engine/Tests/NavigationTests.h>
 
+#include <Navigation/NavAvoidance.h>
 #include <Navigation/NavigationRegion.h>
 #include <Navigation/NavigationSettings.h>
 #include <Navigation/NavMesh.h>
@@ -34,6 +35,8 @@ namespace SR_CORE_NS::Tests {
             isSuccess = TestRebuild() && isSuccess;
             isSuccess = TestRotatedAnchor() && isSuccess;
             isSuccess = TestQueries() && isSuccess;
+            isSuccess = TestPathQueueAndCorridor() && isSuccess;
+            isSuccess = TestAvoidance() && isSuccess;
         }
 
         return isSuccess ? SR_UTILS_NS::TestExecutionResult::Success : SR_UTILS_NS::TestExecutionResult::Error;
@@ -519,6 +522,163 @@ namespace SR_CORE_NS::Tests {
         SR_MATH_NS::FVector3 nearest;
         if (region.FindNearestPoint(SR_NAV_TEST_SMALL_AGENT, SR_MATH_NS::FVector3(50.f, 0.f, 50.f), filter, nearest)) {
             SR_ERROR("NavigationTest::TestQueries() : point far outside the mesh has a nearest point!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestPathQueueAndCorridor() const {
+        SR_NAVIGATION_NS::NavigationRegion region;
+        if (!CreateRegion(region, SR_MATH_NS::FVector3::Zero(), SR_MATH_NS::Quaternion::Identity())) {
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavTileInput input;
+        AddPlane(input, 12.f, 0.f);
+        input.AddBox(SR_MATH_NS::FVector3(0.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.25f, 1.f, 8.f), SR_MATH_NS::Quaternion::Identity());
+        if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+            return false;
+        }
+
+        const SR_NAVIGATION_NS::NavQueryFilter filter;
+        const SR_MATH_NS::FVector3 start(-6.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 target(6.f, 0.f, 0.f);
+        auto&& query = region.GetQuery(SR_NAV_TEST_SMALL_AGENT);
+        auto&& queue = region.GetPathQueue(SR_NAV_TEST_SMALL_AGENT);
+
+        const uint32_t requestId = queue.Request(start, target, filter);
+        if (requestId == 0) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : path request is not created!");
+            return false;
+        }
+
+        queue.Update(1);
+        if (queue.GetStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : one iteration must not finish the path around the wall!");
+            return false;
+        }
+
+        uint32_t updates = 1;
+        while (queue.GetStatus(requestId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending && updates < 10000) {
+            queue.Update(4);
+            ++updates;
+        }
+
+        SR_NAVIGATION_NS::NavPathResultInfo info;
+        if (!queue.GetResult(requestId, info) || info.status != SR_NAVIGATION_NS::NavPathStatus::Complete || info.length < 19.f ||
+            !SR_EQUALS_T(info.cost, info.length, 1e-3f))
+        {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : wrong queued path around the wall! Status: {}, length: {}, cost: {}, updates: {}",
+                static_cast<int32_t>(info.status), info.length, info.cost, updates
+            );
+            return false;
+        }
+
+        SR_NAVIGATION_NS::NavCorridor corridor;
+        if (!corridor.Init() || !corridor.Reset(query, start, query.GetSearchExtents(), filter) || !queue.ApplyResult(requestId, corridor) || !corridor.HasPath()) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : queued path is not applied to the corridor!");
+            return false;
+        }
+
+        if (queue.GetStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Unknown) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : applied request must be removed from the queue!");
+            return false;
+        }
+
+        std::array<SR_NAVIGATION_NS::NavCorner, 4> corners;
+        SR_MATH_NS::FVector3 position = corridor.GetPosition();
+        float_t walked = 0.f;
+        bool isArrived = false;
+        bool isRebuilt = false;
+
+        for (uint32_t step = 0; step < 1000 && !isArrived; ++step) {
+            const uint32_t count = corridor.FindCorners(query, filter, corners);
+            if (count == 0) {
+                isArrived = true;
+                break;
+            }
+
+            SR_MATH_NS::FVector3 delta = corners[0].position - position;
+            delta.y = 0.f;
+            const float_t distance = delta.Length();
+            if (corners[0].isEnd && distance < 0.05f) {
+                isArrived = true;
+                break;
+            }
+
+            position += delta * (SR_MIN(distance, 0.1f) / SR_MAX(distance, 1e-4f));
+            corridor.MovePosition(query, position, filter);
+            walked += SR_MIN(distance, 0.1f);
+            position = corridor.GetPosition();
+
+            /// Перестройка тайлов меняет ссылки на полигоны: коридор должен это увидеть
+            if (!isRebuilt && walked > 8.f) {
+                if (!BuildTiles(region, SR_NAV_TEST_SMALL_AGENT, input)) {
+                    return false;
+                }
+
+                if (corridor.IsValid(query, filter)) {
+                    SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : corridor stays valid after its tiles are rebuilt!");
+                    return false;
+                }
+
+                if (!corridor.Reset(query, position, query.GetSearchExtents(), filter)) {
+                    SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : agent is off the rebuilt mesh!");
+                    return false;
+                }
+
+                const uint32_t repathId = queue.Request(position, target, filter);
+                while (queue.GetStatus(repathId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
+                    queue.Update(256);
+                }
+
+                if (!queue.ApplyResult(repathId, corridor)) {
+                    SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : repath is not applied!");
+                    return false;
+                }
+
+                isRebuilt = true;
+            }
+        }
+
+        if (!isArrived || !isRebuilt || (position - target).Length() > 0.3f) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : agent did not walk the corridor to the target! Position: ({}, {}, {}), rebuilt: {}",
+                position.x, position.y, position.z, isRebuilt
+            );
+            return false;
+        }
+
+        if (queue.Request(start, SR_MATH_NS::FVector3(50.f, 0.f, 50.f), filter) != 0) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : request to a target off the mesh must fail!");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool NavigationTest::TestAvoidance() const {
+        SR_NAVIGATION_NS::NavAvoidance avoidance;
+        if (!avoidance.Init()) {
+            SR_ERROR("NavigationTest::TestAvoidance() : failed to initialize avoidance!");
+            return false;
+        }
+
+        const SR_MATH_NS::FVector3 position(0.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 desired(1.f, 0.f, 0.f);
+
+        avoidance.Reset();
+        const SR_MATH_NS::FVector3 free = avoidance.Sample(position, 0.3f, 1.f, desired, desired);
+        if ((free - desired).Length() > 0.05f) {
+            SR_ERROR("NavigationTest::TestAvoidance() : velocity without obstacles changes: ({}, {}, {})!", free.x, free.y, free.z);
+            return false;
+        }
+
+        avoidance.Reset();
+        avoidance.AddNeighbor(SR_MATH_NS::FVector3(1.2f, 0.f, 0.f), 0.3f, -desired, -desired);
+        const SR_MATH_NS::FVector3 avoided = avoidance.Sample(position, 0.3f, 1.f, desired, desired);
+        if ((avoided - desired).Length() < 0.1f) {
+            SR_ERROR("NavigationTest::TestAvoidance() : velocity does not avoid an oncoming neighbor: ({}, {}, {})!", avoided.x, avoided.y, avoided.z);
             return false;
         }
 

@@ -180,6 +180,20 @@ namespace SR_SCRIPTING_NS {
         Super::OnAnimationEvent(name, payload);
     }
 
+    void Behaviour::OnNavigationArrived() {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnNavigationArrived();
+        }
+        Super::OnNavigationArrived();
+    }
+
+    void Behaviour::OnNavigationFailed() {
+        if (m_behaviourInstance) {
+            m_behaviourInstance->OnNavigationFailed();
+        }
+        Super::OnNavigationFailed();
+    }
+
     void Behaviour::OnTriggerStay(const SR_UTILS_NS::CollisionData& data) {
         if (m_behaviourInstance) {
             m_behaviourInstance->OnTriggerStay(data);

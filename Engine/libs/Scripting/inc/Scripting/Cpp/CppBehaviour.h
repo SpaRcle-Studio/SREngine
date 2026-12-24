@@ -56,6 +56,8 @@ namespace SR_SCRIPTING_NS {
         virtual void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) { }
         virtual void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) { }
         virtual void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) { }
+        virtual void OnNavigationArrived() { }
+        virtual void OnNavigationFailed() { }
 
         SR_NODISCARD virtual bool ExecuteInEditMode() const { return false; }
 

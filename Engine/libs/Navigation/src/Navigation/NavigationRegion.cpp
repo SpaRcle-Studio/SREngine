@@ -32,14 +32,18 @@ namespace SR_NAVIGATION_NS {
 
         m_notWalkableAreaMask = 0;
         m_defaultArea = SR_NAV_NO_AREA;
+        m_minAreaCost = SR_FLOAT_MAX;
         for (uint8_t area = 0; area < areaCount; ++area) {
             areaCosts[area] = areaTypes[area].cost;
 
             if (areaTypes[area].notWalkable) {
                 m_notWalkableAreaMask |= static_cast<uint16_t>(1u << area);
             }
-            else if (m_defaultArea == SR_NAV_NO_AREA) {
-                m_defaultArea = area;
+            else {
+                m_minAreaCost = SR_MIN(m_minAreaCost, areaTypes[area].cost);
+                if (m_defaultArea == SR_NAV_NO_AREA) {
+                    m_defaultArea = area;
+                }
             }
         }
 
@@ -73,15 +77,18 @@ namespace SR_NAVIGATION_NS {
             params.maxTiles = maxTiles;
             params.maxPolysPerTile = 1u << (22 - tileBits);
 
-            if (!pAgent->navMesh.Init(params) || !pAgent->query.Init(pAgent->navMesh)) {
+            if (!pAgent->navMesh.Init(params) || !pAgent->query.Init(pAgent->navMesh) || !pAgent->pathQueue.Init(pAgent->navMesh)) {
                 SR_ERROR("NavigationRegion::Init() : failed to create navigation mesh for agent type '{}'!", agentType.name);
                 Clear();
                 return false;
             }
 
             const float_t horizontalExtent = agentType.radius * 2.f + agentType.cellSize * 2.f;
+            const SR_MATH_NS::FVector3 searchExtents(horizontalExtent, agentType.height, horizontalExtent);
             pAgent->query.SetAreaCosts(areaCosts);
-            pAgent->query.SetSearchExtents(SR_MATH_NS::FVector3(horizontalExtent, agentType.height, horizontalExtent));
+            pAgent->query.SetSearchExtents(searchExtents);
+            pAgent->pathQueue.SetAreaCosts(areaCosts);
+            pAgent->pathQueue.SetSearchExtents(searchExtents);
         }
 
         return true;
@@ -260,6 +267,29 @@ namespace SR_NAVIGATION_NS {
 
         result = ToWorld(result);
         return true;
+    }
+
+    const NavMeshQuery& NavigationRegion::GetQuery(uint32_t agentType) const {
+        SRAssert(IsValidAgentType(agentType));
+        return m_agents[agentType]->query;
+    }
+
+    NavPathQueue& NavigationRegion::GetPathQueue(uint32_t agentType) {
+        SRAssert(IsValidAgentType(agentType));
+        return m_agents[agentType]->pathQueue;
+    }
+
+    void NavigationRegion::UpdatePathQueues(uint32_t maxIterations) {
+        SR_TRACY_ZONE;
+
+        if (m_agents.empty()) {
+            return;
+        }
+
+        const uint32_t iterations = SR_MAX(maxIterations / static_cast<uint32_t>(m_agents.size()), 1u);
+        for (auto&& pAgent : m_agents) {
+            pAgent->pathQueue.Update(iterations);
+        }
     }
 
     uint64_t NavigationRegion::GetTileKey(int32_t tileX, int32_t tileZ) noexcept {

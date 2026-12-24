@@ -7,6 +7,7 @@
 
 #include <Navigation/NavMesh.h>
 #include <Navigation/NavMeshQuery.h>
+#include <Navigation/NavPathQueue.h>
 #include <Navigation/NavTileBuilder.h>
 
 #include <Utils/Types/FlatHashMap.h>
@@ -60,6 +61,13 @@ namespace SR_NAVIGATION_NS {
         SR_NODISCARD bool Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavRaycastHit& hit) const;
         SR_NODISCARD bool FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
 
+        /// Запросы и очередь путей в локальных координатах региона (ToLocal) - для коридоров агентов
+        SR_NODISCARD const NavMeshQuery& GetQuery(uint32_t agentType) const;
+        SR_NODISCARD NavPathQueue& GetPathQueue(uint32_t agentType);
+        void UpdatePathQueues(uint32_t maxIterations);
+        /// Наименьшая стоимость типа области: нижняя оценка стоимости пути - прямая, умноженная на неё
+        SR_NODISCARD float_t GetMinAreaCost() const noexcept { return m_minAreaCost; }
+
     private:
         struct TileState {
             uint64_t revision = 0;
@@ -70,6 +78,7 @@ namespace SR_NAVIGATION_NS {
             NavAgentTypeInfo info;
             NavMesh navMesh;
             NavMeshQuery query;
+            NavPathQueue pathQueue;
             SR_HTYPES_NS::FlatHashMap<uint64_t, TileState> tiles;
         };
 
@@ -83,6 +92,7 @@ namespace SR_NAVIGATION_NS {
         SR_MATH_NS::Quaternion m_anchorInverseRotation = SR_MATH_NS::Quaternion::Identity();
         uint16_t m_notWalkableAreaMask = 0;
         uint8_t m_defaultArea = 0;
+        float_t m_minAreaCost = 1.f;
 
     };
 }

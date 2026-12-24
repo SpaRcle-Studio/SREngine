@@ -5,8 +5,10 @@
 #ifndef SR_ENGINE_NAVIGATION_NAVIGATION_SYSTEM_H
 #define SR_ENGINE_NAVIGATION_NAVIGATION_SYSTEM_H
 
+#include <Engine/Navigation/NavAgent.h>
 #include <Engine/Navigation/NavigationBuildWorker.h>
 
+#include <Navigation/NavAvoidance.h>
 #include <Navigation/NavigationRegion.h>
 #include <Navigation/NavigationSettings.h>
 
@@ -65,6 +67,10 @@ namespace SR_CORE_NS {
         /// Путь доходит до цели
         /// @method
         SR_NODISCARD bool IsPathComplete(int32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to) const;
+
+        /// «Вверх» поверхности в мировой точке: у террейна - его GetUpDirection, без него - ось Y региона
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetUpDirection(const SR_MATH_NS::FVector3& position) const;
 
         /// Тайл под мировой точкой собран и не ждёт перестройки
         SR_NODISCARD bool IsTileReadyAt(uint32_t agentType, const SR_MATH_NS::FVector3& position) const;
@@ -126,6 +132,7 @@ namespace SR_CORE_NS {
         void ScheduleBuilds();
         TileInfo* FindBuildCandidate(RegionState& state, uint32_t& agentType);
         bool CollectTileInput(RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ, SR_NAVIGATION_NS::NavTileInput& input);
+        void UpdateAgents(float_t dt);
         void UpdateDebug();
         void DrawTileDebug(uint32_t agentType, TileInfo& tile);
         static void RemoveTileDebug(TileInfo& tile);
@@ -157,6 +164,8 @@ namespace SR_CORE_NS {
         uint32_t m_maxTileAddsPerFrame = 4;
         /// @property @range(0.f, 10.f) @tooltip(Тайл перестраивается не чаще, с)
         float_t m_minRebuildInterval = 0.25f;
+        /// @property @range(16, 65536) @tooltip(Итераций поиска путей агентов за кадр на все типы агентов)
+        uint32_t m_pathIterationsPerFrame = 4096;
         /// @property @range(0.5f, 30.f) @tooltip(Сфера: угол между «вверх» наблюдателя и якоря сетки, после которого сетка строится заново с якорем у наблюдателя, градусы)
         float_t m_reanchorAngle = 2.f;
         /// @property @tooltip(Строить сетку в редакторе)
@@ -180,6 +189,8 @@ namespace SR_CORE_NS {
         uint32_t m_reanchorsCount = 0;
         /// @property @readOnly @dontSave
         bool m_isReanchoring = false;
+        /// @property @readOnly @dontSave
+        uint32_t m_agentsCount = 0;
 
     private:
         SR_NAVIGATION_NS::NavigationSettings::Ptr m_pSettings;
@@ -191,6 +202,13 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_scratchVertices;
         SR_UTILS_NS::Vector<int32_t> m_scratchIndices;
         SR_UTILS_NS::Vector<uint64_t> m_scratchKeys;
+        SR_NAVIGATION_NS::NavAvoidance m_avoidance;
+        SR_UTILS_NS::Vector<NavAgent*> m_scratchAgents;
+        SR_UTILS_NS::Vector<NavAgent::NeighborInfo> m_neighbors;
+        /// Мировые позиции CharacterController прошлого кадра - для их скорости
+        SR_HTYPES_NS::FlatHashMap<const void*, SR_MATH_NS::FVector3> m_controllerPositions;
+        SR_HTYPES_NS::FlatHashMap<const void*, SR_MATH_NS::FVector3> m_scratchControllerPositions;
+        bool m_isAvoidanceReady = false;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
         uint64_t m_terrainRevision = 0;

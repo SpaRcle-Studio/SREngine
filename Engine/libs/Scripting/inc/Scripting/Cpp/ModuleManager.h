@@ -191,6 +191,18 @@ namespace SR_SCRIPTING_NS {
             }
         }
 
+        void OnNavigationArrived() override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnNavigationArrived();
+            }
+        }
+
+        void OnNavigationFailed() override {
+            if (m_pBehaviour) {
+                m_pBehaviour->OnNavigationFailed();
+            }
+        }
+
         void SetSceneObject(const SR_UTILS_NS::SceneObject::Ptr& pSceneObject) override;
 
         SR_NODISCARD bool IsValid() const override {

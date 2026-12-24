@@ -12,6 +12,8 @@ namespace SR_NAVIGATION_NS {
     /// Запросы к одной NavMesh в её координатах. Не потокобезопасен: свой экземпляр на поток.
     /// Тайлы NavMesh нельзя менять во время запроса
     class SR_NAVIGATION_DLL_API NavMeshQuery final : public SR_UTILS_NS::NonCopyable {
+        friend class NavCorridor;
+        friend class NavPathQueue;
         struct Impl;
     public:
         NavMeshQuery();
@@ -27,6 +29,8 @@ namespace SR_NAVIGATION_NS {
         void SetSearchExtents(const SR_MATH_NS::FVector3& halfExtents) noexcept { m_searchExtents = halfExtents; }
 
         SR_NODISCARD bool IsValid() const noexcept { return m_pImpl != nullptr; }
+        SR_NODISCARD const std::array<float_t, SR_NAV_MAX_AREA_TYPES>& GetAreaCosts() const noexcept { return m_areaCosts; }
+        SR_NODISCARD const SR_MATH_NS::FVector3& GetSearchExtents() const noexcept { return m_searchExtents; }
 
         bool FindPath(const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavPath& path) const;
         SR_NODISCARD bool FindNearestPoint(const SR_MATH_NS::FVector3& point, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;

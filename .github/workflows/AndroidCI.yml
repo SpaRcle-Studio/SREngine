@@ -30,6 +30,12 @@ jobs:
         shell: bash
         run: bash CI/retry.sh git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule --quiet update --init --recursive --depth 1 --jobs 4
 
+      - name: Fetching Gradle distribution.
+        timeout-minutes: 15
+        shell: bash
+        working-directory: ${{ github.workspace }}/Platform/Android
+        run: bash ../../CI/retry.sh cmd.exe //c gradlew.bat --version
+
       - name: Setup 7-Zip
         uses: milliewalky/setup-7-zip@v2
 

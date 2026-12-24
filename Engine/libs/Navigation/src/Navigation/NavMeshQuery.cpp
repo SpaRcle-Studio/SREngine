@@ -5,44 +5,14 @@
 #include <Navigation/NavMeshQuery.h>
 #include <Navigation/Recast/NavMeshImpl.h>
 
-#include <Utils/Common/Numeric.h>
-
 #ifdef SR_NAVIGATION_USE_RECAST
     #include <DetourCommon.h>
-    #include <DetourNavMeshQuery.h>
 #endif
 
 namespace SR_NAVIGATION_NS {
     static constexpr int32_t SR_NAV_MAX_PATH_POLYS = 512;
     static constexpr int32_t SR_NAV_MAX_PATH_POINTS = 256;
 
-    struct NavMeshQuery::Impl {
-    #ifdef SR_NAVIGATION_USE_RECAST
-        dtNavMeshQuery* pQuery = nullptr;
-        const dtNavMesh* pNavMesh = nullptr;
-
-        void FillFilter(const NavQueryFilter& filter, const std::array<float_t, SR_NAV_MAX_AREA_TYPES>& areaCosts, dtQueryFilter& result) const {
-            result.setIncludeFlags(filter.areaMask);
-            result.setExcludeFlags(0);
-            for (uint8_t area = 0; area < SR_NAV_MAX_AREA_TYPES; ++area) {
-                result.setAreaCost(area + 1, areaCosts[area] * filter.areaCosts[area]);
-            }
-        }
-
-        SR_NODISCARD uint8_t GetPolyAreaType(dtPolyRef polyRef) const {
-            uint8_t areaId = 0;
-            if (polyRef == 0 || dtStatusFailed(pNavMesh->getPolyArea(polyRef, &areaId)) || areaId == 0 || areaId > SR_NAV_MAX_AREA_TYPES) {
-                return SR_NAV_NO_AREA;
-            }
-            return static_cast<uint8_t>(areaId - 1);
-        }
-
-        static float_t RandomFloat() {
-            const float_t value = SR_UTILS_NS::Random::Instance().Float(0.f, 1.f);
-            return value < 1.f ? value : 0.f;
-        }
-    #endif
-    };
 
     NavMeshQuery::NavMeshQuery() {
         m_areaCosts.fill(1.f);
@@ -147,7 +117,7 @@ namespace SR_NAVIGATION_NS {
         for (int32_t i = 0; i < pointCount; ++i) {
             auto&& point = path.points.emplace_back();
             point.position = SR_MATH_NS::FVector3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
-            point.area = m_pImpl->GetPolyAreaType(pointPolys[i]);
+            point.area = Impl::GetPolyAreaType(*m_pImpl->pNavMesh, pointPolys[i]);
             point.isLink = (pointFlags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0;
         }
 

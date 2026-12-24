@@ -8,6 +8,7 @@
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Types/Camera.h>
 
+#include <Physics/CharacterController.h>
 #include <Physics/CollisionShape.h>
 #include <Physics/PhysicsScene.h>
 
@@ -42,6 +43,8 @@ namespace SR_CORE_NS {
 
     void NavigationSystem::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
         Super::OnOriginShifted(delta);
+
+        m_controllerPositions.clear();
 
         /// С террейном якорь отсчитывается от начала его координат, его берёт UpdateAnchor
         if (m_hasTerrain) {
@@ -96,6 +99,7 @@ namespace SR_CORE_NS {
         }
 
         ScheduleBuilds();
+        UpdateAgents(dt);
         UpdateDebug();
         UpdateStatistics();
     }
@@ -648,6 +652,79 @@ namespace SR_CORE_NS {
         return true;
     }
 
+    void NavigationSystem::UpdateAgents(float_t dt) {
+        SR_TRACY_ZONE;
+
+        m_agentsCount = 0;
+
+        auto&& pScene = GetScene();
+        if (!m_pActive || pScene->IsEditorMode() || dt <= 0.f) {
+            return;
+        }
+
+        if (!m_isAvoidanceReady) {
+            m_isAvoidanceReady = m_avoidance.Init();
+        }
+
+        auto&& region = m_pActive->region;
+        region.UpdatePathQueues(m_pathIterationsPerFrame);
+
+        m_scratchAgents.clear();
+        for (auto&& pComponent : pScene->GetActiveComponents<NavAgent>()) {
+            m_scratchAgents.push_back(static_cast<NavAgent*>(pComponent));
+        }
+        m_agentsCount = static_cast<uint32_t>(m_scratchAgents.size());
+
+        for (auto&& pAgent : m_scratchAgents) {
+            pAgent->UpdatePath(*this, region, m_pActive->generation, dt);
+        }
+
+        m_neighbors.clear();
+        for (auto&& pAgent : m_scratchAgents) {
+            m_neighbors.push_back(pAgent->GetNeighborInfo());
+        }
+
+        /// CharacterController без агента - препятствия, которые агенты всегда обходят
+        m_scratchControllerPositions.clear();
+        for (auto&& pComponent : pScene->GetActiveComponents<SR_PHYSICS_NS::CharacterController>()) {
+            auto&& pController = static_cast<SR_PHYSICS_NS::CharacterController*>(pComponent);
+            auto&& pGameObject = pController->GetGameObject();
+            auto&& pTransform = pController->GetTransform();
+            if (!pGameObject || !pTransform || pGameObject->GetComponent<NavAgent>()) {
+                continue;
+            }
+
+            const SR_MATH_NS::FVector3 position = pTransform->GetGlobalTranslation();
+            const SR_MATH_NS::FVector3 up = GetUpDirection(position);
+            auto&& config = pController->GetConfig();
+
+            SR_MATH_NS::FVector3 velocity;
+            auto&& pIt = m_controllerPositions.find(pController);
+            if (pIt != m_controllerPositions.end()) {
+                velocity = m_pActive->inverseRotation * ((position - pIt->second) / dt);
+                velocity.y = 0.f;
+            }
+            m_scratchControllerPositions[pController] = position;
+
+            auto&& neighbor = m_neighbors.emplace_back();
+            neighbor.position = region.ToLocal(position + config.offset - up * (config.height * 0.5f + config.radius));
+            neighbor.velocity = velocity;
+            neighbor.desiredVelocity = velocity;
+            neighbor.radius = config.radius;
+            neighbor.priority = 1.f;
+            neighbor.pOwner = pController;
+        }
+        std::swap(m_controllerPositions, m_scratchControllerPositions);
+
+        for (auto&& pAgent : m_scratchAgents) {
+            pAgent->UpdateVelocity(m_avoidance, m_neighbors, dt);
+        }
+
+        for (auto&& pAgent : m_scratchAgents) {
+            pAgent->ApplyMovement(*this, region, dt);
+        }
+    }
+
     void NavigationSystem::UpdateDebug() {
         SR_TRACY_ZONE;
 
@@ -804,6 +881,15 @@ namespace SR_CORE_NS {
         SR_NAVIGATION_NS::NavPath path;
         return agentType >= 0 && FindPath(static_cast<uint32_t>(agentType), from, to, SR_NAVIGATION_NS::NavQueryFilter(), path) &&
             path.status == SR_NAVIGATION_NS::NavPathStatus::Complete;
+    }
+
+    SR_MATH_NS::FVector3 NavigationSystem::GetUpDirection(const SR_MATH_NS::FVector3& position) const {
+        if (auto&& pTerrain = GetTerrain()) {
+            return pTerrain->GetUpDirection(position);
+        }
+
+        const SR_MATH_NS::FVector3 axisY(0.f, 1.f, 0.f);
+        return m_pActive ? m_pActive->region.ToWorldDirection(axisY) : axisY;
     }
 
     bool NavigationSystem::IsTileReadyAt(uint32_t agentType, const SR_MATH_NS::FVector3& position) const {

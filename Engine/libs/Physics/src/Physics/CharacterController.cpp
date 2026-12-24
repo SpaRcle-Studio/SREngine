@@ -22,15 +22,36 @@ namespace SR_PHYSICS_NS {
         if (auto&& physicsScene = GetPhysicsScene()) {
             physicsScene->Register(this);
         }
+        RegisterActive();
         Super::OnEnable();
     }
 
     void CharacterController::OnDisable() {
         SR_TRACY_ZONE;
+        UnregisterActive();
         if (auto&& physicsScene = GetPhysicsScene()) {
             physicsScene->Remove(this);
         }
         Super::OnDisable();
+    }
+
+    void CharacterController::RegisterActive() {
+        auto&& pScene = TryGetScene();
+        if (m_pRegisteredScene || !pScene) {
+            return;
+        }
+
+        pScene->RegisterActiveComponent(this);
+        m_pRegisteredScene = pScene;
+    }
+
+    void CharacterController::UnregisterActive() {
+        if (!m_pRegisteredScene) {
+            return;
+        }
+
+        m_pRegisteredScene->UnregisterActiveComponent(this);
+        m_pRegisteredScene = nullptr;
     }
 
     const CharacterController::PhysicsScenePtr& CharacterController::GetPhysicsScene() const {
@@ -80,6 +101,7 @@ namespace SR_PHYSICS_NS {
 
         /// Super::OnDestroy();
         /// TODO: неправильно. уничтожение компонента делегировано другой сущности (PhysicsScene)
+        UnregisterActive();
         SetParent(nullptr);
 
         if (auto&& pPhysicsScene = GetPhysicsScene()) {

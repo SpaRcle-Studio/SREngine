@@ -88,7 +88,7 @@ namespace SR_PHYSICS_NS {
     };
 
     /// @category(Physics)
-    class CharacterController : public SR_UTILS_NS::Component {
+    class SR_PHYSICS_DLL_API CharacterController : public SR_UTILS_NS::Component {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
         using LibraryPtr = SR_PHYSICS_NS::LibraryImpl*;
@@ -136,6 +136,10 @@ namespace SR_PHYSICS_NS {
 
         void SetMatrixDirty(bool dirty) noexcept { m_isMatrixDirty = dirty; }
 
+        /// В реестре активных компонентов сцены (Scene::GetActiveComponents), пока включён
+        void RegisterActive();
+        void UnregisterActive();
+
     private:
         /// @property @setter(SetMaterial)
         /// @customArgs(pick: enabled, filter name: Physics material, relative: resources)
@@ -147,6 +151,7 @@ namespace SR_PHYSICS_NS {
     private:
         CharacterControllerImpl* m_impl = nullptr;
         mutable PhysicsScenePtr m_physicsScene;
+        SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
         SR_PTYPES_NS::PhysicsMaterial::Ptr m_materialData;
         bool m_isMatrixDirty = false;
         SR_MATH_NS::FVector3 m_upDirection = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);

@@ -27,6 +27,7 @@ namespace SR_NAVIGATION_NS {
     /// Сетка тайлов одного типа агента. Без SR_NAVIGATION_USE_RECAST Init всегда возвращает false
     class SR_NAVIGATION_DLL_API NavMesh final : public SR_UTILS_NS::NonCopyable {
         friend class NavMeshQuery;
+        friend class NavPathQueue;
         struct Impl;
     public:
         ~NavMesh() override;

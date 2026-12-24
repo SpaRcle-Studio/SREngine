@@ -1,6 +1,8 @@
 """Navigation mesh on a dynamic terrain (Resources/Engine/ModuleTests/Navigation): tiles around the observer, rebuild after
 a static wall moves and after the terrain is dug; on a planet - regions re-anchored under the moving observer and a path
-through a tunnel. The terrain is generated on the GPU, so the scenarios need rendering."""
+through a tunnel; agents walking past a player, around a wall and a trench placed on their way, passing each other in a
+corridor, choosing the mode by path cost and walking on the planet. The terrain is generated on the GPU, so the scenarios
+need rendering."""
 
 import math
 
@@ -163,5 +165,163 @@ def NavigationSphere(session):
                    and expected + 3.0 < shifted < detour * 1.15,
                    f"path beside the tunnel has length {shifted:.2f}, through the tunnel {detour:.2f}")
     session.Screenshot("main", "ridge")
+
+    engine.ExpectNoErrors()
+
+
+AGENTS_SCENE = "Engine/ModuleTests/Navigation/agents.scene"
+AGENT_STATUSES = ["Idle", "Moving", "Arrived", "Partial", "NoPath", "WaitingForNavMesh", "Unavailable"]
+
+
+def Distance2D(a, b):
+    return math.hypot(a["x"] - b["x"], a["z"] - b["z"])
+
+
+class Agents:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def Id(self, name):
+        return self.engine.Find(name=name)[0]["id"]
+
+    def Status(self, agent):
+        status = self.engine.GetProperty(agent, "m_status", component="NavAgent")
+        return AGENT_STATUSES[status] if isinstance(status, int) else status
+
+    def Mode(self, agent):
+        return self.engine.GetProperty(agent, "m_currentMode", component="NavAgent")
+
+    def Position(self, agent):
+        return self.engine.GetProperty(agent, "m_translation", component="Transform")
+
+    def SetDestination(self, agent, position):
+        self.engine.Invoke(agent, "SetDestination", [position], component="NavAgent")
+
+
+@scenario(timeout=420, tags=["engine", "navigation"], scene=AGENTS_SCENE)
+def NavigationAgents(session):
+    engine = session.Launch("main")
+    engine.WaitFrames(30)
+    agents = Agents(engine)
+
+    terrain = agents.Id("Terrain")
+    agent = agents.Id("Agent")
+    player = agents.Id("Player")
+    wall = agents.Id("Wall")
+
+    west = Vector(-12.0, 10.0, 8.0)
+    east = Vector(12.0, 10.0, 8.0)
+
+    session.Step("tiles are built around the agents")
+    session.Eventually(lambda: engine.Invoke(terrain, "IsPathComplete", [AGENT, west, east], component="NavigationSystem")["value"],
+                       timeout=90, message="no complete path for the agent")
+
+    def Walk(target, message, onTick=None, timeout=40):
+        track = {"player": 1e9, "deviation": 0.0}
+        agents.SetDestination(agent, target)
+
+        def Arrived():
+            position = agents.Position(agent)
+            track["player"] = min(track["player"], Distance2D(position, agents.Position(player)))
+            track["deviation"] = max(track["deviation"], abs(position["z"] - 8.0))
+            if onTick:
+                onTick(position)
+            return agents.Status(agent) == "Arrived"
+
+        session.Eventually(Arrived, timeout=timeout, message=message)
+        position = agents.Position(agent)
+        session.Expect(Distance2D(position, target) < 0.6, f"{message}: agent stopped at ({position['x']:.2f}, {position['z']:.2f})")
+        return track
+
+    session.Step("the agent walks past the standing player")
+    track = Walk(east, "agent did not arrive past the player")
+    session.Expect(track["player"] > 0.4 + 0.5 - 0.15, f"agent ran into the player, distance {track['player']:.2f}")
+    session.Screenshot("main", "past_player")
+
+    session.Step("a wall placed in front of the walking agent makes it go around")
+    placed = {"value": False}
+
+    def PlaceWall(position):
+        if not placed["value"] and position["x"] < 6.0:
+            engine.SetProperty(wall, "m_translation", Vector(-4.0, 11.0, 8.0), component="Transform")
+            placed["value"] = True
+
+    track = Walk(west, "agent did not arrive around the wall", PlaceWall)
+    session.Expect(placed["value"] and track["deviation"] > 5.0, f"agent did not go around the wall, deviation {track['deviation']:.2f}")
+    session.Screenshot("main", "wall")
+    engine.SetProperty(wall, "m_translation", Vector(0.0, 11.0, 80.0), component="Transform")
+
+    session.Step("a trench dug in front of the walking agent makes it go around")
+    dug = {"value": False}
+
+    def Dig(position):
+        if not dug["value"] and position["x"] > -6.0:
+            deformation = {"position": Vector(4.0, 10.0, 8.0), "strength": 12.0, "shape": "Box", "size": Vector(1.5, 5.0, 6.0), "isAdditive": False}
+            engine.Invoke(terrain, "AddDeformation", [deformation], component="Terrain")
+            dug["value"] = True
+
+    track = Walk(east, "agent did not arrive around the trench", Dig)
+    session.Expect(dug["value"] and track["deviation"] > 2.0, f"agent did not go around the trench, deviation {track['deviation']:.2f}")
+    session.Screenshot("main", "trench")
+
+    session.Step("agents of different size pass each other in the corridor")
+    small = agents.Id("SmallAgent")
+    large = agents.Id("LargeAgent")
+    smallTarget = Vector(14.0, 10.0, 20.0)
+    largeTarget = Vector(-14.0, 10.6, 20.0)
+    agents.SetDestination(small, smallTarget)
+    agents.SetDestination(large, largeTarget)
+    session.Eventually(lambda: agents.Status(small) == "Arrived" and agents.Status(large) == "Arrived", timeout=60,
+                       message="agents did not pass each other in the corridor")
+    session.Expect(Distance2D(agents.Position(small), smallTarget) < 0.6 and Distance2D(agents.Position(large), largeTarget) < 0.6,
+                   "agents stopped away from their targets")
+    session.Screenshot("main", "corridor")
+
+    session.Step("the agent picks the cheapest mode: fast large in the open, slow small through the narrow door")
+    modes = agents.Id("ModesAgent")
+    openTarget = Vector(-22.0, 10.0, -10.0)
+    agents.SetDestination(modes, openTarget)
+    session.Eventually(lambda: agents.Status(modes) == "Arrived", timeout=30, message="modes agent did not arrive in the open")
+    session.Expect(agents.Mode(modes) == 0, f"modes agent walks in mode {agents.Mode(modes)} in the open instead of the fast one")
+
+    fenceTarget = Vector(0.0, 10.0, -20.0)
+    agents.SetDestination(modes, fenceTarget)
+    session.Eventually(lambda: agents.Status(modes) == "Arrived", timeout=60, message="modes agent did not get through the door")
+    session.Expect(agents.Mode(modes) == 1 and Distance2D(agents.Position(modes), fenceTarget) < 0.6,
+                   f"modes agent is in mode {agents.Mode(modes)} inside the fence")
+    session.Screenshot("main", "modes")
+
+    engine.ExpectNoErrors()
+
+
+@scenario(timeout=300, tags=["engine", "navigation"], scene=SPHERE_SCENE)
+def NavigationSphereAgent(session):
+    engine = session.Launch("main")
+    engine.WaitFrames(30)
+    agents = Agents(engine)
+
+    terrain = agents.Id("Terrain")
+    agent = agents.Id("Agent")
+    target = SurfacePoint(6.0, 0.8)
+
+    session.Step("tiles are built around the pole")
+    session.Eventually(lambda: engine.Invoke(terrain, "IsPathComplete", [AGENT, SurfacePoint(0.0, 0.8), target],
+                                             component="NavigationSystem")["value"], timeout=120, message="no complete path over the planet")
+
+    session.Step("the agent walks along the curved surface with the up direction of the planet")
+    agents.SetDestination(agent, target)
+    session.Eventually(lambda: agents.Status(agent) == "Arrived", timeout=40, message="agent did not arrive on the planet")
+
+    position = agents.Position(agent)
+    up = engine.Invoke(agent, "GetUpDirection", [], component="CharacterController")["value"]
+    radius = math.sqrt(position["x"] ** 2 + position["y"] ** 2 + position["z"] ** 2)
+    radial = [position["x"] / radius, position["y"] / radius, position["z"] / radius]
+    alignment = radial[0] * up["x"] + radial[1] * up["y"] + radial[2] * up["z"]
+    session.Expect(math.dist([position["x"], position["y"], position["z"]], [target["x"], target["y"], target["z"]]) < 1.5,
+                   f"agent stopped at ({position['x']:.2f}, {position['y']:.2f}, {position['z']:.2f})")
+    session.Expect(alignment > 0.999, f"controller up is not radial: dot {alignment:.4f}")
+    grounded = engine.Invoke(agent, "IsGrounded", [], component="CharacterController")["value"]
+    session.Expect(grounded and abs(radius - PLANET_RADIUS) < 1.5, f"agent is not standing on the planet: grounded {grounded}, radius {radius:.2f}")
+    session.Screenshot("main", "agent")
 
     engine.ExpectNoErrors()

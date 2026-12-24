@@ -38,6 +38,8 @@ namespace SR_SCRIPTING_NS {
             OnAnimationStateEnter,
             OnAnimationStateExit,
             OnAnimationEvent,
+            OnNavigationArrived,
+            OnNavigationFailed,
             Count
         };
 
@@ -126,6 +128,14 @@ namespace SR_SCRIPTING_NS {
         void OnAnimationStateEnter(SR_UTILS_NS::StringAtom stateName) override;
         void OnAnimationStateExit(SR_UTILS_NS::StringAtom stateName) override;
         void OnAnimationEvent(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringAtom payload) override;
+
+        void OnNavigationArrived() override {
+            Invoke(Callback::OnNavigationArrived);
+        }
+
+        void OnNavigationFailed() override {
+            Invoke(Callback::OnNavigationFailed);
+        }
 
     private:
         /// pSecond - второй строковый аргумент, nullptr - у колбэка один аргумент
