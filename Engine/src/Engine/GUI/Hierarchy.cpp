@@ -160,7 +160,8 @@ namespace SR_CORE_GUI_NS {
         }
 
         const SR_IMMEDIATE_GUI_NS::TreeNodeFlags flags = (hasChild ? SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithChild() : SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithoutChild()) |
-                                         ((m_selected.count(pRoot) == 1) ? SR_IMMEDIATE_GUI_NS::TreeNodeFlags::Selected : SR_IMMEDIATE_GUI_NS::TreeNodeFlags::None);
+                                         ((m_selected.count(pRoot) == 1) ? SR_IMMEDIATE_GUI_NS::TreeNodeFlags::Selected : SR_IMMEDIATE_GUI_NS::TreeNodeFlags::None) |
+                                         SR_IMMEDIATE_GUI_NS::TreeNodeFlags::SpanAvailWidth;
 
         if (pRoot->IsPrefabOwner()) {
             ++prefabIndex;
