@@ -136,9 +136,11 @@ namespace SR_CORE_NS {
                 SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowHeight", pWindow->GetSize().y);
             }
 
-            SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowPosX", pWindow->GetPosition().x);
-            SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowPosY", pWindow->GetPosition().y);
-            SR_UTILS_NS::StoreUtils::User::SetBool("MainWindowIsMaximized", pWindow->IsMaximized());
+            if (!pWindow->IsWindowCollapsed()) {
+                SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowPosX", pWindow->GetPosition().x);
+                SR_UTILS_NS::StoreUtils::User::SetInt("MainWindowPosY", pWindow->GetPosition().y);
+                SR_UTILS_NS::StoreUtils::User::SetBool("MainWindowIsMaximized", pWindow->IsMaximized());
+            }
 
             SR_UTILS_NS::StoreUtils::Storage::Instance().Save();
         }
