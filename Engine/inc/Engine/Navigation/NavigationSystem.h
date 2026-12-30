@@ -115,15 +115,18 @@ namespace SR_CORE_NS {
             SR_MATH_NS::FVector3 observer;
             SR_MATH_NS::FVector3 debugAnchor;
             uint64_t generation = 0;
+            /// Слотов тайлов в сетке каждого типа агента
+            uint32_t maxTiles = 0;
             float_t bandCenter = 0.f;
             bool isBandValid = false;
+            bool isOverflowWarned = false;
         };
 
         SR_NODISCARD bool IsWorking() const;
         bool Init();
         void Shutdown();
         RegionState* CreateRegion(const SR_MATH_NS::FVector3& anchorTerrain);
-        static void DestroyRegion(RegionState*& pState);
+        void DestroyRegion(RegionState*& pState);
 
         SR_NODISCARD Terrain* GetTerrain() const;
         SR_NODISCARD SR_MATH_NS::FVector3 GetObserverLocal(const RegionState& state) const;
@@ -169,6 +172,8 @@ namespace SR_CORE_NS {
         SR_UTILS_NS::Path m_settingsPath = "Engine/Configs/Navigation.sras";
         /// @property @range(8.f, 2048.f) @tooltip(Тайлы строятся в этом радиусе вокруг наблюдателя, м. Больше зоны LOD0 террейна - бессмысленно: там нет его поверхности)
         float_t m_radius = 64.f;
+        /// @property @range(0.f, 512.f) @tooltip(Без террейна тайлы строятся и в этом радиусе вокруг агентов этого процесса, м)
+        float_t m_agentRadius = 24.f;
         /// @property @range(4.f, 1024.f) @tooltip(Высота области тайлов вверх и вниз от наблюдателя, м)
         float_t m_verticalRange = 48.f;
         /// @property @range(0.f, 512.f) @tooltip(Тайл выгружается дальше radius + unloadMargin)
@@ -227,13 +232,19 @@ namespace SR_CORE_NS {
         SR_HTYPES_NS::FlatHashMap<const void*, SR_MATH_NS::FVector3> m_scratchControllerPositions;
         /// Типы областей, о которых уже предупредили
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_unknownAreas;
+        struct ObserverInfo {
+            /// координаты региона
+            SR_MATH_NS::FVector3 position;
+            float_t radius = 0.f;
+        };
+        SR_UTILS_NS::Vector<ObserverInfo> m_observers;
         bool m_isAvoidanceReady = false;
         bool m_isActiveTurn = false;
+        mutable bool m_isDuplicateWarned = false;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
         uint64_t m_terrainRevision = 0;
         uint64_t m_staticRevision = 0;
-        uint64_t m_generation = 0;
         double_t m_time = 0.0;
         uint64_t m_frame = 0;
         bool m_hasTerrain = false;

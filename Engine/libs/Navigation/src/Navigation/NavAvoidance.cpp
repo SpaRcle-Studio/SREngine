@@ -85,7 +85,7 @@ namespace SR_NAVIGATION_NS {
     #endif
     }
 
-    void NavAvoidance::AddBoundary(const NavCorridor& corridor, const SR_MATH_NS::FVector3& position) {
+    void NavAvoidance::AddBoundary(const INavFollower& follower, const SR_MATH_NS::FVector3& position) {
     #ifdef SR_NAVIGATION_USE_RECAST
         if (!m_pImpl) {
             return;
@@ -93,8 +93,8 @@ namespace SR_NAVIGATION_NS {
 
         SR_MATH_NS::FVector3 start;
         SR_MATH_NS::FVector3 end;
-        for (uint32_t i = 0; i < corridor.GetBoundarySegmentCount(); ++i) {
-            corridor.GetBoundarySegment(i, start, end);
+        for (uint32_t i = 0; i < follower.GetBoundarySegmentCount(); ++i) {
+            follower.GetBoundarySegment(i, start, end);
             if (dtTriArea2D(position.coord, start.coord, end.coord) < 0.f) {
                 continue;
             }

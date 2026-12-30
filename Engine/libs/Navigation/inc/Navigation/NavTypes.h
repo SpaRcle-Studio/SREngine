@@ -51,6 +51,24 @@ namespace SR_NAVIGATION_NS {
         std::array<float_t, SR_NAV_MAX_AREA_TYPES> areaCosts;
     };
 
+    enum class NavPathRequestStatus : uint8_t {
+        /// запроса нет: не создан, применён или отменён
+        Unknown,
+        Pending,
+        Done,
+        Failed
+    };
+
+    struct NavPathResultInfo {
+        NavPathStatus status = NavPathStatus::NotFound;
+        /// длина пути по прямым отрезкам
+        float_t length = 0.f;
+        /// длина, умноженная на стоимость областей отрезков
+        float_t cost = 0.f;
+        /// цель или ближайшая к ней достижимая точка
+        SR_MATH_NS::FVector3 end;
+    };
+
     struct NavRaycastHit {
         SR_MATH_NS::FVector3 position;
         SR_MATH_NS::FVector3 normal;

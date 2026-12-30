@@ -42,6 +42,8 @@ namespace SR_CORE_NS {
 
     public:
         void Push(NavigationBuildJob&& job);
+        /// Убирает из очереди ещё не начатые задания удалённого региона
+        void Cancel(uint64_t generation);
         /// Забирает готовые результаты, не больше maxCount
         void TakeResults(SR_UTILS_NS::Vector<NavigationBuildResult>& results, uint32_t maxCount);
         /// Задания в очереди и в работе

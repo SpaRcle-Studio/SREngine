@@ -22,6 +22,9 @@
 #include <Codegen/NavigationSystem.generated.hpp>
 
 namespace SR_CORE_NS {
+    /// Оставляет тайлу 4096 полигонов: слоты тайлов и полигоны делят 22 бита ссылки
+    static constexpr uint32_t SR_NAV_MIN_TILES_WITHOUT_TERRAIN = 1024;
+
     NavigationSystem::~NavigationSystem() {
         Shutdown();
     }
@@ -118,6 +121,16 @@ namespace SR_CORE_NS {
             return false;
         }
 
+        if (Find(pScene) != this) {
+            if (!m_isDuplicateWarned) {
+                SR_WARN("NavigationSystem::IsWorking() : the scene already has a navigation system, the one on '{}' does not work",
+                    GetGameObject() ? GetGameObject()->GetName().c_str() : ""
+                );
+                m_isDuplicateWarned = true;
+            }
+            return false;
+        }
+
         return !pScene->IsEditorMode() || m_editorPreview;
     }
 
@@ -203,7 +216,9 @@ namespace SR_CORE_NS {
             minTileSize = SR_MIN(minTileSize, SR_NAVIGATION_NS::NavTileBuilder::GetTileWorldSize(agentType));
         }
         const auto tilesPerSide = static_cast<uint32_t>(std::ceil(2.f * (m_radius + m_unloadMargin) / SR_MAX(minTileSize, 1.f))) + 2;
-        const uint32_t maxTiles = SR_MAX(tilesPerSide * tilesPerSide, 64u);
+        /// Число агентов со своими зонами заранее неизвестно
+        const uint32_t minTiles = pTerrain ? 64u : SR_NAV_MIN_TILES_WITHOUT_TERRAIN;
+        const uint32_t maxTiles = SR_MAX(tilesPerSide * tilesPerSide + m_maxBuildsInFlight, minTiles);
         if (maxTiles > 4096) {
             SR_WARN("NavigationSystem::CreateRegion() : radius {} needs {} tiles of {} m, polygons per tile are limited by {}: decrease the radius or increase tileSize",
                 m_radius, maxTiles, minTileSize, maxTiles > (1u << 20) ? 0u : (1u << 22) / maxTiles
@@ -216,7 +231,10 @@ namespace SR_CORE_NS {
             return nullptr;
         }
 
-        pState->generation = ++m_generation;
+        /// Общий на все системы: по поколению агент отличает и регион другой системы
+        static std::atomic<uint64_t> generationCounter = 0;
+        pState->generation = ++generationCounter;
+        pState->maxTiles = maxTiles;
         pState->tiles.resize(pState->region.GetAgentTypeCount());
         pState->debugAnchor = anchorPosition;
 
@@ -234,6 +252,7 @@ namespace SR_CORE_NS {
             }
         }
 
+        m_worker.Cancel(pState->generation);
         delete pState;
         pState = nullptr;
     }
@@ -402,7 +421,7 @@ namespace SR_CORE_NS {
 
     void NavigationSystem::ReleaseAgent(NavAgent& agent) {
         if (m_pActive) {
-            agent.CancelRequest(m_pActive->region, m_pActive->generation);
+            agent.ReleaseRequests(m_pActive->region, m_pActive->generation);
         }
     }
 
@@ -546,6 +565,10 @@ namespace SR_CORE_NS {
 
         for (uint32_t agentType = 0; agentType < region.GetAgentTypeCount(); ++agentType) {
             auto&& agent = region.GetAgentType(agentType);
+            auto&& pLayer = region.GetLayer(agentType);
+            if (!pLayer) {
+                continue;
+            }
 
             /// Тайл видит геометрию за своим краем на радиус агента и рамку Recast
             const float_t border = agent.radius + agent.cellSize * 4.f;
@@ -554,9 +577,8 @@ namespace SR_CORE_NS {
             int32_t minZ = 0;
             int32_t maxX = 0;
             int32_t maxZ = 0;
-            auto&& navMesh = region.GetNavMesh(agentType);
-            navMesh.GetTileCoord(localBounds.min - SR_MATH_NS::FVector3(border), minX, minZ);
-            navMesh.GetTileCoord(localBounds.max + SR_MATH_NS::FVector3(border), maxX, maxZ);
+            pLayer->GetTileCoord(localBounds.min - SR_MATH_NS::FVector3(border), minX, minZ);
+            pLayer->GetTileCoord(localBounds.max + SR_MATH_NS::FVector3(border), maxX, maxZ);
 
             auto&& tiles = state.tiles[agentType];
             for (int32_t tileX = minX; tileX <= maxX; ++tileX) {
@@ -608,14 +630,25 @@ namespace SR_CORE_NS {
             m_lastBuildTimeMs = result.buildTimeMs;
             m_maxBuildTimeMs = SR_MAX(m_maxBuildTimeMs, result.buildTimeMs);
 
-            if (!result.isSuccess) {
+            bool isApplied = false;
+            if (result.isSuccess) {
+                /// false и у тайла, помеченного грязным во время сборки: это не отказ сетки
+                isApplied = pState->region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data)) ||
+                    pState->region.GetTileRevision(result.agentType, result.tileX, result.tileZ) != result.revision;
+
+                if (!isApplied) {
+                    tile.isBuilt = false;
+                    tile.isDebugDirty = true;
+                }
+            }
+
+            if (!isApplied) {
                 ++tile.failures;
                 tile.retryTime = m_time + SR_MIN(0.5 * std::pow(2.0, static_cast<double_t>(tile.failures - 1)), 30.0);
                 continue;
             }
 
             tile.failures = 0;
-            pState->region.ApplyTile(result.agentType, result.tileX, result.tileZ, result.revision, std::move(result.data));
             ApplyClosedVolumes(*pState, result.agentType, result.tileX, result.tileZ);
             tile.isBuilt = true;
             tile.isDebugDirty = true;
@@ -628,49 +661,93 @@ namespace SR_CORE_NS {
         SR_TRACY_ZONE;
 
         auto&& region = state.region;
-        const SR_MATH_NS::FVector3 observer = state.observer;
+
+        /// С террейном поверхность есть только в зоне LOD0 вокруг его наблюдателя.
+        /// Слоты тайлов достаются наблюдателям по порядку, камера - первая
+        m_observers.clear();
+        m_observers.push_back(ObserverInfo { state.observer, m_radius });
+        if (!m_hasTerrain && !GetScene()->IsEditorMode()) {
+            for (auto&& pComponent : GetScene()->GetActiveComponents<NavAgent>()) {
+                auto&& pAgent = static_cast<NavAgent*>(pComponent);
+                auto&& pTransform = pAgent->GetTransform();
+                if (pTransform && pAgent->IsStepSimulated()) {
+                    m_observers.push_back(ObserverInfo { region.ToLocal(pTransform->GetGlobalTranslation()), m_agentRadius });
+                }
+            }
+        }
 
         for (uint32_t agentType = 0; agentType < state.tiles.size(); ++agentType) {
             auto&& tiles = state.tiles[agentType];
-            auto&& navMesh = region.GetNavMesh(agentType);
-            const float_t tileSize = navMesh.GetParams().tileSize;
-            const SR_MATH_NS::FVector3 origin = navMesh.GetParams().origin;
+            auto&& pLayer = region.GetLayer(agentType);
+            if (!pLayer) {
+                continue;
+            }
+
+            const float_t tileSize = pLayer->GetTileSize();
+            const SR_MATH_NS::FVector3 origin = pLayer->GetTileOrigin();
+
+            auto&& getDistance = [tileSize, &origin](const SR_MATH_NS::FVector3& observer, int32_t tileX, int32_t tileZ) {
+                const float_t tileMinX = origin.x + static_cast<float_t>(tileX) * tileSize;
+                const float_t tileMinZ = origin.z + static_cast<float_t>(tileZ) * tileSize;
+                const float_t dx = observer.x - SR_CLAMP(observer.x, tileMinX, tileMinX + tileSize);
+                const float_t dz = observer.z - SR_CLAMP(observer.z, tileMinZ, tileMinZ + tileSize);
+                return SR_SQRT(dx * dx + dz * dz);
+            };
 
             for (auto&& [key, tile] : tiles) {
                 tile.isWanted = false;
             }
 
-            int32_t minX = 0;
-            int32_t minZ = 0;
-            int32_t maxX = 0;
-            int32_t maxZ = 0;
-            navMesh.GetTileCoord(observer - SR_MATH_NS::FVector3(m_radius), minX, minZ);
-            navMesh.GetTileCoord(observer + SR_MATH_NS::FVector3(m_radius), maxX, maxZ);
+            /// Ненужный тайл в сборке не выгрузить: слоты для таких тайлов остаются в запасе
+            const uint32_t maxWantedTiles = state.maxTiles - SR_MIN(m_maxBuildsInFlight, state.maxTiles / 2);
+            uint32_t wantedCount = 0;
+            bool isOverflow = false;
 
-            for (int32_t tileX = minX; tileX <= maxX; ++tileX) {
-                for (int32_t tileZ = minZ; tileZ <= maxZ; ++tileZ) {
-                    const float_t tileMinX = origin.x + static_cast<float_t>(tileX) * tileSize;
-                    const float_t tileMinZ = origin.z + static_cast<float_t>(tileZ) * tileSize;
-                    const float_t dx = observer.x - SR_CLAMP(observer.x, tileMinX, tileMinX + tileSize);
-                    const float_t dz = observer.z - SR_CLAMP(observer.z, tileMinZ, tileMinZ + tileSize);
-                    const float_t distance = SR_SQRT(dx * dx + dz * dz);
-                    if (distance > m_radius) {
-                        continue;
+            for (auto&& observer : m_observers) {
+                int32_t minX = 0;
+                int32_t minZ = 0;
+                int32_t maxX = 0;
+                int32_t maxZ = 0;
+                pLayer->GetTileCoord(observer.position - SR_MATH_NS::FVector3(observer.radius), minX, minZ);
+                pLayer->GetTileCoord(observer.position + SR_MATH_NS::FVector3(observer.radius), maxX, maxZ);
+
+                for (int32_t tileX = minX; tileX <= maxX; ++tileX) {
+                    for (int32_t tileZ = minZ; tileZ <= maxZ; ++tileZ) {
+                        const float_t distance = getDistance(observer.position, tileX, tileZ);
+                        if (distance > observer.radius) {
+                            continue;
+                        }
+
+                        const uint64_t key = GetTileKey(tileX, tileZ);
+                        auto&& pIt = tiles.find(key);
+                        if (pIt == tiles.end() || !pIt->second.isWanted) {
+                            if (wantedCount >= maxWantedTiles) {
+                                isOverflow = true;
+                                continue;
+                            }
+                            ++wantedCount;
+                        }
+
+                        if (pIt == tiles.end()) {
+                            TileInfo info;
+                            info.tileX = tileX;
+                            info.tileZ = tileZ;
+                            tiles[key] = info;
+                            region.MarkTileDirty(agentType, tileX, tileZ);
+                        }
+
+                        auto&& tile = tiles[key];
+                        tile.distance = tile.isWanted ? SR_MIN(tile.distance, distance) : distance;
+                        tile.isWanted = true;
                     }
-
-                    const uint64_t key = GetTileKey(tileX, tileZ);
-                    if (!tiles.contains(key)) {
-                        TileInfo info;
-                        info.tileX = tileX;
-                        info.tileZ = tileZ;
-                        tiles[key] = info;
-                        region.MarkTileDirty(agentType, tileX, tileZ);
-                    }
-
-                    auto&& tile = tiles[key];
-                    tile.isWanted = true;
-                    tile.distance = distance;
                 }
+            }
+
+            if (isOverflow && !state.isOverflowWarned) {
+                state.isOverflowWarned = true;
+                SR_WARN("NavigationSystem::UpdateTiles() : zones of {} observers need more than {} tiles, the last ones have no mesh: decrease radius or agentRadius",
+                    m_observers.size(), maxWantedTiles
+                );
             }
 
             /// Тайл в сборке не выгружается: его результат применился бы к уже удалённому тайлу
@@ -680,12 +757,26 @@ namespace SR_CORE_NS {
                     continue;
                 }
 
-                const float_t tileMinX = origin.x + static_cast<float_t>(tile.tileX) * tileSize;
-                const float_t tileMinZ = origin.z + static_cast<float_t>(tile.tileZ) * tileSize;
-                const float_t dx = observer.x - SR_CLAMP(observer.x, tileMinX, tileMinX + tileSize);
-                const float_t dz = observer.z - SR_CLAMP(observer.z, tileMinZ, tileMinZ + tileSize);
-                if (SR_SQRT(dx * dx + dz * dz) > m_radius + m_unloadMargin) {
+                bool isNear = false;
+                for (auto&& observer : m_observers) {
+                    if (getDistance(observer.position, tile.tileX, tile.tileZ) <= observer.radius + m_unloadMargin) {
+                        isNear = true;
+                        break;
+                    }
+                }
+
+                if (!isNear) {
                     m_scratchKeys.push_back(key);
+                }
+            }
+
+            /// Нужным тайлам не хватает слотов: тайлы запаса выгрузки освобождают их раньше
+            if (tiles.size() - m_scratchKeys.size() > state.maxTiles) {
+                m_scratchKeys.clear();
+                for (auto&& [key, tile] : tiles) {
+                    if (!tile.isWanted && !tile.isInFlight) {
+                        m_scratchKeys.push_back(key);
+                    }
                 }
             }
 
@@ -927,14 +1018,14 @@ namespace SR_CORE_NS {
         m_scratchAgents.clear();
         for (auto&& pComponent : pScene->GetActiveComponents<NavAgent>()) {
             auto&& pAgent = static_cast<NavAgent*>(pComponent);
-            if (pAgent->UpdateSimulation(region, m_pActive->generation)) {
+            if (pAgent->StepSimulation(region, m_pActive->generation)) {
                 m_scratchAgents.push_back(pAgent);
             }
         }
         m_agentsCount = static_cast<uint32_t>(m_scratchAgents.size());
 
         for (auto&& pAgent : m_scratchAgents) {
-            pAgent->UpdatePath(*this, region, m_pActive->generation, dt);
+            pAgent->StepPath(*this, region, m_pActive->generation, dt);
         }
 
         /// Обработчик события агента мог выключить его или другого агента
@@ -963,7 +1054,7 @@ namespace SR_CORE_NS {
             }
 
             auto&& pAgent = pGameObject->GetComponent<NavAgent>();
-            if (pAgent && pAgent->IsActive() && pAgent->m_isSimulated) {
+            if (pAgent && pAgent->IsActive() && pAgent->IsStepSimulated()) {
                 continue;
             }
 
@@ -990,11 +1081,11 @@ namespace SR_CORE_NS {
         std::swap(m_controllerPositions, m_scratchControllerPositions);
 
         for (auto&& pAgent : m_scratchAgents) {
-            pAgent->UpdateVelocity(m_avoidance, m_neighbors, dt);
+            pAgent->StepVelocity(m_avoidance, m_neighbors, dt);
         }
 
         for (auto&& pAgent : m_scratchAgents) {
-            pAgent->ApplyMovement(*this, region, dt);
+            pAgent->StepMovement(*this, region, dt);
         }
     }
 
@@ -1037,7 +1128,12 @@ namespace SR_CORE_NS {
         const SR_MATH_NS::FColor borderColor(1.f, 0.2f, 0.2f, 1.f);
         const SR_MATH_NS::FColor innerColor(0.2f, 1.f, 0.3f, 0.6f);
 
-        region.GetNavMesh(agentType).ForEachTileEdge(tile.tileX, tile.tileZ, [&](const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b, bool isBorder) {
+        auto&& pLayer = region.GetLayer(agentType);
+        if (!pLayer) {
+            return;
+        }
+
+        pLayer->ForEachTileEdge(tile.tileX, tile.tileZ, [&](const SR_MATH_NS::FVector3& a, const SR_MATH_NS::FVector3& b, bool isBorder) {
             const uint64_t id = SR_UTILS_NS::DebugDraw::Instance().DrawLine(region.ToWorld(a) + lift, region.ToWorld(b) + lift,
                 isBorder ? borderColor : innerColor, SR_FLOAT_MAX
             );
@@ -1066,12 +1162,17 @@ namespace SR_CORE_NS {
 
     SR_MATH_NS::AABB NavigationSystem::GetTileBounds(const RegionState& state, uint32_t agentType, int32_t tileX, int32_t tileZ) const {
         auto&& agent = state.region.GetAgentType(agentType);
-        auto&& params = state.region.GetNavMesh(agentType).GetParams();
+        auto&& pLayer = state.region.GetLayer(agentType);
+        if (!pLayer) {
+            return SR_MATH_NS::AABB();
+        }
 
+        const float_t tileSize = pLayer->GetTileSize();
+        const SR_MATH_NS::FVector3 origin = pLayer->GetTileOrigin();
         const float_t border = agent.radius + agent.cellSize * 4.f;
-        const float_t minX = params.origin.x + static_cast<float_t>(tileX) * params.tileSize - border;
-        const float_t minZ = params.origin.z + static_cast<float_t>(tileZ) * params.tileSize - border;
-        const float_t size = params.tileSize + border * 2.f;
+        const float_t minX = origin.x + static_cast<float_t>(tileX) * tileSize - border;
+        const float_t minZ = origin.z + static_cast<float_t>(tileZ) * tileSize - border;
+        const float_t size = tileSize + border * 2.f;
 
         return SR_MATH_NS::AABB(
             SR_MATH_NS::FVector3(minX, state.bandCenter - m_verticalRange, minZ),

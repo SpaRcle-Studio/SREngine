@@ -5,16 +5,15 @@
 #ifndef SR_ENGINE_NAVIGATION_NAVIGATION_REGION_H
 #define SR_ENGINE_NAVIGATION_NAVIGATION_REGION_H
 
-#include <Navigation/NavMesh.h>
-#include <Navigation/NavMeshQuery.h>
-#include <Navigation/NavPathQueue.h>
+#include <Navigation/NavLayer.h>
 #include <Navigation/NavTileBuilder.h>
 
 #include <Utils/Types/FlatHashMap.h>
 
 namespace SR_NAVIGATION_NS {
     /// Область навигации со своим якорем: внутри неё всё в локальных координатах якоря (Y - его «вверх»), у каждого типа агента
-    /// своя сетка тайлов. Запросы принимают и возвращают точки в пространстве якоря (мир или террейн).
+    /// свой слой (INavLayer) по виду передвижения; у типа без бэкенда слоя нет, тайлы и запросы для него не работают.
+    /// Запросы принимают и возвращают точки в пространстве якоря (мир или террейн).
     /// Тайл получает ревизию при каждой пометке грязным; результат сборки старой ревизии применяется, но тайл остаётся грязным.
     /// Тайлы и запросы - только из одного потока; сборка тайла (NavTileBuilder) - в любом
     class SR_NAVIGATION_DLL_API NavigationRegion final : public SR_UTILS_NS::NonCopyable {
@@ -36,7 +35,9 @@ namespace SR_NAVIGATION_NS {
         SR_NODISCARD int32_t FindAreaType(SR_UTILS_NS::StringAtom name) const;
         /// Тип области поверхности вне объёмов: первый проходимый
         SR_NODISCARD uint8_t GetDefaultArea() const noexcept { return m_defaultArea; }
-        SR_NODISCARD const NavMesh& GetNavMesh(uint32_t agentType) const;
+        /// Слой в локальных координатах региона (ToLocal); nullptr - у вида передвижения типа нет бэкенда
+        SR_NODISCARD const INavLayer* GetLayer(uint32_t agentType) const;
+        SR_NODISCARD INavLayer* GetLayer(uint32_t agentType);
 
         SR_NODISCARD const SR_MATH_NS::FVector3& GetAnchorPosition() const noexcept { return m_anchorPosition; }
         SR_NODISCARD const SR_MATH_NS::Quaternion& GetAnchorRotation() const noexcept { return m_anchorRotation; }
@@ -70,9 +71,6 @@ namespace SR_NAVIGATION_NS {
         SR_NODISCARD bool Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavRaycastHit& hit) const;
         SR_NODISCARD bool FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const;
 
-        /// Запросы и очередь путей в локальных координатах региона (ToLocal) - для коридоров агентов
-        SR_NODISCARD const NavMeshQuery& GetQuery(uint32_t agentType) const;
-        SR_NODISCARD NavPathQueue& GetPathQueue(uint32_t agentType);
         void UpdatePathQueues(uint32_t maxIterations);
         /// Наименьшая стоимость типа области: нижняя оценка стоимости пути - прямая, умноженная на неё
         SR_NODISCARD float_t GetMinAreaCost() const noexcept { return m_minAreaCost; }
@@ -85,12 +83,12 @@ namespace SR_NAVIGATION_NS {
 
         struct AgentData {
             NavAgentTypeInfo info;
-            NavMesh navMesh;
-            NavMeshQuery query;
-            NavPathQueue pathQueue;
+            /// владеет регион
+            INavLayer* pLayer = nullptr;
             SR_HTYPES_NS::FlatHashMap<uint64_t, TileState> tiles;
         };
 
+        SR_NODISCARD static INavLayer* CreateLayer(const NavAgentTypeInfo& agentType, uint32_t maxTiles, const std::array<float_t, SR_NAV_MAX_AREA_TYPES>& areaCosts);
         SR_NODISCARD static uint64_t GetTileKey(int32_t tileX, int32_t tileZ) noexcept;
         SR_NODISCARD bool IsValidAgentType(uint32_t agentType) const;
 

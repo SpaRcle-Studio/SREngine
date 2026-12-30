@@ -5,29 +5,14 @@
 #ifndef SR_ENGINE_NAVIGATION_NAV_PATH_QUEUE_H
 #define SR_ENGINE_NAVIGATION_NAV_PATH_QUEUE_H
 
-#include <Navigation/NavCorridor.h>
+#include <Navigation/NavMeshQuery.h>
 
 namespace SR_NAVIGATION_NS {
-    enum class NavPathRequestStatus : uint8_t {
-        /// запроса нет: не создан, применён или отменён
-        Unknown,
-        Pending,
-        Done,
-        Failed
-    };
-
-    struct NavPathResultInfo {
-        NavPathStatus status = NavPathStatus::NotFound;
-        /// длина пути по прямым отрезкам
-        float_t length = 0.f;
-        /// длина, умноженная на стоимость областей отрезков
-        float_t cost = 0.f;
-        /// цель или ближайшая к ней достижимая точка
-        SR_MATH_NS::FVector3 end;
-    };
+    class NavCorridor;
 
     /// Очередь поиска путей по одной NavMesh с бюджетом итераций A* за Update. Запросы идут по одному в порядке
     /// создания, у очереди свой поисковый объект Detour, поэтому синхронные запросы NavMeshQuery ей не мешают.
+    /// Запрос, исчерпавший предел итераций, завершается лучшим частичным путём.
     /// Готовый путь живёт до ApplyResult или Cancel. Не потокобезопасна, тайлы NavMesh нельзя менять во время Update
     class SR_NAVIGATION_DLL_API NavPathQueue final : public SR_UTILS_NS::NonCopyable {
         struct Impl;
@@ -44,7 +29,8 @@ namespace SR_NAVIGATION_NS {
 
         /// 0 - начало или цель не на сетке
         SR_NODISCARD uint32_t Request(const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter);
-        void Update(uint32_t maxIterations);
+        /// Возвращает потраченные итерации
+        uint32_t Update(uint32_t maxIterations);
         void Cancel(uint32_t id);
 
         SR_NODISCARD NavPathRequestStatus GetStatus(uint32_t id) const;

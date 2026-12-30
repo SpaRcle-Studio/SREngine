@@ -18,6 +18,7 @@
 #               release          release all keys
 #               key KEY S        press a key for S seconds
 #               console LINE     game console command
+#               python FILE      run a Python file with `engine` (srengine_automation Engine) in scope: objects, components, method calls
 #   --startup record from the launch of the engine for S seconds plus the route: loading of resources and scenes
 #   --render-settings  JSON of graphics settings (render.settings.set), e.g. '{"antiAliasing": "TAA"}'
 #   --show    put the window on the screen (by default it is left of all monitors)
@@ -67,8 +68,8 @@ def ParseRoute(text):
 
         name, values = words[0].lower(), words[1:]
         expected = {"wait": 1, "turn": 2, "look": 2, "hold": 1, "release": 0, "key": 2}
-        if name == "console":
-            steps.append((name, [part.strip()[len("console"):].strip()]))
+        if name in ("console", "python"):
+            steps.append((name, [part.strip()[len(name):].strip()]))
         elif name in expected and len(values) == expected[name]:
             steps.append((name, values))
         else:
@@ -104,6 +105,9 @@ def RunRoute(engine, steps):
             engine.Key(values[0], seconds=float(values[1]))
         elif name == "console":
             engine.Console(values[0])
+        elif name == "python":
+            with open(values[0], encoding="utf-8") as file:
+                exec(compile(file.read(), values[0], "exec"), {"engine": engine})
 
 
 def FindBuildExecutable(config, directory):

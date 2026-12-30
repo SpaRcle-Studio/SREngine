@@ -18,7 +18,7 @@ python .claude/scripts/tracy_record.py <name> --project C:/Work/SREngineProjects
 - `--startup S` records from the launch of the engine for S seconds plus the route: loading of resources and scenes is not in a usual capture.
 - `--render-settings '{"antiAliasing": "TAA"}'` applies graphics settings through Automation before settling (not saved to the user file, reverted on exit) — for comparing render modes without editing the user settings.
 - The script uses its own Tracy port, so a running engine or profiler of the user is not touched, but it loads the machine: if the user has the engine open, say that the numbers are noisy.
-- Route steps (`wait`, `turn`, `look`, `hold`, `release`, `key`, `console`) are described at the top of the script. The default route stands, turns around and runs: standing shows the cost of updates, turning — of command buffer rebuilds. Another situation (buildings, items, weather) — game console commands before or inside the route.
+- Route steps (`wait`, `turn`, `look`, `hold`, `release`, `key`, `console`, `python`) are described at the top of the script. `python FILE` runs a file with `engine` in scope (objects, components, method calls through Automation); its time is not in the estimated capture length, so add a `wait` after it. The default route stands, turns around and runs: standing shows the cost of updates, turning — of command buffer rebuilds. Another situation (buildings, items, weather) — game console commands before or inside the route.
 - `WARNING: ... the capture ended before it` — the capture does not cover the route, record again.
 - GPU zones need `<VulkanTracy Value="true"/>` in `Resources/Engine/Configs/Features.xml`: ask the user before changing it, restore it afterwards.
 

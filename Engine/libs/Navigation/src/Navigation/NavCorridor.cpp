@@ -3,6 +3,7 @@
 //
 
 #include <Navigation/NavCorridor.h>
+#include <Navigation/RecastNavLayer.h>
 #include <Navigation/Recast/NavCorridorImpl.h>
 
 #ifdef SR_NAVIGATION_USE_RECAST
@@ -35,6 +36,38 @@ namespace SR_NAVIGATION_NS {
     void NavCorridor::Clear() {
         delete m_pImpl;
         m_pImpl = nullptr;
+    }
+
+    SR_UTILS_NS::StringAtom NavCorridor::GetBackendName() const {
+        return RecastNavLayer::GetName();
+    }
+
+    bool NavCorridor::Reset(const INavLayer& layer, const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& extents, const NavQueryFilter& filter) {
+        return Reset(RecastNavLayer::GetQuery(layer), position, extents, filter);
+    }
+
+    bool NavCorridor::MovePosition(const INavLayer& layer, const SR_MATH_NS::FVector3& position, const NavQueryFilter& filter) {
+        return MovePosition(RecastNavLayer::GetQuery(layer), position, filter);
+    }
+
+    bool NavCorridor::IsValid(const INavLayer& layer, const NavQueryFilter& filter) const {
+        return IsValid(RecastNavLayer::GetQuery(layer), filter);
+    }
+
+    uint32_t NavCorridor::FindCorners(const INavLayer& layer, const NavQueryFilter& filter, std::span<NavCorner> corners) const {
+        return FindCorners(RecastNavLayer::GetQuery(layer), filter, corners);
+    }
+
+    bool NavCorridor::MoveOverLink(const INavLayer& layer, const NavCorner& corner, SR_MATH_NS::FVector3& start, SR_MATH_NS::FVector3& end) {
+        return MoveOverLink(RecastNavLayer::GetQuery(layer), corner, start, end);
+    }
+
+    void NavCorridor::OptimizeVisibility(const INavLayer& layer, const NavQueryFilter& filter, const SR_MATH_NS::FVector3& next, float_t range) {
+        OptimizeVisibility(RecastNavLayer::GetQuery(layer), filter, next, range);
+    }
+
+    void NavCorridor::UpdateBoundary(const INavLayer& layer, const NavQueryFilter& filter, float_t range) {
+        UpdateBoundary(RecastNavLayer::GetQuery(layer), filter, range);
     }
 
     bool NavCorridor::Reset(const NavMeshQuery& query, const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& extents, const NavQueryFilter& filter) {
@@ -127,7 +160,7 @@ namespace SR_NAVIGATION_NS {
             corner.position = SR_MATH_NS::FVector3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
             corner.isEnd = (flags[i] & DT_STRAIGHTPATH_END) != 0;
             corner.isLink = (flags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0;
-            corner.polyRef = polys[i];
+            corner.handle = polys[i];
             /// Полигон угла - тот, в который ведёт угол; отрезок к углу лежит в предыдущем
             corner.area = NavMeshQuery::Impl::GetPolyAreaType(navMesh, i == 0 ? m_pImpl->corridor.getFirstPoly() : polys[i - 1]);
         }
@@ -140,14 +173,14 @@ namespace SR_NAVIGATION_NS {
 
     bool NavCorridor::MoveOverLink(const NavMeshQuery& query, const NavCorner& corner, SR_MATH_NS::FVector3& start, SR_MATH_NS::FVector3& end) {
     #ifdef SR_NAVIGATION_USE_RECAST
-        if (!m_pImpl || !query.m_pImpl || !IsOnMesh() || !corner.isLink || corner.polyRef == 0) {
+        if (!m_pImpl || !query.m_pImpl || !IsOnMesh() || !corner.isLink || corner.handle == 0) {
             return false;
         }
 
         std::array<dtPolyRef, 2> refs = { };
         std::array<float_t, 3> startPosition = { };
         std::array<float_t, 3> endPosition = { };
-        if (!m_pImpl->corridor.moveOverOffmeshConnection(static_cast<dtPolyRef>(corner.polyRef), refs.data(), startPosition.data(),
+        if (!m_pImpl->corridor.moveOverOffmeshConnection(static_cast<dtPolyRef>(corner.handle), refs.data(), startPosition.data(),
             endPosition.data(), query.m_pImpl->pQuery))
         {
             return false;

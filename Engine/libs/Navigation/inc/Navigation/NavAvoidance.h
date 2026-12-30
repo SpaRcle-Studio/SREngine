@@ -5,7 +5,7 @@
 #ifndef SR_ENGINE_NAVIGATION_NAV_AVOIDANCE_H
 #define SR_ENGINE_NAVIGATION_NAV_AVOIDANCE_H
 
-#include <Navigation/NavCorridor.h>
+#include <Navigation/NavLayer.h>
 
 namespace SR_NAVIGATION_NS {
     /// Скорость агента с обходом соседей и краёв сетки (выборка скоростей Detour) в плоскости XZ координат сетки.
@@ -22,7 +22,7 @@ namespace SR_NAVIGATION_NS {
         void Reset();
         void AddNeighbor(const SR_MATH_NS::FVector3& position, float_t radius, const SR_MATH_NS::FVector3& velocity, const SR_MATH_NS::FVector3& desiredVelocity);
         /// Края сетки коридора вблизи агента; края за спиной агента пропускаются
-        void AddBoundary(const NavCorridor& corridor, const SR_MATH_NS::FVector3& position);
+        void AddBoundary(const INavFollower& follower, const SR_MATH_NS::FVector3& position);
 
         /// Скорость не больше maxSpeed, близкая к desiredVelocity, без столкновений на горизонте нескольких секунд
         SR_NODISCARD SR_MATH_NS::FVector3 Sample(const SR_MATH_NS::FVector3& position, float_t radius, float_t maxSpeed,
