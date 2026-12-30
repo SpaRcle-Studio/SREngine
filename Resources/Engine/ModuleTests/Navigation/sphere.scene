@@ -64,11 +64,11 @@ use numeric depth: false
 						-o:ptr
 							-o:quaternion
 								-v:x
-									-f:0.5
+									-f:0.505076
 								-v:y
-									-f:0.3
+									-f:0.303046
 								-v:w
-									-f:0.8
+									-f:0.808122
 		-k:i
 			-o:d
 				-v:type
@@ -111,8 +111,6 @@ use numeric depth: false
 										-v:type
 											-s:TerrainChunkCubeGenerator
 										-o:ptr
-											-v:useHeightLimits
-												-b:false
 											-o:chunkObjectProto
 												-v:entityId
 													-i:4584176371050250978
@@ -123,6 +121,8 @@ use numeric depth: false
 												-v:type
 													-s:TerrainChunkCube
 												-o:ptr
+											-v:useHeightLimits
+												-b:false
 									-o:lodManager
 									-o:grass
 										-v:type
@@ -150,52 +150,49 @@ use numeric depth: false
 														-b:false
 													-o:material
 														-v:type
-															-s:UniqueMaterial
+															-s:Material
 														-o:ptr
-															-o:data
-																-v:type
-																	-s:MaterialData
-																-o:ptr
-																	-a:shaderDefines
-																		-k:item
-																			-v:first
-																				-s:HAS_NORMAL
-																			-v:second
-																				-s:
-																	-o:defaultShader
-																		-v:shaderPath
-																			-s:Engine/Shaders/MarchingCubes/triplanar.srsl
-																		-a:uniforms
-																			-k:i
-																				-o:d
-																					-v:id
-																						-s:tiling
-																					-v:type
-																						-s:Vec2
-																					-o:value
-																						-v:x
-																							-f:0.5
-																						-v:y
-																							-f:0.5
-																		-a:samplers
-																			-k:i
-																				-o:d
-																					-v:id
-																						-s:albedoArray
-																					-v:type
-																						-s:Sampler2DArray
-																			-k:i
-																				-o:d
-																					-v:id
-																						-s:normalArray
-																					-v:type
-																						-s:Sampler2DArray
-																			-k:i
-																				-o:d
-																					-v:id
-																						-s:armArray
-																					-v:type
-																						-s:Sampler2DArray
+															-o:source
+																-v:mode
+																	-s:Embedded
+																-o:embedded
+																	-v:type
+																		-s:MaterialData
+																	-o:ptr
+																		-a:shaderDefines
+																			-k:item
+																				-v:first
+																					-s:HAS_NORMAL
+																				-v:second
+																					-s:
+																		-o:defaultShader
+																			-v:shaderPath
+																				-s:Engine/Shaders/MarchingCubes/triplanar.srsl
+																			-a:uniforms
+																				-k:i
+																					-o:d
+																						-v:id
+																							-s:tiling
+																						-v:type
+																							-s:Vec2
+																						-o:value
+																							-v:x
+																								-f:0.5
+																							-v:y
+																								-f:0.5
+																			-a:samplers
+																				-k:i
+																					-o:d
+																						-v:id
+																							-s:albedoArray
+																						-v:type
+																							-s:Sampler2DArray
+																				-k:i
+																					-o:d
+																						-v:id
+																							-s:normalArray
+																						-v:type
+																							-s:Sampler2DArray
 										-k:i
 											-o:d
 												-v:type
@@ -276,7 +273,7 @@ use numeric depth: false
 										-v:radius
 											-f:0.4
 										-v:height
-											-f:1.0
+											-f:1
 						-k:i
 							-o:d
 								-v:type
@@ -287,10 +284,6 @@ use numeric depth: false
 									-a:modes
 										-k:i
 											-o:d
-												-v:agentType
-													-s:Default
-												-v:speed
-													-f:3.5
 					-v:name
 						-s:Agent
 					-a:children
@@ -311,10 +304,13 @@ use numeric depth: false
 														-i:7731000000000001005
 													-o:material
 														-v:type
-															-s:FileMaterial
+															-s:Material
 														-o:ptr
-															-v:materialPath
-																-s:Engine/Materials/default.mat
+															-o:source
+																-v:mode
+																	-s:File
+																-v:path
+																	-s:Engine/Materials/default.mat
 													-v:meshPath
 														-s:Engine/Models/cube.obj
 									-v:name
@@ -336,4 +332,4 @@ use numeric depth: false
 						-o:ptr
 							-o:translation
 								-v:y
-									-f:201.0
+									-f:201

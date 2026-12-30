@@ -9,6 +9,18 @@ namespace SR_CORE_NS {
         Stop();
     }
 
+    void NavigationBuildWorker::Cancel(uint64_t generation) {
+        std::lock_guard lock(m_mutex);
+        for (SR_UTILS_NS::SizeType i = 0; i < m_jobs.size();) {
+            if (m_jobs[i].generation == generation) {
+                m_jobs.erase(m_jobs.begin() + static_cast<int64_t>(i));
+            }
+            else {
+                ++i;
+            }
+        }
+    }
+
     void NavigationBuildWorker::Push(NavigationBuildJob&& job) {
     #ifdef SR_THREADS_ALLOWED
         if (!m_pThread) {

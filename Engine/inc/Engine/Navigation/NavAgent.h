@@ -5,10 +5,14 @@
 #ifndef SR_ENGINE_NAVIGATION_NAV_AGENT_H
 #define SR_ENGINE_NAVIGATION_NAV_AGENT_H
 
-#include <Navigation/NavCorridor.h>
+#include <Engine/Navigation/NavAgentMotor.h>
+#include <Engine/Navigation/NavPathSelection.h>
+
+#include <Navigation/NavLayer.h>
 #include <Navigation/NavigationSettings.h>
 
 #include <Utils/ECS/Component.h>
+#include <Utils/Types/RawPointerHolder.h>
 
 namespace SR_PHYSICS_NS {
     class CharacterController;
@@ -33,6 +37,15 @@ namespace SR_CORE_NS {
         WaitingForNavMesh,
         /// в сцене нет NavigationSystem или ни один режим агента не поддерживается
         Unavailable
+    )
+
+    /// Причина последнего OnNavigationFailed
+    SR_ENUM_NS_CLASS_T(NavAgentFailReason, uint8_t,
+        None,
+        /// пути к цели нет ни в одном режиме
+        NoPath,
+        /// агент дошёл до конца частичного пути - ближайшей к цели достижимой точки
+        PartialPath
     )
 
     /// Способ передвижения агента - тип агента из настроек навигации со своей скоростью и ценой
@@ -72,12 +85,11 @@ namespace SR_CORE_NS {
         bool hasDestination = false;
     };
 
-    /// Агент навигации: ищет путь в одном из своих режимов, ведёт объект по коридору и обходит других агентов и
-    /// CharacterController сцены. С CharacterController на объекте двигает его сам (с гравитацией по «вверх» навигации),
-    /// без него только считает желаемую скорость (GetDesiredVelocity) для скрипта.
-    /// Путь ищется в каждом включённом режиме с готовой сеткой, берётся самый дешёвый: время пути по стоимости областей,
-    /// умноженное на costMultiplier, плюс transitionCost для смены режима. Полный путь всегда лучше частичного.
-    /// Шаг агентов делает NavigationSystem сцены, только в игре.
+    /// Агент навигации: ищет путь в одном из своих режимов (NavPathSelection), ведёт объект по пути слоя своего типа
+    /// агента (INavFollower) и обходит других агентов и CharacterController сцены. С CharacterController на объекте
+    /// двигает его сам (NavAgentMotor), без него только считает желаемую скорость (GetDesiredVelocity) для скрипта.
+    /// Режим доступен, если у вида передвижения его типа агента есть бэкенд. Шаг агентов делает NavigationSystem сцены,
+    /// только в игре.
     /// С NetworkObject на том же объекте агента считает только владелец (NetworkObject::IsMine), у остальных трансформ
     /// приходит репликацией, а статус, режим и цель - реплицируемыми свойствами; события получает только владелец.
     /// Новый владелец ищет путь к полученной цели сам. Цель, режимы и Stop задаёт владелец: у остальных они
@@ -85,8 +97,17 @@ namespace SR_CORE_NS {
     /// @category(World)
     class NavAgent : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
-        friend class NavigationSystem;
         SR_CLASS()
+    public:
+        struct NeighborInfo {
+            SR_MATH_NS::FVector3 position;
+            SR_MATH_NS::FVector3 velocity;
+            SR_MATH_NS::FVector3 desiredVelocity;
+            float_t radius = 0.f;
+            float_t priority = 0.f;
+            const void* pOwner = nullptr;
+        };
+
     public:
         ~NavAgent() override;
 
@@ -111,6 +132,8 @@ namespace SR_CORE_NS {
 
         /// @method @evaluate
         SR_NODISCARD NavAgentStatus GetStatus() const noexcept { return m_status; }
+        /// @method @evaluate
+        SR_NODISCARD NavAgentFailReason GetLastFailReason() const noexcept { return m_lastFailReason; }
         /// @method @evaluate
         SR_NODISCARD bool HasDestination() const noexcept { return m_hasDestination; }
         /// @method @evaluate
@@ -140,45 +163,39 @@ namespace SR_CORE_NS {
         /// @method
         void CompleteLink();
 
+    public:
+        /// Шаги NavigationSystem активного региона, по порядку: смена владельца (false - агента считает другой участник),
+        /// путь и желаемая скорость, скорость с обходом, движение
+        bool StepSimulation(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
+        void StepPath(const NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt);
+        void StepVelocity(SR_NAVIGATION_NS::NavAvoidance& avoidance, const SR_UTILS_NS::Vector<NeighborInfo>& neighbors, float_t dt);
+        void StepMovement(const NavigationSystem& system, const SR_NAVIGATION_NS::NavigationRegion& region, float_t dt);
+        /// Отменяет запросы путей в очередях региона этого поколения
+        void ReleaseRequests(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
+
+        /// Результат последнего StepSimulation; выключенный агент - true
+        SR_NODISCARD bool IsStepSimulated() const noexcept { return m_isSimulated; }
+        SR_NODISCARD NeighborInfo GetNeighborInfo() const;
+
     private:
-        struct NeighborInfo {
-            SR_MATH_NS::FVector3 position;
-            SR_MATH_NS::FVector3 velocity;
-            SR_MATH_NS::FVector3 desiredVelocity;
-            float_t radius = 0.f;
-            float_t priority = 0.f;
-            const void* pOwner = nullptr;
-        };
-
-        /// Шаги NavigationSystem: смена владельца (false - агента считает другой участник), путь и желаемая скорость,
-        /// скорость с обходом, движение
-        bool UpdateSimulation(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
-        void UpdatePath(NavigationSystem& system, SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation, float_t dt);
-        void UpdateVelocity(SR_NAVIGATION_NS::NavAvoidance& avoidance, const SR_UTILS_NS::Vector<NeighborInfo>& neighbors, float_t dt);
-        void ApplyMovement(const NavigationSystem& system, const SR_NAVIGATION_NS::NavigationRegion& region, float_t dt);
-
         SR_NODISCARD SR_PHYSICS_NS::CharacterController* GetController() const;
-        SR_NODISCARD SR_MATH_NS::FVector3 GetFootPosition(const SR_MATH_NS::FVector3& up) const;
         SR_NODISCARD float_t GetRadius(const SR_NAVIGATION_NS::NavigationRegion& region) const;
         SR_NODISCARD float_t GetSpeed() const;
-        SR_NODISCARD NeighborInfo GetNeighborInfo() const;
 
         void ResolveModes(const SR_NAVIGATION_NS::NavigationRegion& region);
         SR_NODISCARD bool IsModeUsable(int32_t mode) const;
+        /// Ведущий бэкенда слоя; false - слой его не создал
+        bool EnsureFollower(const SR_NAVIGATION_NS::INavLayer& layer);
         void ResetNavigation();
-        void CancelRequest(SR_NAVIGATION_NS::NavigationRegion& region, uint64_t generation);
         void StartSelection(SR_NAVIGATION_NS::NavigationRegion& region);
-        void StartNextCandidate(SR_NAVIGATION_NS::NavigationRegion& region);
-        void ProcessRequest(SR_NAVIGATION_NS::NavigationRegion& region);
-        void FinishSelection(SR_NAVIGATION_NS::NavigationRegion& region);
-        /// isSearching - ищется новый путь: агент идёт по старому коридору, но не прибывает и не входит на связь
-        void UpdateSteering(const SR_NAVIGATION_NS::NavigationRegion& region, bool isSearching);
-        void BeginLink(const SR_NAVIGATION_NS::NavigationRegion& region, const SR_NAVIGATION_NS::NavCorner& corner);
+        void FinishSelection(SR_NAVIGATION_NS::NavigationRegion& region, NavPathSelectionStatus status);
+        /// isSearching - ищется новый путь: агент идёт по старому пути, но не прибывает и не входит на связь
+        void UpdateSteering(const SR_NAVIGATION_NS::INavLayer& layer, const SR_NAVIGATION_NS::NavigationRegion& region, bool isSearching);
+        void BeginLink(const SR_NAVIGATION_NS::INavLayer& layer, const SR_NAVIGATION_NS::NavigationRegion& region, const SR_NAVIGATION_NS::NavCorner& corner);
         void UpdateLink(const NavigationSystem& system, float_t dt);
         void FinishLink();
-        /// Трансформ - так, чтобы ноги (GetFootPosition) были в точке
-        void SetFootPosition(const SR_MATH_NS::FVector3& foot, const SR_MATH_NS::FVector3& up);
         void SetStatus(NavAgentStatus status);
+        void Fail(NavAgentFailReason reason);
         void UpdateNetworkTarget();
         void ApplyNetworkTarget();
         /// Событие навигации компонентам объекта
@@ -213,43 +230,39 @@ namespace SR_CORE_NS {
         int32_t m_currentMode = -1;
         /// @property @readOnly @dontSave
         float_t m_remainingDistance = -1.f;
+        /// @property @readOnly @dontSave
+        NavAgentFailReason m_lastFailReason = NavAgentFailReason::None;
         /// @property @hidden @dontSave @replicated
         NavAgentNetworkTarget m_networkTarget;
 
     private:
-        SR_NAVIGATION_NS::NavCorridor m_corridor;
+        SR_UTILS_NS::RawPointerHolder<SR_NAVIGATION_NS::INavFollower> m_pFollower;
+        NavPathSelection m_selection;
+        NavAgentMotor m_motor;
         SR_UTILS_NS::Vector<int32_t> m_modeAgentTypes;
-        SR_UTILS_NS::Vector<uint32_t> m_candidates;
         std::array<SR_NAVIGATION_NS::NavCorner, 4> m_corners;
         uint32_t m_cornerCount = 0;
 
         SR_WORLD_NS::Scene* m_pRegisteredScene = nullptr;
         SR_MATH_NS::FVector3 m_destination;
-        /// координаты региона
+        /// ноги агента в координатах региона
         SR_MATH_NS::FVector3 m_position;
         SR_MATH_NS::FVector3 m_velocity;
         SR_MATH_NS::FVector3 m_desiredVelocity;
         SR_MATH_NS::FVector3 m_worldVelocity;
-        float_t m_verticalSpeed = 0.f;
         float_t m_radius = 0.4f;
+        float_t m_retryTimer = 0.f;
+
         /// концы связи и положение ног агента в её начале, мировые
         SR_MATH_NS::FVector3 m_linkStart;
         SR_MATH_NS::FVector3 m_linkEnd;
         SR_MATH_NS::FVector3 m_linkFrom;
         float_t m_linkDistance = 0.f;
-        float_t m_retryTimer = 0.f;
 
         uint64_t m_generation = 0;
-        uint32_t m_requestId = 0;
-        int32_t m_requestMode = -1;
         int32_t m_forcedMode = -1;
-        int32_t m_corridorMode = -1;
-        uint32_t m_candidateIndex = 0;
-        uint32_t m_bestRequestId = 0;
-        int32_t m_bestMode = -1;
-        float_t m_bestCost = 0.f;
-        float_t m_bestEndDistance = 0.f;
-        SR_NAVIGATION_NS::NavPathStatus m_bestStatus = SR_NAVIGATION_NS::NavPathStatus::NotFound;
+        /// режим, по сетке которого проложен путь ведущего
+        int32_t m_followerMode = -1;
         SR_NAVIGATION_NS::NavPathStatus m_pathStatus = SR_NAVIGATION_NS::NavPathStatus::NotFound;
 
         bool m_hasDestination = false;
@@ -257,9 +270,8 @@ namespace SR_CORE_NS {
         bool m_isOnLink = false;
         bool m_isDestinationDirty = false;
         bool m_isOnMesh = false;
-        bool m_isCorridorReady = false;
         bool m_isArrivedNotified = false;
-        /// Цель задана заново: старый коридор ведёт не туда
+        /// Цель задана заново: старый путь ведёт не туда
         bool m_isNewDestination = false;
         bool m_isFailNotified = false;
 

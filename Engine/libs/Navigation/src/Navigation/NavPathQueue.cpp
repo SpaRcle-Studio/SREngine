@@ -9,6 +9,8 @@ namespace SR_NAVIGATION_NS {
     static constexpr int32_t SR_NAV_MAX_QUEUE_PATH_POLYS = 256;
     static constexpr int32_t SR_NAV_MAX_QUEUE_PATH_POINTS = 128;
     static constexpr uint32_t SR_NAV_MAX_QUEUE_RESTARTS = 3;
+    /// Не больше числа узлов поиска очереди
+    static constexpr uint32_t SR_NAV_MAX_REQUEST_ITERATIONS = 4096;
 
     struct NavPathQueue::Impl {
     #ifdef SR_NAVIGATION_USE_RECAST
@@ -21,6 +23,7 @@ namespace SR_NAVIGATION_NS {
             dtQueryFilter filter;
             NavPathRequestStatus status = NavPathRequestStatus::Pending;
             uint32_t restarts = 0;
+            uint32_t iterations = 0;
             bool isStarted = false;
             SR_UTILS_NS::Vector<dtPolyRef> polys;
             NavPathResultInfo info;
@@ -201,12 +204,12 @@ namespace SR_NAVIGATION_NS {
     #endif
     }
 
-    void NavPathQueue::Update(uint32_t maxIterations) {
+    uint32_t NavPathQueue::Update(uint32_t maxIterations) {
     #ifdef SR_NAVIGATION_USE_RECAST
         SR_TRACY_ZONE;
 
         if (!m_pImpl) {
-            return;
+            return 0;
         }
 
         auto&& query = *m_pImpl->pQuery;
@@ -244,13 +247,16 @@ namespace SR_NAVIGATION_NS {
                 }
 
                 request.isStarted = true;
+                request.iterations = 0;
             }
 
+            const auto requestLeft = static_cast<int32_t>(SR_NAV_MAX_REQUEST_ITERATIONS - request.iterations);
             int32_t iterations = 0;
-            const dtStatus status = query.updateSlicedFindPath(iterationsLeft, &iterations);
+            const dtStatus status = query.updateSlicedFindPath(SR_MIN(iterationsLeft, requestLeft), &iterations);
             iterationsLeft -= SR_MAX(iterations, 1);
+            request.iterations += static_cast<uint32_t>(SR_MAX(iterations, 1));
 
-            if (dtStatusInProgress(status)) {
+            if (dtStatusInProgress(status) && request.iterations < SR_NAV_MAX_REQUEST_ITERATIONS) {
                 break;
             }
 
@@ -261,6 +267,10 @@ namespace SR_NAVIGATION_NS {
 
             m_pImpl->Finish(request);
         }
+
+        return maxIterations - static_cast<uint32_t>(SR_MAX(iterationsLeft, 0));
+    #else
+        return 0;
     #endif
     }
 

@@ -12,12 +12,14 @@
 
 #include <Utils/Debug.h>
 #include <Utils/Resources/ResourceManager.h>
+#include <Utils/Types/RawPointerHolder.h>
 
 #include <Codegen/NavigationTests.generated.hpp>
 
 namespace SR_CORE_NS::Tests {
     static constexpr uint32_t SR_NAV_TEST_SMALL_AGENT = 0;
     static constexpr uint32_t SR_NAV_TEST_BIG_AGENT = 1;
+    static constexpr uint32_t SR_NAV_TEST_FLYING_AGENT = 2;
     static constexpr uint8_t SR_NAV_TEST_WATER_AREA = 1;
     static constexpr uint8_t SR_NAV_TEST_BLOCKED_AREA = 2;
 
@@ -141,8 +143,8 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
-        if (region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).GetTileCount() < 9) {
-            SR_ERROR("NavigationTest::TestPaths() : plane must cover at least 9 tiles, built: {}!", region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).GetTileCount());
+        if (region.GetLayer(SR_NAV_TEST_SMALL_AGENT)->GetTileCount() < 9) {
+            SR_ERROR("NavigationTest::TestPaths() : plane must cover at least 9 tiles, built: {}!", region.GetLayer(SR_NAV_TEST_SMALL_AGENT)->GetTileCount());
             return false;
         }
 
@@ -423,18 +425,18 @@ namespace SR_CORE_NS::Tests {
                 return false;
             }
 
-            auto&& query = region.GetQuery(SR_NAV_TEST_SMALL_AGENT);
-            SR_NAVIGATION_NS::NavCorridor corridor;
-            auto&& queue = region.GetPathQueue(SR_NAV_TEST_SMALL_AGENT);
+            auto&& layer = *region.GetLayer(SR_NAV_TEST_SMALL_AGENT);
+            const SR_UTILS_NS::RawPointerHolder<SR_NAVIGATION_NS::INavFollower> pFollower(layer.CreateFollower());
             const SR_MATH_NS::FVector3 extents(1.f, 2.f, 1.f);
-            if (!corridor.Init() || !corridor.Reset(query, platformTop, extents, filter)) {
+            if (!pFollower || !pFollower->Reset(layer, platformTop, extents, filter)) {
                 SR_ERROR("NavigationTest::TestLinks() : corridor is not on the platform!");
                 return false;
             }
+            auto&& corridor = *pFollower;
 
-            const uint32_t requestId = queue.Request(corridor.GetPosition(), ground, filter);
-            queue.Update(100000);
-            if (!queue.ApplyResult(requestId, corridor)) {
+            const uint32_t requestId = layer.RequestPath(corridor.GetPosition(), ground, filter);
+            layer.UpdatePaths(100000);
+            if (!layer.ApplyPathResult(requestId, corridor)) {
                 SR_ERROR("NavigationTest::TestLinks() : path from the platform is not applied to the corridor!");
                 return false;
             }
@@ -442,7 +444,7 @@ namespace SR_CORE_NS::Tests {
             bool isCrossed = false;
             std::array<SR_NAVIGATION_NS::NavCorner, 4> corners;
             for (uint32_t step = 0; step < 200 && !isCrossed; ++step) {
-                const uint32_t count = corridor.FindCorners(query, filter, corners);
+                const uint32_t count = corridor.FindCorners(layer, filter, corners);
                 if (count == 0) {
                     break;
                 }
@@ -453,13 +455,13 @@ namespace SR_CORE_NS::Tests {
                 if (last.isLink && toLink.Length() < 0.4f) {
                     SR_MATH_NS::FVector3 start;
                     SR_MATH_NS::FVector3 end;
-                    isCrossed = corridor.MoveOverLink(query, last, start, end) && end.y < 0.5f && start.y > 1.5f;
+                    isCrossed = corridor.MoveOverLink(layer, last, start, end) && end.y < 0.5f && start.y > 1.5f;
                     break;
                 }
 
                 SR_MATH_NS::FVector3 direction = corners[0].position - corridor.GetPosition();
                 const float_t distance = direction.Length();
-                corridor.MovePosition(query, corridor.GetPosition() + direction * (SR_MIN(0.25f, distance) / SR_MAX(distance, 1e-4f)), filter);
+                corridor.MovePosition(layer, corridor.GetPosition() + direction * (SR_MIN(0.25f, distance) / SR_MAX(distance, 1e-4f)), filter);
             }
 
             if (!isCrossed || SR_ABS(corridor.GetPosition().y) > 0.3f) {
@@ -589,7 +591,7 @@ namespace SR_CORE_NS::Tests {
 
         region.RemoveTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ);
         if (region.ApplyTile(SR_NAV_TEST_SMALL_AGENT, tileX, tileZ, unloadedRevision, std::move(lateData)) ||
-            region.GetNavMesh(SR_NAV_TEST_SMALL_AGENT).HasTile(tileX, tileZ))
+            region.GetLayer(SR_NAV_TEST_SMALL_AGENT)->HasTile(tileX, tileZ))
         {
             SR_ERROR("NavigationTest::TestRebuild() : a build of an unloaded tile is applied!");
             return false;
@@ -731,29 +733,29 @@ namespace SR_CORE_NS::Tests {
         const SR_NAVIGATION_NS::NavQueryFilter filter;
         const SR_MATH_NS::FVector3 start(-6.f, 0.f, 0.f);
         const SR_MATH_NS::FVector3 target(6.f, 0.f, 0.f);
-        auto&& query = region.GetQuery(SR_NAV_TEST_SMALL_AGENT);
-        auto&& queue = region.GetPathQueue(SR_NAV_TEST_SMALL_AGENT);
+        auto&& layer = *region.GetLayer(SR_NAV_TEST_SMALL_AGENT);
+        const SR_MATH_NS::FVector3 extents(2.f, 4.f, 2.f);
 
-        const uint32_t requestId = queue.Request(start, target, filter);
+        const uint32_t requestId = layer.RequestPath(start, target, filter);
         if (requestId == 0) {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : path request is not created!");
             return false;
         }
 
-        queue.Update(1);
-        if (queue.GetStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
+        layer.UpdatePaths(1);
+        if (layer.GetPathStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : one iteration must not finish the path around the wall!");
             return false;
         }
 
         uint32_t updates = 1;
-        while (queue.GetStatus(requestId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending && updates < 10000) {
-            queue.Update(4);
+        while (layer.GetPathStatus(requestId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending && updates < 10000) {
+            layer.UpdatePaths(4);
             ++updates;
         }
 
         SR_NAVIGATION_NS::NavPathResultInfo info;
-        if (!queue.GetResult(requestId, info) || info.status != SR_NAVIGATION_NS::NavPathStatus::Complete || info.length < 19.f ||
+        if (!layer.GetPathResult(requestId, info) || info.status != SR_NAVIGATION_NS::NavPathStatus::Complete || info.length < 19.f ||
             !SR_EQUALS_T(info.cost, info.length, 1e-3f))
         {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : wrong queued path around the wall! Status: {}, length: {}, cost: {}, updates: {}",
@@ -762,13 +764,19 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
-        SR_NAVIGATION_NS::NavCorridor corridor;
-        if (!corridor.Init() || !corridor.Reset(query, start, query.GetSearchExtents(), filter) || !queue.ApplyResult(requestId, corridor) || !corridor.HasPath()) {
+        const SR_UTILS_NS::RawPointerHolder<SR_NAVIGATION_NS::INavFollower> pFollower(layer.CreateFollower());
+        if (!pFollower) {
+            SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : the layer did not create a follower!");
+            return false;
+        }
+
+        auto&& corridor = *pFollower;
+        if (!corridor.Reset(layer, start, extents, filter) || !layer.ApplyPathResult(requestId, corridor) || !corridor.HasPath()) {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : queued path is not applied to the corridor!");
             return false;
         }
 
-        if (queue.GetStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Unknown) {
+        if (layer.GetPathStatus(requestId) != SR_NAVIGATION_NS::NavPathRequestStatus::Unknown) {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : applied request must be removed from the queue!");
             return false;
         }
@@ -780,7 +788,7 @@ namespace SR_CORE_NS::Tests {
         bool isRebuilt = false;
 
         for (uint32_t step = 0; step < 1000 && !isArrived; ++step) {
-            const uint32_t count = corridor.FindCorners(query, filter, corners);
+            const uint32_t count = corridor.FindCorners(layer, filter, corners);
             if (count == 0) {
                 isArrived = true;
                 break;
@@ -795,7 +803,7 @@ namespace SR_CORE_NS::Tests {
             }
 
             position += delta * (SR_MIN(distance, 0.1f) / SR_MAX(distance, 1e-4f));
-            corridor.MovePosition(query, position, filter);
+            corridor.MovePosition(layer, position, filter);
             walked += SR_MIN(distance, 0.1f);
             position = corridor.GetPosition();
 
@@ -805,22 +813,22 @@ namespace SR_CORE_NS::Tests {
                     return false;
                 }
 
-                if (corridor.IsValid(query, filter)) {
+                if (corridor.IsValid(layer, filter)) {
                     SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : corridor stays valid after its tiles are rebuilt!");
                     return false;
                 }
 
-                if (!corridor.Reset(query, position, query.GetSearchExtents(), filter)) {
+                if (!corridor.Reset(layer, position, extents, filter)) {
                     SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : agent is off the rebuilt mesh!");
                     return false;
                 }
 
-                const uint32_t repathId = queue.Request(position, target, filter);
-                while (queue.GetStatus(repathId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
-                    queue.Update(256);
+                const uint32_t repathId = layer.RequestPath(position, target, filter);
+                while (layer.GetPathStatus(repathId) == SR_NAVIGATION_NS::NavPathRequestStatus::Pending) {
+                    layer.UpdatePaths(256);
                 }
 
-                if (!queue.ApplyResult(repathId, corridor)) {
+                if (!layer.ApplyPathResult(repathId, corridor)) {
                     SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : repath is not applied!");
                     return false;
                 }
@@ -836,7 +844,7 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
-        if (queue.Request(start, SR_MATH_NS::FVector3(50.f, 0.f, 50.f), filter) != 0) {
+        if (layer.RequestPath(start, SR_MATH_NS::FVector3(50.f, 0.f, 50.f), filter) != 0) {
             SR_ERROR("NavigationTest::TestPathQueueAndCorridor() : request to a target off the mesh must fail!");
             return false;
         }
@@ -895,6 +903,10 @@ namespace SR_CORE_NS::Tests {
         big.cellHeight = 0.1f;
         big.tileSize = 8.f;
 
+        auto&& flying = agentTypes.emplace_back();
+        flying.name = "Flying";
+        flying.movement = SR_NAVIGATION_NS::NavMovementType::Fly;
+
         SR_UTILS_NS::Vector<SR_NAVIGATION_NS::NavAreaTypeInfo> areaTypes;
         areaTypes.emplace_back().name = "Ground";
 
@@ -911,19 +923,28 @@ namespace SR_CORE_NS::Tests {
             return false;
         }
 
+        if (!region.GetLayer(SR_NAV_TEST_SMALL_AGENT) || !region.GetLayer(SR_NAV_TEST_BIG_AGENT) || region.GetLayer(SR_NAV_TEST_FLYING_AGENT)) {
+            SR_ERROR("NavigationTest::CreateRegion() : walking types must have a layer, the flying one must not!");
+            return false;
+        }
+
         return true;
     }
 
     bool NavigationTest::BuildTiles(SR_NAVIGATION_NS::NavigationRegion& region, uint32_t agentType, const SR_NAVIGATION_NS::NavTileInput& input) {
         const SR_MATH_NS::AABB bounds = input.GetBounds();
-        auto&& navMesh = region.GetNavMesh(agentType);
+        auto&& pLayer = region.GetLayer(agentType);
+        if (!pLayer) {
+            SR_ERROR("NavigationTest::BuildTiles() : agent type {} has no layer!", agentType);
+            return false;
+        }
 
         int32_t minX = 0;
         int32_t minZ = 0;
         int32_t maxX = 0;
         int32_t maxZ = 0;
-        navMesh.GetTileCoord(bounds.min, minX, minZ);
-        navMesh.GetTileCoord(bounds.max, maxX, maxZ);
+        pLayer->GetTileCoord(bounds.min, minX, minZ);
+        pLayer->GetTileCoord(bounds.max, maxX, maxZ);
 
         for (int32_t tileX = minX - 1; tileX <= maxX + 1; ++tileX) {
             for (int32_t tileZ = minZ - 1; tileZ <= maxZ + 1; ++tileZ) {

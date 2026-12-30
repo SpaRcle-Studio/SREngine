@@ -3,6 +3,7 @@
 //
 
 #include <Navigation/NavigationRegion.h>
+#include <Navigation/RecastNavLayer.h>
 
 namespace SR_NAVIGATION_NS {
     NavigationRegion::~NavigationRegion() {
@@ -39,27 +40,24 @@ namespace SR_NAVIGATION_NS {
 
             if (areaTypes[area].notWalkable) {
                 m_notWalkableAreaMask |= static_cast<uint16_t>(1u << area);
+                continue;
             }
-            else {
-                m_minAreaCost = SR_MIN(m_minAreaCost, areaTypes[area].cost);
-                if (m_defaultArea == SR_NAV_NO_AREA) {
-                    m_defaultArea = area;
-                }
+
+            /// Эвристика A* Detour - расстояние, умноженное почти на 1: область дешевле 1 делает её завышенной
+            if (areaTypes[area].cost < 1.f) {
+                SR_WARN("NavigationRegion::Init() : area type '{}' costs {}, less than 1: paths through it may be not the cheapest",
+                    areaTypes[area].name.c_str(), areaTypes[area].cost
+                );
+            }
+
+            m_minAreaCost = SR_MIN(m_minAreaCost, areaTypes[area].cost);
+            if (m_defaultArea == SR_NAV_NO_AREA) {
+                m_defaultArea = area;
             }
         }
 
         if (m_defaultArea == SR_NAV_NO_AREA) {
             SR_ERROR("NavigationRegion::Init() : no walkable area type!");
-            return false;
-        }
-
-        uint32_t tileBits = 0;
-        while ((1u << tileBits) < maxTiles) {
-            ++tileBits;
-        }
-
-        if (tileBits > 20) {
-            SR_ERROR("NavigationRegion::Init() : too many tiles: {}!", maxTiles);
             return false;
         }
 
@@ -72,31 +70,34 @@ namespace SR_NAVIGATION_NS {
             m_agents.push_back(pAgent);
 
             pAgent->info = agentType;
+            pAgent->pLayer = CreateLayer(agentType, maxTiles, areaCosts);
 
-            NavMeshParams params;
-            params.tileSize = NavTileBuilder::GetTileWorldSize(agentType);
-            params.maxTiles = maxTiles;
-            params.maxPolysPerTile = 1u << (22 - tileBits);
-
-            if (!pAgent->navMesh.Init(params) || !pAgent->query.Init(pAgent->navMesh) || !pAgent->pathQueue.Init(pAgent->navMesh)) {
-                SR_ERROR("NavigationRegion::Init() : failed to create navigation mesh for agent type '{}'!", agentType.name);
+            if (!pAgent->pLayer && agentType.movement == NavMovementType::Ground && NavMesh::IsSupported()) {
                 Clear();
                 return false;
             }
-
-            const float_t horizontalExtent = agentType.radius * 2.f + agentType.cellSize * 2.f;
-            const SR_MATH_NS::FVector3 searchExtents(horizontalExtent, agentType.height, horizontalExtent);
-            pAgent->query.SetAreaCosts(areaCosts);
-            pAgent->query.SetSearchExtents(searchExtents);
-            pAgent->pathQueue.SetAreaCosts(areaCosts);
-            pAgent->pathQueue.SetSearchExtents(searchExtents);
         }
 
         return true;
     }
 
+    INavLayer* NavigationRegion::CreateLayer(const NavAgentTypeInfo& agentType, uint32_t maxTiles, const std::array<float_t, SR_NAV_MAX_AREA_TYPES>& areaCosts) {
+        if (agentType.movement != NavMovementType::Ground || !NavMesh::IsSupported()) {
+            return nullptr;
+        }
+
+        auto&& pLayer = new RecastNavLayer();
+        if (!pLayer->Init(agentType, maxTiles, areaCosts)) {
+            delete pLayer;
+            return nullptr;
+        }
+
+        return pLayer;
+    }
+
     void NavigationRegion::Clear() {
         for (auto&& pAgent : m_agents) {
+            delete pAgent->pLayer;
             delete pAgent;
         }
         m_agents.clear();
@@ -116,17 +117,16 @@ namespace SR_NAVIGATION_NS {
     uint32_t NavigationRegion::SetVolumePassable(const NavConvexVolume& volume, bool isPassable) {
         uint32_t count = 0;
         for (auto&& pAgent : m_agents) {
-            count += pAgent->navMesh.SetVolumePassable(volume, isPassable);
+            if (pAgent->pLayer) {
+                count += pAgent->pLayer->SetVolumePassable(volume, isPassable);
+            }
         }
         return count;
     }
 
     uint32_t NavigationRegion::SetVolumePassable(uint32_t agentType, const NavConvexVolume& volume, bool isPassable, int32_t tileX, int32_t tileZ) {
-        if (!IsValidAgentType(agentType)) {
-            return 0;
-        }
-
-        return m_agents[agentType]->navMesh.SetVolumePassable(volume, isPassable, tileX, tileZ);
+        auto&& pLayer = GetLayer(agentType);
+        return pLayer ? pLayer->SetVolumePassable(volume, isPassable, tileX, tileZ) : 0;
     }
 
     int32_t NavigationRegion::FindAgentType(SR_UTILS_NS::StringAtom name) const {
@@ -144,9 +144,12 @@ namespace SR_NAVIGATION_NS {
         return m_agents[agentType]->info;
     }
 
-    const NavMesh& NavigationRegion::GetNavMesh(uint32_t agentType) const {
-        SRAssert(IsValidAgentType(agentType));
-        return m_agents[agentType]->navMesh;
+    const INavLayer* NavigationRegion::GetLayer(uint32_t agentType) const {
+        return IsValidAgentType(agentType) ? m_agents[agentType]->pLayer : nullptr;
+    }
+
+    INavLayer* NavigationRegion::GetLayer(uint32_t agentType) {
+        return IsValidAgentType(agentType) ? m_agents[agentType]->pLayer : nullptr;
     }
 
     SR_MATH_NS::FVector3 NavigationRegion::ToLocal(const SR_MATH_NS::FVector3& position) const {
@@ -165,8 +168,8 @@ namespace SR_NAVIGATION_NS {
         tileX = 0;
         tileZ = 0;
 
-        if (IsValidAgentType(agentType)) {
-            m_agents[agentType]->navMesh.GetTileCoord(ToLocal(position), tileX, tileZ);
+        if (auto&& pLayer = GetLayer(agentType)) {
+            pLayer->GetTileCoord(ToLocal(position), tileX, tileZ);
         }
     }
 
@@ -174,10 +177,12 @@ namespace SR_NAVIGATION_NS {
         NavTileBuildConfig config;
 
         if (IsValidAgentType(agentType)) {
-            auto&& agent = *m_agents[agentType];
-            config.agentType = agent.info;
-            config.origin = agent.navMesh.GetParams().origin;
-            config.maxPolys = agent.navMesh.GetParams().maxPolysPerTile;
+            config.agentType = m_agents[agentType]->info;
+        }
+
+        if (auto&& pLayer = GetLayer(agentType)) {
+            config.origin = pLayer->GetTileOrigin();
+            config.maxPolys = pLayer->GetMaxPolysPerTile();
         }
 
         config.notWalkableAreaMask = m_notWalkableAreaMask;
@@ -189,7 +194,7 @@ namespace SR_NAVIGATION_NS {
     }
 
     uint64_t NavigationRegion::MarkTileDirty(uint32_t agentType, int32_t tileX, int32_t tileZ) {
-        if (!IsValidAgentType(agentType)) {
+        if (!GetLayer(agentType)) {
             return 0;
         }
 
@@ -222,7 +227,8 @@ namespace SR_NAVIGATION_NS {
     bool NavigationRegion::ApplyTile(uint32_t agentType, int32_t tileX, int32_t tileZ, uint64_t revision, NavTileData&& data) {
         SR_TRACY_ZONE;
 
-        if (!IsValidAgentType(agentType)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer) {
             return false;
         }
 
@@ -244,8 +250,8 @@ namespace SR_NAVIGATION_NS {
             return state.appliedRevision >= state.revision;
         }
 
-        agent.navMesh.RemoveTile(tileX, tileZ);
-        if (!data.IsEmpty() && !agent.navMesh.SetTile(std::move(data))) {
+        pLayer->RemoveTile(tileX, tileZ);
+        if (!data.IsEmpty() && !pLayer->SetTile(std::move(data))) {
             SR_ERROR("NavigationRegion::ApplyTile() : failed to add tile ({}, {}) of agent type '{}'!", tileX, tileZ, agent.info.name);
             return false;
         }
@@ -255,19 +261,20 @@ namespace SR_NAVIGATION_NS {
     }
 
     void NavigationRegion::RemoveTile(uint32_t agentType, int32_t tileX, int32_t tileZ) {
-        if (!IsValidAgentType(agentType)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer) {
             return;
         }
 
-        auto&& agent = *m_agents[agentType];
-        agent.navMesh.RemoveTile(tileX, tileZ);
-        agent.tiles.erase(GetTileKey(tileX, tileZ));
+        pLayer->RemoveTile(tileX, tileZ);
+        m_agents[agentType]->tiles.erase(GetTileKey(tileX, tileZ));
     }
 
     bool NavigationRegion::FindPath(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavPath& path) const {
         path.Clear();
 
-        if (!IsValidAgentType(agentType) || !m_agents[agentType]->query.FindPath(ToLocal(from), ToLocal(to), filter, path)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer || !pLayer->FindPath(ToLocal(from), ToLocal(to), filter, path)) {
             return false;
         }
 
@@ -279,7 +286,8 @@ namespace SR_NAVIGATION_NS {
     }
 
     bool NavigationRegion::FindNearestPoint(uint32_t agentType, const SR_MATH_NS::FVector3& point, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const {
-        if (!IsValidAgentType(agentType) || !m_agents[agentType]->query.FindNearestPoint(ToLocal(point), filter, result)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer || !pLayer->FindNearestPoint(ToLocal(point), filter, result)) {
             return false;
         }
 
@@ -288,7 +296,8 @@ namespace SR_NAVIGATION_NS {
     }
 
     bool NavigationRegion::Raycast(uint32_t agentType, const SR_MATH_NS::FVector3& from, const SR_MATH_NS::FVector3& to, const NavQueryFilter& filter, NavRaycastHit& hit) const {
-        if (!IsValidAgentType(agentType) || !m_agents[agentType]->query.Raycast(ToLocal(from), ToLocal(to), filter, hit)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer || !pLayer->Raycast(ToLocal(from), ToLocal(to), filter, hit)) {
             return false;
         }
 
@@ -298,7 +307,8 @@ namespace SR_NAVIGATION_NS {
     }
 
     bool NavigationRegion::FindRandomPoint(uint32_t agentType, const SR_MATH_NS::FVector3& center, float_t radius, const NavQueryFilter& filter, SR_MATH_NS::FVector3& result) const {
-        if (!IsValidAgentType(agentType) || !m_agents[agentType]->query.FindRandomPoint(ToLocal(center), radius, filter, result)) {
+        auto&& pLayer = GetLayer(agentType);
+        if (!pLayer || !pLayer->FindRandomPoint(ToLocal(center), radius, filter, result)) {
             return false;
         }
 
@@ -306,26 +316,23 @@ namespace SR_NAVIGATION_NS {
         return true;
     }
 
-    const NavMeshQuery& NavigationRegion::GetQuery(uint32_t agentType) const {
-        SRAssert(IsValidAgentType(agentType));
-        return m_agents[agentType]->query;
-    }
-
-    NavPathQueue& NavigationRegion::GetPathQueue(uint32_t agentType) {
-        SRAssert(IsValidAgentType(agentType));
-        return m_agents[agentType]->pathQueue;
-    }
-
     void NavigationRegion::UpdatePathQueues(uint32_t maxIterations) {
         SR_TRACY_ZONE;
 
-        if (m_agents.empty()) {
-            return;
+        uint32_t pendingLayers = 0;
+        for (auto&& pAgent : m_agents) {
+            pendingLayers += pAgent->pLayer && pAgent->pLayer->GetPendingPathCount() > 0 ? 1 : 0;
         }
 
-        const uint32_t iterations = SR_MAX(maxIterations / static_cast<uint32_t>(m_agents.size()), 1u);
+        uint32_t budget = maxIterations;
         for (auto&& pAgent : m_agents) {
-            pAgent->pathQueue.Update(iterations);
+            if (!pAgent->pLayer || pAgent->pLayer->GetPendingPathCount() == 0 || budget == 0) {
+                continue;
+            }
+
+            const uint32_t share = SR_MAX(budget / SR_MAX(pendingLayers, 1u), 1u);
+            budget -= SR_MIN(pAgent->pLayer->UpdatePaths(share), budget);
+            pendingLayers = pendingLayers > 0 ? pendingLayers - 1 : 0;
         }
     }
 
