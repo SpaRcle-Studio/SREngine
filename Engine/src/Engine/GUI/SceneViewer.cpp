@@ -161,12 +161,25 @@ namespace SR_CORE_GUI_NS {
                     
                     auto&& pGizmo = m_gizmo ? m_gizmo->GetComponent<EditorGizmo>() : nullptr;
                     const bool isGizmoUsed = pGizmo && (pGizmo->IsGizmoActive() || pGizmo->IsGizmoHovered());
-                    
-                    if (IsHovered() && !isGizmoUsed && SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft)) {
+                    const bool isNeedLock = SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseRight) ||
+                        SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseMiddle);
+
+                    if (isNeedLock || (pGizmo && pGizmo->IsGizmoActive())) {
+                        m_selectBox.ResetSelection();
+                    }
+                    else if (IsHovered() && !isGizmoUsed && SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft)) {
                         m_selectBox.BeginSelection(pCamera->GetMousePos());
-                    } else if (SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseLeft)) {
+                    }
+                    else if (SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseLeft)) {
                         m_selectBox.UpdateSelection(pCamera->GetMousePos());
-                    } else {
+                    }
+                    else {
+                        auto&& pRenderTechnique = pCamera->GetRenderTechnique();
+                        if (m_selectBox.IsDragged() && pRenderTechnique) {
+                            auto&& pColorBufferPass = pRenderTechnique->FindPassAs<SR_GRAPH_NS::ColorBufferPass>();
+                            m_selectBoxRequest = pColorBufferPass ? pColorBufferPass->CreateColorRangeRequest(m_selectBox.GetMin(), m_selectBox.GetMax()) : nullptr;
+                        }
+
                         m_selectBox.ResetSelection();
                     }
 
@@ -225,6 +238,24 @@ namespace SR_CORE_GUI_NS {
             }
 
             m_colorRequest = nullptr;
+        }
+
+        if (m_selectBoxRequest && m_selectBoxRequest->IsReady()) {
+            auto&& meshes = m_selectBoxRequest->GetMeshes(true);
+
+            SR_UTILS_NS::Set<SR_UTILS_NS::SceneObject::Ptr> objects;
+
+            for (auto&& pMesh : meshes) {
+                auto&& pRoot = pMesh->GetRoot();
+                if (!pRoot || pRoot->HasEditorFlags(SR_UTILS_NS::EditorFlags::Hidden)) {
+                    continue;
+                }
+
+                objects.insert(pRoot);
+            }
+
+            m_hierarchy->SelectGameObjects(objects);
+            m_selectBoxRequest = nullptr;
         }
 
         const bool attachToCamera = GetSubWidget<SceneTools>()->IsNeedAttachToCamera();
@@ -397,7 +428,7 @@ namespace SR_CORE_GUI_NS {
 
         auto&& pRenderTechnique = pCamera->GetRenderTechnique();
 
-        if (!m_colorRequest && pRenderTechnique && IsHovered() && (!pGizmo || (!pGizmo->IsGizmoActive() && !pGizmo->IsGizmoHovered()))) {
+        if (!m_colorRequest && !m_selectBox.IsDragged() && pRenderTechnique && IsHovered() && (!pGizmo || (!pGizmo->IsGizmoActive() && !pGizmo->IsGizmoHovered()))) {
             auto&& pColorBufferPass = pRenderTechnique->FindPassAs<SR_GRAPH_NS::ColorBufferPass>();
             m_colorRequest = pColorBufferPass ? pColorBufferPass->CreateColorRequest(pCamera->GetMousePos()) : nullptr;
         }
