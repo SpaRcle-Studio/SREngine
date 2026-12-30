@@ -9,6 +9,7 @@
 #include <Engine/GUI/EditorCamera.h>
 #include <Engine/GUI/EditorGizmo.h>
 #include <Engine/GUI/EditorGUI.h>
+#include <Engine/GUI/SelectionBox.h>
 
 #include <Graphics/Material/UniqueMaterial.h>
 #include <Graphics/Types/Camera.h>
@@ -157,6 +158,19 @@ namespace SR_CORE_GUI_NS {
 
                     CheckFocused();
                     CheckHovered();
+                    
+                    auto&& pGizmo = m_gizmo ? m_gizmo->GetComponent<EditorGizmo>() : nullptr;
+                    const bool isGizmoUsed = pGizmo && (pGizmo->IsGizmoActive() || pGizmo->IsGizmoHovered());
+                    
+                    if (IsHovered() && !isGizmoUsed && SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft)) {
+                        m_selectBox.BeginSelection(pCamera->GetMousePos());
+                    } else if (SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseLeft)) {
+                        m_selectBox.UpdateSelection(pCamera->GetMousePos());
+                    } else {
+                        m_selectBox.ResetSelection();
+                    }
+
+                    m_selectBox.Draw(m_imagePosition, m_textureSize);
                 }
                 else {
                     SR_IMMEDIATE_GUI_NS::TextColored(SR_MATH_NS::FColor(1.f, 0.f, 0.f), "Invalid framebuffer or camera is not active!");

@@ -6,6 +6,7 @@
 #define SR_ENGINE_SCENE_VIEWER_H
 
 #include <Engine/stdInclude.h>
+#include <Engine/GUI/SelectionBox.h>
 
 #include <Graphics/GUI/Widget.h>
 #include <Graphics/Pass/ColorBufferPass.h>
@@ -98,7 +99,8 @@ namespace SR_CORE_GUI_NS {
         SR_MATH_NS::IVector2 m_windowSize;
         SR_UTILS_NS::Optional<Utils::CursorLock> m_cursorLock;
         SR_MATH_NS::FVector2 m_mousePos;
-
+        SelectionBox m_selectBox;
+        
     };
 }
 
