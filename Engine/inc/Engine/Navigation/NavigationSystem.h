@@ -29,7 +29,7 @@ namespace SR_CORE_NS {
     /// На сфере плоскость тайлов касается поверхности в якоре. Когда «вверх» наблюдателя отклоняется от «вверх» якоря на
     /// reanchorAngle, рядом строится регион с якорем у наблюдателя; запросы идут в старый, пока новый не соберёт все тайлы,
     /// которые может собрать.
-    /// В редакторе строится только с editorPreview.
+    /// Без запуска сцены строится только с editorPreview.
     /// @category(World)
     class NavigationSystem : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
@@ -190,7 +190,7 @@ namespace SR_CORE_NS {
         uint32_t m_pathIterationsPerFrame = 4096;
         /// @property @range(0.5f, 30.f) @tooltip(Сфера: угол между «вверх» наблюдателя и якоря сетки, после которого сетка строится заново с якорем у наблюдателя, градусы)
         float_t m_reanchorAngle = 2.f;
-        /// @property @tooltip(Строить сетку в редакторе)
+        /// @property @tooltip(Строить сетку в редакторе без запуска сцены)
         bool m_editorPreview = false;
         /// @property @tooltip(Рисовать рёбра полигонов: красные - край сетки, зелёные - внутренние)
         bool m_debugDraw = false;

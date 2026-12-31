@@ -164,6 +164,7 @@ namespace SR_CORE_NS {
         pScene->Prepare();
 
         pScene->SetEditorMode(pEngine->GetEditor() && pEngine->GetEditor()->Enabled());
+        pScene->SetPlayingMode(pEngine->IsActive());
 
         if (!pEngine->IsPauseRequested() && pEngine->GetPausedFixedSteps() > 0) {
             pEngine->ClearPausedFixedSteps();

@@ -131,7 +131,7 @@ namespace SR_CORE_NS {
             return false;
         }
 
-        return !pScene->IsEditorMode() || m_editorPreview;
+        return pScene->IsPlayingMode() || m_editorPreview;
     }
 
     bool NavigationSystem::Init() {
@@ -666,7 +666,7 @@ namespace SR_CORE_NS {
         /// Слоты тайлов достаются наблюдателям по порядку, камера - первая
         m_observers.clear();
         m_observers.push_back(ObserverInfo { state.observer, m_radius });
-        if (!m_hasTerrain && !GetScene()->IsEditorMode()) {
+        if (!m_hasTerrain && IsPlayingMode()) {
             for (auto&& pComponent : GetScene()->GetActiveComponents<NavAgent>()) {
                 auto&& pAgent = static_cast<NavAgent*>(pComponent);
                 auto&& pTransform = pAgent->GetTransform();
@@ -1004,7 +1004,7 @@ namespace SR_CORE_NS {
         m_agentsCount = 0;
 
         auto&& pScene = GetScene();
-        if (!m_pActive || pScene->IsEditorMode() || dt <= 0.f) {
+        if (!m_pActive || !IsPlayingMode() || IsPausedMode() || dt <= 0.f) {
             return;
         }
 
