@@ -158,24 +158,31 @@ namespace SR_CORE_GUI_NS {
 
                     CheckFocused();
                     CheckHovered();
-                    
+
                     auto&& pGizmo = m_gizmo ? m_gizmo->GetComponent<EditorGizmo>() : nullptr;
                     const bool isGizmoUsed = pGizmo && (pGizmo->IsGizmoActive() || pGizmo->IsGizmoHovered());
                     const bool isNeedLock = SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseRight) ||
                         SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseMiddle);
+                    const bool isLeftPressed = SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseLeft);
 
                     if (isNeedLock || (pGizmo && pGizmo->IsGizmoActive())) {
-                        m_selectBox.ResetSelection();
+                        if (isLeftPressed) {
+                            m_selectBox.CancelSelection();
+                        }
+                        else {
+                            m_selectBox.ResetSelection();
+                        }
                     }
                     else if (IsHovered() && !isGizmoUsed && SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft)) {
                         m_selectBox.BeginSelection(pCamera->GetMousePos());
                     }
-                    else if (SR_UTILS_NS::Input::Instance().GetMouse(SR_UTILS_NS::MouseCode::MouseLeft)) {
+                    else if (isLeftPressed) {
                         m_selectBox.UpdateSelection(pCamera->GetMousePos());
                     }
                     else {
                         auto&& pRenderTechnique = pCamera->GetRenderTechnique();
                         if (m_selectBox.IsDragged() && pRenderTechnique) {
+                            m_selectBox.UpdateSelection(pCamera->GetMousePos());
                             auto&& pColorBufferPass = pRenderTechnique->FindPassAs<SR_GRAPH_NS::ColorBufferPass>();
                             m_selectBoxRequest = pColorBufferPass ? pColorBufferPass->CreateColorRangeRequest(m_selectBox.GetMin(), m_selectBox.GetMax()) : nullptr;
                         }
@@ -428,9 +435,13 @@ namespace SR_CORE_GUI_NS {
 
         auto&& pRenderTechnique = pCamera->GetRenderTechnique();
 
-        if (!m_colorRequest && !m_selectBox.IsDragged() && pRenderTechnique && IsHovered() && (!pGizmo || (!pGizmo->IsGizmoActive() && !pGizmo->IsGizmoHovered()))) {
+        if (!m_colorRequest && !m_selectBox.IsDragged() && !m_selectBox.IsCancelled() && pRenderTechnique && IsHovered() && (!pGizmo || (!pGizmo->IsGizmoActive() && !pGizmo->IsGizmoHovered()))) {
             auto&& pColorBufferPass = pRenderTechnique->FindPassAs<SR_GRAPH_NS::ColorBufferPass>();
             m_colorRequest = pColorBufferPass ? pColorBufferPass->CreateColorRequest(pCamera->GetMousePos()) : nullptr;
+
+            if (m_colorRequest) {
+                m_selectBoxRequest = nullptr;
+            }
         }
 
         Super::OnMouseUp(data);

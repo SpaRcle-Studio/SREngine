@@ -10,6 +10,7 @@ namespace SR_CORE_GUI_NS {
     void SelectionBox::BeginSelection(const SR_MATH_NS::FVector2& mousePos) {
         if (!m_holding) {
             m_holding = true;
+            m_cancelled = false;
             m_startPoint = m_endPoint = mousePos;
         }
     }
@@ -36,8 +37,16 @@ namespace SR_CORE_GUI_NS {
         SR_IMMEDIATE_GUI_NS::DrawListAddRect(pDrawList, realStartPoint, realEndPoint, borderColor);
     }
 
+    void SelectionBox::CancelSelection() {
+        if (m_holding) {
+            m_holding = false;
+            m_cancelled = true;
+        }
+    }
+
     void SelectionBox::ResetSelection() {
         m_holding = false;
+        m_cancelled = false;
     }
 
     bool SelectionBox::IsDragged() const {

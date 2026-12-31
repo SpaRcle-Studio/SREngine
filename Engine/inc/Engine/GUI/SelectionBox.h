@@ -16,9 +16,11 @@ namespace SR_CORE_GUI_NS {
         void BeginSelection(const SR_MATH_NS::FVector2& mousePos);
         void UpdateSelection(const SR_MATH_NS::FVector2& mousePos);
         void Draw(const SR_MATH_NS::FVector2& imagePosition, const SR_MATH_NS::FVector2& textureSize) const;
+        void CancelSelection();
         void ResetSelection();
 
         SR_NODISCARD bool IsDragged() const;
+        SR_NODISCARD bool IsCancelled() const { return m_cancelled; }
         SR_NODISCARD SR_MATH_NS::FVector2 GetMin() const;
         SR_NODISCARD SR_MATH_NS::FVector2 GetMax() const;
 
@@ -27,6 +29,7 @@ namespace SR_CORE_GUI_NS {
 
     private:
         bool m_holding = false;
+        bool m_cancelled = false;
         SR_MATH_NS::FVector2 m_startPoint;
         SR_MATH_NS::FVector2 m_endPoint;
 

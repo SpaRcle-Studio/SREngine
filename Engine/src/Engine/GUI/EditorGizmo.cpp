@@ -36,14 +36,20 @@ namespace SR_CORE_GUI_NS {
         }
 
         SR_MATH_NS::FVector3 center;
+        uint32_t gameObjectCount = 0;
 
         for (auto&& pSceneObject : m_hierarchy->GetSelected()) {
             if (auto&& pGameObject = pSceneObject.DynamicCast<SR_UTILS_NS::GameObject>()) {
                 center += pGameObject->GetTransform()->GetMatrix().GetTranslate();
+                ++gameObjectCount;
             }
         }
 
-        center /= m_hierarchy->GetSelected().size();
+        if (gameObjectCount == 0) {
+            return SR_MATH_NS::Matrix4x4::Identity();
+        }
+
+        center /= gameObjectCount;
 
         return SR_MATH_NS::Matrix4x4::FromTranslate(center);
     }
