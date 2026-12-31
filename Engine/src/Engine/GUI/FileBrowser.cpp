@@ -388,9 +388,17 @@ namespace SR_CORE_NS::GUI {
                         descriptor = dynamic_cast<EditorGUI *>(GetManager())->GetIconDescriptor(element.iconType);
                     }
 
-                    if (SR_IMMEDIATE_GUI_NS::ImageButtonDouble("", descriptor, SR_MATH_NS::FVector2(iconSize), iconSize / 3.f)) {
-                        SR_UTILS_NS::Path path = m_selectedDir.Concat(element.filename);
-                        OpenFileWithApp(path);
+                    SR_IMMEDIATE_GUI_NS::ImageButton("", descriptor, SR_MATH_NS::FVector2(iconSize), iconSize / 3.f);
+
+                    if (SR_IMMEDIATE_GUI_NS::IsItemHovered() && SR_IMMEDIATE_GUI_NS::IsMouseDoubleClicked(SR_IMMEDIATE_GUI_NS::MouseButton::Left)) {
+                        OpenFileWithApp(m_selectedDir.Concat(element.filename));
+                    }
+
+                    if (SR_IMMEDIATE_GUI_NS::BeginDragDropSource()) {
+                        const SR_UTILS_NS::String path = m_selectedDir.Concat(element.filename).ToString();
+                        SR_IMMEDIATE_GUI_NS::SetDragDropPayload("AssetPath##Payload", path.c_str(), path.size() + 1);
+                        SR_IMMEDIATE_GUI_NS::Text("%s", element.filename.c_str());
+                        SR_IMMEDIATE_GUI_NS::EndDragDropSource();
                     }
 
                     FileContextMenu(element.filename);

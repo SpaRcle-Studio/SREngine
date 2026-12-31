@@ -241,6 +241,22 @@ namespace SR_CORE_GUI_NS {
                 value = SR_UTILS_NS::Reflection::Value::CreateRef(path);
 
                 feedback = m_pathDrawer->Draw(propertyContext);
+
+                if (!isTextureArray && SR_IMMEDIATE_GUI_NS::BeginDragDropTarget()) {
+                    if (auto&& pPayload = SR_IMMEDIATE_GUI_NS::AcceptDragDropPayload("AssetPath##Payload")) {
+                        SR_UTILS_NS::Path droppedPath(static_cast<const char*>(SR_IMMEDIATE_GUI_NS::GetDataFromDragDropPayload(pPayload)));
+
+                        if (SR_GTYPES_NS::Texture::GetMetaStatic()->HasExtension(droppedPath.GetExtension())) {
+                            if (context.onBeforeChangeCallback) {
+                                context.onBeforeChangeCallback(false);
+                            }
+                            path = droppedPath.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPathRef());
+                            feedback.isChanged = true;
+                        }
+                    }
+                    SR_IMMEDIATE_GUI_NS::EndDragDropTarget();
+                }
+
                 if (feedback.isChanged) {
                     SR_GTYPES_NS::Texture::Ptr pTexture = path.empty() ? nullptr : CoreResLoader::Load<SR_GTYPES_NS::Texture>(path);
                     shaderData.SetData(property.id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), property.type);
