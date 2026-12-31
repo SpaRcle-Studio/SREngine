@@ -38,7 +38,7 @@ namespace SR_CORE_GUI_NS {
         SR_MATH_NS::FVector3 center;
 
         for (auto&& pSceneObject : m_hierarchy->GetSelected()) {
-            if (auto&& pGameObject = m_hierarchy->GetSelected().begin()->DynamicCast<SR_UTILS_NS::GameObject>()) {
+            if (auto&& pGameObject = pSceneObject.DynamicCast<SR_UTILS_NS::GameObject>()) {
                 center += pGameObject->GetTransform()->GetMatrix().GetTranslate();
             }
         }

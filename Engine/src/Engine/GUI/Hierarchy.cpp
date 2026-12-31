@@ -623,11 +623,17 @@ namespace SR_CORE_GUI_NS {
             m_selectionAnchor = ptr;
         }
 
-        if (newSelected == m_selected) {
+        SelectGameObjects(newSelected);
+    }
+
+    void Hierarchy::SelectGameObjects(const SR_UTILS_NS::Set<SR_UTILS_NS::SceneObject::Ptr>& ptrs) {
+        SR_TRACY_ZONE;
+
+        if (ptrs == m_selected) {
             return;
         }
 
-        auto&& cmd = new SR_CORE_NS::Commands::ChangeHierarchySelected(m_engine, this, m_selected, newSelected);
+        auto&& cmd = new SR_CORE_NS::Commands::ChangeHierarchySelected(m_engine, this, m_selected, ptrs);
         m_engine->GetCmdManager()->Execute(cmd, SR_UTILS_NS::SyncType::Sync);
     }
 

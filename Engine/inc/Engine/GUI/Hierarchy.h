@@ -39,6 +39,7 @@ namespace SR_CORE_GUI_NS {
 
         void ClearSelected();
         void SelectGameObject(const SR_UTILS_NS::SceneObject::Ptr& ptr);
+        void SelectGameObjects(const SR_UTILS_NS::Set<SR_UTILS_NS::SceneObject::Ptr>& ptrs);
 
         void SetSelectedImpl(const SR_UTILS_NS::Set<SR_UTILS_NS::SceneObject::Ptr>& changeSelected);
 
