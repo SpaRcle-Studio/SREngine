@@ -27,7 +27,7 @@ on:
         type: string
     secrets:
       CITOKEN:
-        required: true
+        required: false
 
 jobs:
   PostBuild:

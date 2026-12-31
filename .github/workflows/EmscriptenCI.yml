@@ -4,7 +4,7 @@ on:
   workflow_call:
     secrets:
       CITOKEN:
-        required: true
+        required: false
 
 jobs:
   Build:
