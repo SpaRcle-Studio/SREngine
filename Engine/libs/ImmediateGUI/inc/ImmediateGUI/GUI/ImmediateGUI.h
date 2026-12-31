@@ -637,6 +637,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_DLL_API extern bool BeginMainMenuBar();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsItemToggledOpen();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsItemDeactivatedAfterEdit();
+        SR_IMMEDIATE_GUI_DLL_API extern bool IsItemActive();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsAnyItemActive();
         SR_IMMEDIATE_GUI_DLL_API extern bool IsWindowFocused();
         SR_IMMEDIATE_GUI_DLL_API extern void* GetCurrentContext();

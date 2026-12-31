@@ -316,7 +316,7 @@ namespace SR_CORE_GUI_NS {
                 }
                 m_renamingId = SR_ID_INVALID;
             }
-            else if (!isFirstFrame && !SR_IMMEDIATE_GUI_NS::IsAnyItemActive()) {
+            else if (!isFirstFrame && !SR_IMMEDIATE_GUI_NS::IsItemActive()) {
                 m_renamingId = SR_ID_INVALID;
             }
 
