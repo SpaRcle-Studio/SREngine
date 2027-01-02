@@ -39,8 +39,6 @@ jobs:
       - name: Installing dependencies.
         timeout-minutes: 30
         run: |
-          echo "Used dependencies=$DEPENDENCIES" >> "$GITHUB_ENV"
-
           # wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc
           # sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
 
@@ -58,8 +56,12 @@ jobs:
           echo "Installing build-essential..."
           bash CI/apt.sh install build-essential
 
-          # Разделяем строку на отдельные пакеты по пробелам
-          IFS=' ' read -r -a DEP_ARRAY <<< "$DEPENDENCIES"
+          mapfile -t DEP_ARRAY < <(tr -d '\r' < CI/ubuntu-dependencies.txt | grep -v '^[[:space:]]*$')
+
+          if [ "${#DEP_ARRAY[@]}" -eq 0 ]; then
+              echo "::error::CI/ubuntu-dependencies.txt has no packages."
+              exit 1
+          fi
 
           echo "::group::📦 Package list"
           echo "[LOG] Installing the following packages:"
@@ -90,8 +92,6 @@ jobs:
           fi
 
           echo "All ubuntu dependencies installed successfully."
-        env:
-          DEPENDENCIES: ${{ vars.UBUNTU_DEPENDENCIES }}
 
       - name: Install LLVM, libc++ and gcc-13.
         timeout-minutes: 30
