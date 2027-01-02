@@ -22,6 +22,7 @@ DepthTest true;
 [[const]] float SMALL_LINE_ALPHA = 0.35;
 [[const]] float BIG_LINE_ALPHA = 0.8;
 [[const]] float CELL_ZOOM_HEIGHT = 4.0;
+[[const]] float NO_SCENE_DISTANCE = 1e30;
 
 [[const]] vec3 X_AXIS_COLOR = vec3(0.96, 0.2, 0.32);
 [[const]] vec3 Y_AXIS_COLOR = vec3(0.53, 0.84, 0.01);
@@ -29,17 +30,20 @@ DepthTest true;
 
 #include <Engine/Shaders/Common/gbuffer.srsl>
 
-bool isHiddenByScene(vec3 worldPosition) {
+float getSceneDistance() {
     vec2 screenUV = FRAG_COORD.xy / TARGET_RESOLUTION;
     vec4 sceneCoverage = textureLod(coverageMap, screenUV, 0.0);
     vec4 scenePosition = textureLod(positionMap, screenUV, 0.0);
 
     bool isFallbackTexture = length(scenePosition.xyz - sceneCoverage.xyz) < 0.0001;
     if (isFallbackTexture) {
-        return false;
+        return NO_SCENE_DISTANCE;
     }
 
-    float sceneDistance = gbufferDistance(scenePosition, sceneCoverage.r);
+    return gbufferDistance(scenePosition, sceneCoverage.r);
+}
+
+bool isHiddenByScene(vec3 worldPosition, float sceneDistance) {
     return sceneDistance < length(worldPosition - VIEW_POSITION) * 1.002;
 }
 
@@ -60,10 +64,6 @@ float axisLineAlpha(float pixelsToAxis) {
 }
 
 float distanceFading(vec3 worldPosition, float cameraHeight) {
-    if (gridDistance <= 0.0) {
-        return 0.0;
-    }
-
     float fadeDistance = gridDistance * (1.0 + cameraHeight * 0.2);
     return 1.0 - smoothstep(fadeDistance * 0.2, fadeDistance, length(worldPosition - VIEW_POSITION));
 }
@@ -76,7 +76,7 @@ vec3 UnprojectPoint(float x, float y, float z, mat4 view, mat4 projection) {
 }
 
 float computeDepth(vec3 pos) {
-    vec4 clip_space_pos = PROJECTION_MATRIX * VIEW_MATRIX * vec4(pos.xyz, 1.0);
+    vec4 clip_space_pos = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(pos.xyz, 1.0));
     return (clip_space_pos.z / clip_space_pos.w);
 }
 
@@ -104,7 +104,7 @@ void fragment() {
     color = mix(color, vec4(X_AXIS_COLOR, 1.0), xAxisAlpha);
     color.a *= distanceFading(fragPos3D, cameraHeight);
 
-    if (t <= 0.0 || isHiddenByScene(fragPos3D)) {
+    if (t <= 0.0) {
         color.a = 0.0;
     }
 
@@ -115,12 +115,32 @@ void fragment() {
     vec3 yAxisPoint = nearPoint + yAxisT * ray;
     float yAxisAlpha = axisLineAlpha(pixelsToYAxis) * distanceFading(yAxisPoint, cameraHeight);
 
-    if (yAxisT <= 0.0 || isHiddenByScene(yAxisPoint)) {
+    if (yAxisT <= 0.0) {
+        yAxisAlpha = 0.0;
+    }
+
+    // Производные после discard не определены: все fwidth - выше
+    if (max(color.a, yAxisAlpha) <= 0.0) {
+        discard;
+    }
+
+    float sceneDistance = getSceneDistance();
+
+    if (isHiddenByScene(fragPos3D, sceneDistance)) {
+        color.a = 0.0;
+    }
+
+    if (isHiddenByScene(yAxisPoint, sceneDistance)) {
         yAxisAlpha = 0.0;
     }
 
     float gridAlpha = color.a * (1.0 - yAxisAlpha);
     float alpha = gridAlpha + yAxisAlpha;
+
+    if (alpha <= 0.0) {
+        discard;
+    }
+
     COLOR = vec4((color.rgb * gridAlpha + Y_AXIS_COLOR * yAxisAlpha) / max(alpha, 0.0001), alpha);
 
     if (yAxisAlpha > 0.0) {
@@ -161,5 +181,9 @@ void vertex() {
     farPoint = UnprojectPoint(p.x, p.y, 1.0, VIEW_MATRIX, PROJECTION_MATRIX);
 #endif
 
-    OUT_POSITION = vec4(p, 1.0);
+    if (gridDistance > 0.0) {
+        OUT_POSITION = vec4(p, 1.0);
+    } else {
+        OUT_POSITION = vec4(0.0, 0.0, 0.0, 1.0);
+    }
 }
