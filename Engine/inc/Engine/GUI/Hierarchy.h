@@ -71,6 +71,10 @@ namespace SR_CORE_GUI_NS {
         bool m_ctrlPressed = false;
         bool m_showHidden = false;
 
+        SR_UTILS_NS::EntityId m_renamingId = SR_ID_INVALID;
+        SR_UTILS_NS::String m_renameBuffer;
+        bool m_renameFocusRequested = false;
+
         SR_GRAPH_NS::GUI::Widget* m_sceneRunnerWidget = nullptr;
 
     };

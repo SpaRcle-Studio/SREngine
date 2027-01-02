@@ -914,6 +914,20 @@ namespace SR_CORE_GUI_NS {
                 }
             }
 
+            SR_IMMEDIATE_GUI_NS::Separator();
+
+            if (SR_IMMEDIATE_GUI_NS::MenuItem("Sprite2D")) {
+                if (auto&& pScene = m_engine->GetScene()) {
+                    auto&& pGameObject = pScene->InstanceGameObject("Sprite2D"_atom);
+
+                    auto&& meshes = SR_GTYPES_NS::Mesh::Load("Engine/Models/sprite.obj");
+                    for (auto&& pMesh : meshes) {
+                        pGameObject->AddComponent(pMesh.StaticCast<SR_UTILS_NS::Component>());
+                    }
+                    InstantiateSO(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
+                }
+            }
+
             SR_IMMEDIATE_GUI_NS::EndMenu();
         }
 

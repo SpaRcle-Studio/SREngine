@@ -159,9 +159,11 @@ namespace SR_CORE_GUI_NS {
             }
         }
 
-        const SR_IMMEDIATE_GUI_NS::TreeNodeFlags flags = (hasChild ? SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithChild() : SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithoutChild()) |
+        const bool isRenaming = m_renamingId == id;
+
+        const SR_IMMEDIATE_GUI_NS::TreeNodeFlags flags = (hasChild ? SR_IMMEDIATE_GUI_NS::TreeNodeFlags::OpenOnArrow : SR_IMMEDIATE_GUI_NS::GetNodeFlagsWithoutChild()) |
                                          ((m_selected.count(pRoot) == 1) ? SR_IMMEDIATE_GUI_NS::TreeNodeFlags::Selected : SR_IMMEDIATE_GUI_NS::TreeNodeFlags::None) |
-                                         SR_IMMEDIATE_GUI_NS::TreeNodeFlags::SpanAvailWidth;
+                                         (isRenaming ? SR_IMMEDIATE_GUI_NS::TreeNodeFlags::None : SR_IMMEDIATE_GUI_NS::TreeNodeFlags::SpanAvailWidth);
 
         if (pRoot->IsPrefabOwner()) {
             ++prefabIndex;
@@ -191,7 +193,15 @@ namespace SR_CORE_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::SameLine();
 
-        const bool open = SR_IMMEDIATE_GUI_NS::TreeNodeEx((void*)(intptr_t)id, flags, "%s", name.c_str());
+        const bool open = SR_IMMEDIATE_GUI_NS::TreeNodeEx((void*)(intptr_t)id, flags, "%s", isRenaming ? "" : name.c_str());
+
+        if (!isRenaming && SR_IMMEDIATE_GUI_NS::IsItemHovered() && !SR_IMMEDIATE_GUI_NS::IsItemToggledOpen() &&
+            SR_IMMEDIATE_GUI_NS::IsMouseDoubleClicked(SR_IMMEDIATE_GUI_NS::MouseButton::Left)) {
+            m_renamingId = id;
+            m_renameBuffer = name.ToStringView();
+            m_renameFocusRequested = true;
+        }
+
         const auto itemMin = SR_IMMEDIATE_GUI_NS::GetItemRectMin();
         const auto itemMax = SR_IMMEDIATE_GUI_NS::GetItemRectMax();
 
@@ -287,6 +297,31 @@ namespace SR_CORE_GUI_NS {
 
             SR_IMMEDIATE_GUI_NS::EndDragDropTarget();
         }
+    
+        if (isRenaming) {
+            SR_IMMEDIATE_GUI_NS::SameLine();
+            SR_IMMEDIATE_GUI_NS::PushItemWidth(-1.f);
+
+            const bool isFirstFrame = m_renameFocusRequested;
+            if (isFirstFrame) {
+                SR_IMMEDIATE_GUI_NS::SetKeyboardFocusHere();
+                m_renameFocusRequested = false;
+            }
+
+            SR_IMMEDIATE_GUI_NS::InputText("##Rename", &m_renameBuffer, SR_IMMEDIATE_GUI_NS::InputTextFlags::AutoSelectAll);
+
+            if (SR_IMMEDIATE_GUI_NS::IsItemDeactivatedAfterEdit()) {
+                if (!m_renameBuffer.empty() && !(name == m_renameBuffer)) {
+                    m_engine->GetCmdManager()->Execute<SR_CORE_NS::Commands::SceneObjectRename>(SR_UTILS_NS::SyncType::Async, m_engine, pRoot, m_renameBuffer);
+                }
+                m_renamingId = SR_ID_INVALID;
+            }
+            else if (!isFirstFrame && !SR_IMMEDIATE_GUI_NS::IsItemActive()) {
+                m_renamingId = SR_ID_INVALID;
+            }
+
+            SR_IMMEDIATE_GUI_NS::PopItemWidth();
+        }
 
         if (open && hasChild) {
             if (pRoot) {
@@ -330,7 +365,7 @@ namespace SR_CORE_GUI_NS {
             if (m_selected.count(pSceneObject) == 0) {
                 SelectGameObject(pSceneObject);
             }
-
+            
             if (SR_IMMEDIATE_GUI_NS::Selectable("Copy")) {
                 Copy();
             }
@@ -427,6 +462,10 @@ namespace SR_CORE_GUI_NS {
     }
 
     void Hierarchy::OnKeyDown(const SR_UTILS_NS::KeyboardInputData* data) {
+        if (SR_IMMEDIATE_GUI_NS::IsAnyItemActive()) {
+            return;
+        }
+
         switch (data->GetKeyCode()) {
             case SR_UTILS_NS::KeyCode::C: {
                 if (IsKeyPressed(SR_UTILS_NS::KeyCode::LCtrl))

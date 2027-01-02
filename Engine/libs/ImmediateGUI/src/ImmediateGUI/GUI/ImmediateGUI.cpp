@@ -1153,6 +1153,10 @@ namespace SR_IMMEDIATE_GUI_NS {
         return ImGui::IsItemDeactivatedAfterEdit();
     }
 
+    bool IsItemActive() {
+        return ImGui::IsItemActive();
+    }
+
     bool IsAnyItemActive() {
         return ImGui::IsAnyItemActive();
     }
@@ -1821,6 +1825,7 @@ namespace SR_IMMEDIATE_GUI_NS {
     bool BeginMainMenuBar() { return false; }
     bool IsItemToggledOpen() { return false; }
     bool IsItemDeactivatedAfterEdit() { return false; }
+    bool IsItemActive() { return false; }
     bool IsAnyItemActive() { return false; }
     bool IsWindowFocused() { return false; }
     void* GetCurrentContext() { return nullptr; }
