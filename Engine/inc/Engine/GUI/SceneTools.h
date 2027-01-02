@@ -46,6 +46,7 @@ namespace SR_CORE_GUI_NS {
     private:
         void SetGizmoOperation(SR_GRAPH_UI_NS::GizmoOperation operation);
         void SetGizmoMode(SR_GRAPH_UI_NS::GizmoMode mode);
+        void UpdateGridDistance() const;
 
         SR_HTYPES_NS::Ref<SR_CORE_GUI_NS::EditorGizmo> FindGizmo() const;
 
@@ -54,6 +55,8 @@ namespace SR_CORE_GUI_NS {
         SR_GRAPH_UI_NS::GizmoMode m_gizmoMode = SR_GRAPH_UI_NS::GizmoMode::Local;
         EditorSceneViewMode m_viewMode = EditorSceneViewMode::FreeAspect;
         float_t m_cameraVelocityFactor = 1.0f;
+        float_t m_gridDistance = 100.0f;
+        bool m_isGridEnabled = true;
         bool m_attachToCamera = false;
         int32_t m_attachCameraIndex = 0;
 

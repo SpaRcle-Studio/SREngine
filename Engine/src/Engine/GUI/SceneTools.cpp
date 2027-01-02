@@ -10,6 +10,7 @@
 #include <Graphics/GUI/WidgetManager.h>
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Render/RenderScene.h>
+#include <Graphics/Render/ShaderGlobals.h>
 
 #include <Physics/PhysicsLib.h>
 #include <Physics/LibraryImpl.h>
@@ -25,6 +26,8 @@
 namespace SR_CORE_GUI_NS {
     void SceneTools::Init() {
         m_gizmoOperationFlag = SR_GRAPH_UI_NS::GizmoOperation::TranslateAll;
+
+        UpdateGridDistance();
 
         AddElement("L")
             .SetIsActive([this]() { return m_gizmoMode == SR_GRAPH_UI_NS::GizmoMode::Local; })
@@ -60,6 +63,15 @@ namespace SR_CORE_GUI_NS {
                 if (isActive) { SetGizmoOperation(SR_GRAPH_UI_NS::GizmoOperation::None); }
                 else { SetGizmoOperation(SR_GRAPH_UI_NS::GizmoOperation::Bounds); }
             });
+
+        AddElement("Grid")
+            .SetIsActive([this]() { return m_isGridEnabled; })
+            .SetOnClick([this](bool isActive) {
+                m_isGridEnabled = !isActive;
+                UpdateGridDistance();
+            })
+            .SetWidth(50.f)
+            .SetItemSpacing(SR_MATH_NS::FVector2(10.f, 0.f));
 
         AddElement("Connect PVD")
             .SetIsActive([]() { return false; })
@@ -145,6 +157,22 @@ namespace SR_CORE_GUI_NS {
                         if (SR_IMMEDIATE_GUI_NS::SliderFloat("##Game Speed", &gameSpeed, 0.0f, 5.f)) {
                             SR_IMMEDIATE_GUI_NS::SetItemDefaultFocus();
                             static_cast<EditorGUI*>(GetManager())->GetEngine()->GetEngineScene()->SetSpeed(gameSpeed);
+                        }
+                    }
+
+                    SR_IMMEDIATE_GUI_NS::Separator();
+
+                    {
+                        if (SR_IMMEDIATE_GUI_NS::Button("Grid Distance", SR_MATH_NS::FVector2(6.f * SR_IMMEDIATE_GUI_NS::GetFontSize(), 0))) {
+                            m_gridDistance = 100.f;
+                            UpdateGridDistance();
+                        }
+
+                        SR_IMMEDIATE_GUI_NS::SameLine();
+
+                        if (SR_IMMEDIATE_GUI_NS::SliderFloat("##Grid Distance", &m_gridDistance, 0.f, 1000.f)) {
+                            SR_IMMEDIATE_GUI_NS::SetItemDefaultFocus();
+                            UpdateGridDistance();
                         }
                     }
 
@@ -274,6 +302,10 @@ namespace SR_CORE_GUI_NS {
         if (auto&& pGizmo = FindGizmo()) {
             pGizmo->SetMode(m_gizmoMode);
         }
+    }
+
+    void SceneTools::UpdateGridDistance() const {
+        SR_GRAPH_NS::ShaderGlobals::Instance().SetFloat("gridDistance", m_isGridEnabled ? m_gridDistance : 0.f);
     }
 
     SR_HTYPES_NS::Ref<SR_CORE_GUI_NS::EditorGizmo> SceneTools::FindGizmo() const {
